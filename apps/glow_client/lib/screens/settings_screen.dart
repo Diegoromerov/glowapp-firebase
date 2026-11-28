@@ -1,7 +1,5 @@
 // lib/screens/profile/settings_screen.dart
 import 'package:glow_core/glow_core.dart';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -419,119 +417,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  // SOLICITAR SUPRESIÓN DE DATOS (ARCO)
-  void _requestDataDeletion(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: LuxeColors.nude100,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(LuxeSpacing.md),
-          side: const BorderSide(color: LuxeColors.nude200),
-        ),
-        title: const Text(
-          'Eliminar Cuenta Concierge',
-          style: TextStyle(
-            fontFamily: 'Didot',
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: LuxeColors.nude900,
-          ),
-        ),
-        content: const Text(
-          'Esta acción creará una solicitud formal de supresión de datos (ARCO) según Ley 1581/2012. '
-          'Tu solicitud será revisada por nuestro equipo y recibirás una confirmación con el número de ticket. '
-          'La eliminación se ejecutará tras verificación de identidad.',
-          style: LuxeTypography.bodyMd,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar',
-                style: TextStyle(color: LuxeColors.nude900)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              'Confirmar Solicitud ARCO',
-              style: TextStyle(
-                fontFamily: 'CormorantGaramond',
-                color: Color(0xFFB00020),
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enviando solicitud ARCO...'),
-          backgroundColor: LuxeColors.nude900,
-          duration: Duration(seconds: 2),
-        ),
-      );
-    }
-
-    try {
-      final headers = await ApiService.getAuthHeaders();
-      final uri = Uri.parse('${ApiService.baseUrl}/api/tickets');
-      final response = await http
-          .post(
-            uri,
-            headers: headers,
-            body: json.encode({
-              'tipo': 'ARCO_SUPRESION',
-              'categoria': 'seguridad',
-              'asunto':
-                  'Solicitud de Supresión de Datos (ARCO) - Ley 1581/2012',
-              'descripcion':
-                  'El usuario solicita la supresión total de sus datos personales y biométricos '
-                      'conforme al Artículo 15 de la Ley Estatutaria 1581 de 2012. '
-                      'Se requiere revisión y ejecución manual por parte del equipo de privacidad.',
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-
-      if (mounted) {
-        if (response.statusCode == 201 || response.statusCode == 200) {
-          final data = json.decode(response.body);
-          final ticketId = data['data']?['id'] ?? 'N/A';
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                  'Solicitud ARCO radicada. Ticket: $ticketId. Consulta su estado en Centro de Soporte > Mis solicitudes.'),
-              backgroundColor: LuxeColors.nude900,
-              duration: const Duration(seconds: 8),
-            ),
-          );
-        } else {
-          final data = json.decode(response.body);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                  'Error al crear solicitud: ${data['error'] ?? response.statusCode}'),
-              backgroundColor: const Color(0xFFB00020),
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(mensajeHumano(e)),
-            backgroundColor: const Color(0xFFB00020),
-          ),
-        );
-      }
-    }
-  }
-
   // MODAL TÉRMINOS DE SERVICIO
   void _showTermsOfServiceModal(BuildContext context) {
     showModalBottomSheet(
@@ -875,20 +760,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 ),
                         ),
 
-                        // ACCIÓN DESTRUCTIVA: ELIMINAR CUENTA (CON TIPOGRAFÍA SERIF ROJA SUTIL)
+                        // La eliminación directa está disponible desde Perfil.
+                        // Conservamos las solicitudes ARCO en el Centro de Soporte.
                         ListTile(
-                          onTap: () => _requestDataDeletion(context),
-                          leading: const Icon(Icons.delete_outline,
-                              color: Color(0xFFB00020)),
+                          leading: const Icon(Icons.info_outline,
+                              color: LuxeColors.nude500),
                           title: const Text(
-                            'Solicitar Supresión de Datos (ARCO)',
+                            'Supresión de datos personales',
                             style: TextStyle(
                               fontFamily: 'CormorantGaramond',
                               fontSize: 16,
-                              color: Color(0xFFB00020),
+                              color: LuxeColors.nude900,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
+                          subtitle: const Text(
+                            'Para solicitudes ARCO o revisión de datos, contacta al Centro de Soporte.',
+                          ),
+                          onTap: () => Navigator.pushNamed(context, '/support'),
                         ),
 
                         const SizedBox(height: 32),
