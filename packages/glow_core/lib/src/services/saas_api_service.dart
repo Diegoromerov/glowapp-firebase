@@ -106,7 +106,7 @@ class SaasApiService {
     throw StateError('No pudimos cargar el perfil del salón.');
   }
 
-  /// Guarda los datos editables del salón, incluido su horario comercial.
+  /// Guarda los datos editables del salón, su horario y ubicación confirmada.
   static Future<Map<String, dynamic>> updateSalonProfile(
     int salonId,
     Map<String, dynamic> updates,

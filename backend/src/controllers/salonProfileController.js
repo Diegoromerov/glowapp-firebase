@@ -41,7 +41,7 @@ exports.getSalonProfile = async (req, res) => {
   try {
     const result = await tenantRouting.runAsSystem({ pool }, (client) => client.query(
       `SELECT id, nombre_salon, nit, direccion, telefono, ciudad, latitude,
-              longitude, location_public, horario_atencion, updated_at
+              longitude, location_enabled, location_public, horario_atencion, updated_at
          FROM salones WHERE id = $1`,
       [req.salonId]
     ));
@@ -58,8 +58,44 @@ exports.updateSalonProfile = async (req, res) => {
   const updates = [];
   const params = [salonId];
   const body = req.body || {};
+  const hasLatitude = Object.prototype.hasOwnProperty.call(body, 'latitude');
+  const hasLongitude = Object.prototype.hasOwnProperty.call(body, 'longitude');
+  const hasCoordinates = hasLatitude || hasLongitude;
+  const hasLocationPublic = Object.prototype.hasOwnProperty.call(body, 'location_public');
 
   try {
+    if (hasLatitude !== hasLongitude) {
+      return res.status(400).json({ error: 'Envía latitud y longitud juntas.' });
+    }
+    if (hasLocationPublic && typeof body.location_public !== 'boolean') {
+      return res.status(400).json({ error: 'location_public debe ser booleano.' });
+    }
+
+    let latitude = null;
+    let longitude = null;
+    if (hasCoordinates) {
+      const latitudeIsNull = body.latitude === null;
+      const longitudeIsNull = body.longitude === null;
+      if (latitudeIsNull !== longitudeIsNull) {
+        return res.status(400).json({ error: 'Envía ambas coordenadas o ninguna.' });
+      }
+      if (!latitudeIsNull) {
+        if ((typeof body.latitude === 'string' && !body.latitude.trim()) ||
+            (typeof body.longitude === 'string' && !body.longitude.trim())) {
+          return res.status(400).json({ error: 'La ubicación del mapa no es válida.' });
+        }
+        latitude = Number(body.latitude);
+        longitude = Number(body.longitude);
+        if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+            !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+          return res.status(400).json({ error: 'La ubicación del mapa no es válida.' });
+        }
+      }
+      if (latitudeIsNull && body.location_public === true) {
+        return res.status(400).json({ error: 'Confirma una ubicación antes de publicarla.' });
+      }
+    }
+
     for (const [field, config] of Object.entries(PROFILE_FIELDS)) {
       if (!Object.prototype.hasOwnProperty.call(body, field)) continue;
       if (body[field] !== null && typeof body[field] !== 'string') {
@@ -87,16 +123,41 @@ exports.updateSalonProfile = async (req, res) => {
       updates.push(`horario_atencion = $${params.length}::jsonb`);
     }
 
+    if (hasCoordinates) {
+      params.push(latitude, longitude);
+      const latitudeParam = params.length - 1;
+      const longitudeParam = params.length;
+      updates.push(`latitude = $${latitudeParam}`, `longitude = $${longitudeParam}`);
+      updates.push(
+        `ubicacion = CASE WHEN $${latitudeParam}::numeric IS NULL THEN NULL ` +
+        `ELSE ST_SetSRID(ST_MakePoint($${longitudeParam}, $${latitudeParam}), 4326)::geography END`,
+        `location_enabled = ($${latitudeParam}::numeric IS NOT NULL AND $${longitudeParam}::numeric IS NOT NULL)`
+      );
+    }
+
+    if (hasLocationPublic) {
+      if (body.location_public === true && !hasCoordinates) {
+        // Do not allow enabling map visibility when this salon has no saved pin.
+        updates.push(`location_public = $${params.length + 1}`);
+        params.push(true);
+      } else {
+        params.push(body.location_public);
+        updates.push(`location_public = $${params.length}`);
+      }
+    }
+
     if (!updates.length) return res.status(400).json({ error: 'No se recibieron datos para actualizar.' });
     updates.push('updated_at = CURRENT_TIMESTAMP');
 
+    const requireExistingCoordinates = hasLocationPublic && body.location_public === true && !hasCoordinates;
     const salon = await tenantRouting.runAsSystem({ pool }, async (client) => {
       const result = await client.query(
         `UPDATE salones
             SET ${updates.join(', ')}
           WHERE id = $1
+            ${requireExistingCoordinates ? 'AND latitude IS NOT NULL AND longitude IS NOT NULL' : ''}
           RETURNING id, business_profile_id, nombre_salon, nit, direccion,
-                    telefono, ciudad, latitude, longitude, location_public,
+                    telefono, ciudad, latitude, longitude, location_enabled, location_public,
                     horario_atencion, updated_at`,
         params
       );
@@ -123,6 +184,9 @@ exports.updateSalonProfile = async (req, res) => {
       }
       return current;
     });
+    if (!salon && requireExistingCoordinates) {
+      return res.status(400).json({ error: 'Confirma una ubicación antes de publicarla.' });
+    }
     if (!salon) return res.status(404).json({ error: 'No encontramos el salón.' });
     return res.json({ success: true, salon });
   } catch (error) {

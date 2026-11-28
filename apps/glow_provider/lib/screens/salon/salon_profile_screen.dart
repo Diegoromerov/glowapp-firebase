@@ -1,4 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:http/http.dart' as http;
 import 'package:glow_core/services/auth_service.dart';
 import 'package:glow_core/services/saas_api_service.dart';
 
@@ -18,12 +23,20 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
   final _address = TextEditingController();
   final _city = TextEditingController();
   final _phone = TextEditingController();
+  final MapController _mapController = MapController();
+  LatLng _salonLocation = const LatLng(4.6735, -74.1422);
 
   int? _salonId;
   Map<String, dynamic>? _hours;
   bool _loading = true;
   bool _saving = false;
+  bool _locationConfirmed = false;
+  bool _locationPublic = false;
+  bool _locationChanged = false;
+  bool _findingAddress = false;
   String? _error;
+  String _loadedAddress = '';
+  String _loadedCity = '';
 
   @override
   void initState() {
@@ -59,12 +72,92 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
       _address.text = (salon['direccion'] ?? '').toString();
       _city.text = (salon['ciudad'] ?? '').toString();
       _phone.text = (salon['telefono'] ?? '').toString();
+      _loadedAddress = _address.text.trim();
+      _loadedCity = _city.text.trim();
+      final latitude = double.tryParse((salon['latitude'] ?? '').toString());
+      final longitude = double.tryParse((salon['longitude'] ?? '').toString());
+      _locationConfirmed = salon['location_enabled'] == true &&
+          latitude != null &&
+          longitude != null &&
+          latitude >= -90 &&
+          latitude <= 90 &&
+          longitude >= -180 &&
+          longitude <= 180;
+      if (_locationConfirmed) {
+        _salonLocation = LatLng(latitude!, longitude!);
+      }
+      _locationPublic = salon['location_public'] == true && _locationConfirmed;
+      _locationChanged = false;
       final rawHours = salon['horario_atencion'];
       _hours = rawHours is Map ? Map<String, dynamic>.from(rawHours) : null;
     } catch (error) {
       _error = error.toString().replaceFirst('Exception: ', '');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _locateAddress() async {
+    final address = _address.text.trim();
+    final city = _city.text.trim();
+    if (address.isEmpty && city.isEmpty) {
+      setState(() => _error =
+          'Ingresa la dirección y la ciudad antes de ubicar el salón.');
+      return;
+    }
+
+    setState(() {
+      _findingAddress = true;
+      _error = null;
+    });
+    try {
+      final query = [address, city, 'Colombia']
+          .where((part) => part.isNotEmpty)
+          .join(', ');
+      final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+        'format': 'json',
+        'q': query,
+        'limit': '1',
+        'countrycodes': 'co',
+      });
+      final response = await http.get(uri, headers: {
+        'User-Agent': 'GlowAppBeauty/1.0 (contacto@glowapp.com)',
+      }).timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) {
+        throw StateError('No pudimos buscar esa dirección en el mapa.');
+      }
+      final results = jsonDecode(response.body) as List<dynamic>;
+      if (results.isEmpty || results.first is! Map) {
+        throw StateError(
+            'No encontramos esa dirección. Puedes seleccionar el punto en el mapa.');
+      }
+      final first = results.first as Map;
+      final latitude = double.tryParse(first['lat']?.toString() ?? '');
+      final longitude = double.tryParse(first['lon']?.toString() ?? '');
+      if (latitude == null ||
+          longitude == null ||
+          latitude < -90 ||
+          latitude > 90 ||
+          longitude < -180 ||
+          longitude > 180) {
+        throw StateError('El mapa devolvió una ubicación inválida.');
+      }
+      final point = LatLng(latitude, longitude);
+      if (!mounted) return;
+      setState(() {
+        _salonLocation = point;
+        _locationConfirmed = true;
+        _locationChanged = true;
+        _locationPublic = false;
+      });
+      _mapController.move(point, 16);
+    } catch (error) {
+      if (mounted) {
+        setState(
+            () => _error = error.toString().replaceFirst('Bad state: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _findingAddress = false);
     }
   }
 
@@ -78,14 +171,39 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
       _error = null;
     });
     try {
-      await SaasApiService.updateSalonProfile(salonId, {
+      final addressChanged = _address.text.trim() != _loadedAddress ||
+          _city.text.trim() != _loadedCity;
+      if (addressChanged && !_locationChanged) {
+        throw StateError(
+          'Actualizaste la dirección o la ciudad. Vuelve a ubicar y confirmar el punto del mapa antes de guardar.',
+        );
+      }
+      final updates = <String, dynamic>{
         'nombre_salon': _name.text.trim(),
         'nit': _nit.text.trim(),
         'direccion': _address.text.trim(),
         'ciudad': _city.text.trim(),
         'telefono': _phone.text.trim(),
         'horario_atencion': _hours,
-      });
+      };
+      if (_locationChanged) {
+        if (_locationConfirmed) {
+          updates['latitude'] = _salonLocation.latitude;
+          updates['longitude'] = _salonLocation.longitude;
+        }
+        updates['location_public'] = _locationPublic;
+      }
+      final saved = await SaasApiService.updateSalonProfile(salonId, updates);
+      _loadedAddress = _address.text.trim();
+      _loadedCity = _city.text.trim();
+      final savedLat = double.tryParse((saved['latitude'] ?? '').toString());
+      final savedLon = double.tryParse((saved['longitude'] ?? '').toString());
+      _locationConfirmed = saved['location_enabled'] == true &&
+          savedLat != null &&
+          savedLon != null;
+      if (_locationConfirmed) _salonLocation = LatLng(savedLat!, savedLon!);
+      _locationPublic = saved['location_public'] == true && _locationConfirmed;
+      _locationChanged = false;
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Perfil del salón actualizado.')),
@@ -139,13 +257,16 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  _buildLocationEditor(theme),
                   const SizedBox(height: 18),
                   SalonBusinessHoursEditor(
                     key: ValueKey('salon-hours-$_salonId'),
                     initialValue: _hours,
                     onChanged: (value) => _hours = value,
                     title: 'Horario comercial',
-                    description: 'Este horario corresponde a la sede. La disponibilidad de cada profesional se administra en Agenda.',
+                    description:
+                        'Este horario corresponde a la sede. La disponibilidad de cada profesional se administra en Agenda.',
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 16),
@@ -172,26 +293,144 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
     );
   }
 
+  Widget _buildLocationEditor(ThemeData theme) => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Ubicación de la sede', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 6),
+              Text(
+                'La dirección del formulario no fija por sí sola el punto del mapa. Busca la dirección o toca el mapa y confirma que el marcador señale el salón.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _findingAddress || _saving ? null : _locateAddress,
+                icon: _findingAddress
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.search),
+                label: Text(_findingAddress
+                    ? 'Buscando dirección…'
+                    : 'Ubicar dirección en el mapa'),
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  height: 220,
+                  child: Stack(
+                    children: [
+                      FlutterMap(
+                        mapController: _mapController,
+                        options: MapOptions(
+                          initialCenter: _salonLocation,
+                          initialZoom: _locationConfirmed ? 16 : 5,
+                          onTap: (tapPosition, point) {
+                            setState(() {
+                              _salonLocation = point;
+                              _locationConfirmed = true;
+                              _locationChanged = true;
+                              _locationPublic = false;
+                            });
+                          },
+                        ),
+                        children: [
+                          TileLayer(
+                            urlTemplate:
+                                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                            userAgentPackageName: 'com.glowapp.beauty_app',
+                          ),
+                          if (_locationConfirmed)
+                            MarkerLayer(markers: [
+                              Marker(
+                                point: _salonLocation,
+                                width: 44,
+                                height: 44,
+                                child: Icon(Icons.location_on,
+                                    size: 42, color: theme.colorScheme.primary),
+                              ),
+                            ]),
+                        ],
+                      ),
+                      if (!_locationConfirmed)
+                        Align(
+                          alignment: Alignment.center,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.surface
+                                    .withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                child: Text(
+                                    'Selecciona la ubicación real del salón'),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_locationConfirmed) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Punto seleccionado: ${_salonLocation.latitude.toStringAsFixed(5)}, ${_salonLocation.longitude.toStringAsFixed(5)}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                value: _locationPublic,
+                onChanged: _saving || !_locationConfirmed
+                    ? null
+                    : (value) => setState(() {
+                          _locationPublic = value;
+                          _locationChanged = true;
+                        }),
+                title:
+                    const Text('Mostrar esta ubicación en el mapa de GlowApp'),
+                subtitle: Text(_locationConfirmed
+                    ? 'La ubicación exacta será visible para clientes si el plan y los requisitos operativos lo permiten.'
+                    : 'Primero selecciona y confirma el punto real del salón.'),
+              ),
+              Text(
+                'La búsqueda de dirección consulta OpenStreetMap (Nominatim). La ubicación solo se guarda al pulsar “Guardar cambios”.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      );
+
   Widget _field(
     TextEditingController controller,
     String label, {
     bool required = false,
     TextInputType? keyboardType,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextFormField(
-      controller: controller,
-      keyboardType: keyboardType,
-      textCapitalization: TextCapitalization.sentences,
-      decoration: InputDecoration(
-        labelText: label,
-        border: const OutlineInputBorder(),
-      ),
-      validator: required
-          ? (value) => value == null || value.trim().isEmpty
-                ? 'Ingresa el nombre del salón.'
-                : null
-          : null,
-    ),
-  );
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextFormField(
+          controller: controller,
+          keyboardType: keyboardType,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+            labelText: label,
+            border: const OutlineInputBorder(),
+          ),
+          validator: required
+              ? (value) => value == null || value.trim().isEmpty
+                  ? 'Ingresa el nombre del salón.'
+                  : null
+              : null,
+        ),
+      );
 }
