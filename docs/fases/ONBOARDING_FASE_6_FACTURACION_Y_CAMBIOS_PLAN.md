@@ -110,4 +110,12 @@ PR #116–#118, #120 y #122 están integrados en `main`. Backend CI **4584635433
 ### Pendientes para cerrar Fase 6
 
 Los pasos concretos y el orden seguro están en [Pendientes prioritarios](#pendientes-prioritarios). A la fecha, la CI y el despliegue ya están completados; los pendientes de cierre son validaciones sandbox, confirmación comercial COF/RBM, recorrido Prestador→pago→webhook→comprobante y revisiones fiscal/operativa.
+
+### Verificación productiva adicional — 28 de noviembre de 2026
+
+- `GET /api/saas/catalog` respondió el catálogo V4 y `checkoutAvailable=false`; los complementos consultados siguen con `available=false`. No se inició un checkout ni se modificó una suscripción.
+- Se mantiene el bloqueo de cobros live. La prueba de pago sandbox continúa pendiente de credenciales de Wompi SaaS y de confirmar la elegibilidad contractual COF/RBM.
+- La [documentación oficial de Wompi sobre tokenización y fuentes de pago](https://docs.wompi.co/docs/colombia/fuentes-de-pago/) indica que `recurrent` solo activa COF para tarjetas Visa/Mastercard con procesador RBM; se requiere `payment_source_id`, y el API exige los tokens de aceptación. El comercio debe confirmar con Wompi que RBM/COF está habilitado para su cuenta; la documentación pública no lo confirma.
+- La revisión de pruebas detectó que un plan desconocido se ordenaba por debajo del nivel cero porque `indexOf` devuelve `-1`. Se corrigió el comparador para tratar planes no reconocidos como nivel 0, según el contrato de la prueba existente.
+- Verificación local focalizada posterior a la corrección: **4 suites, 49/49 pruebas aprobadas**, incluyendo checkout fail-closed, catálogo, servicio Wompi y ciclo de suscripción. El cambio está en el checkout local y aún no se ha integrado ni desplegado.
 6. Revisar recepción de comprobantes, tratamiento fiscal y evidencia de consentimiento antes de abrir el checkout.

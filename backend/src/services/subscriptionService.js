@@ -645,7 +645,11 @@ class SubscriptionService {
   }
 
   _comparePlans(planA, planB) {
-    return PLAN_IDS.indexOf(planA) - PLAN_IDS.indexOf(planB);
+    const rank = (plan) => {
+      const index = PLAN_IDS.indexOf(plan);
+      return index < 0 ? 0 : index;
+    };
+    return rank(planA) - rank(planB);
   }
 }
 
