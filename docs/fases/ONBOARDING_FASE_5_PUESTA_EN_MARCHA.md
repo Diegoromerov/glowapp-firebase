@@ -80,3 +80,28 @@ Guiar al salón desde su configuración hasta su primera operación. La fase se 
 - Limpiar o cancelar la cita de prueba con el mecanismo normal de la app, si el estado final lo permite.
 
 **Estado:** abierta, **85 % estimado**. Elegibilidad, oferta QA y disponibilidad por horario están desplegadas y verificadas. Falta una identidad cliente adecuada y el recorrido cliente→reserva→agenda correcta→atención, con control de pago y cierre.
+
+## Reejecución de faltantes disponibles (28 de noviembre de 2026)
+
+- Backend: se ejecutaron las suites existentes de elegibilidad de reservas, controladores, horarios, origen y pertenencia de servicios. Resultado: **4 suites, 26/26 pruebas aprobadas**. Incluyen rechazo de prestadores en Exploración, bloqueo de horarios para sedes privadas, aceptación de una sede pública, horario comercial sin perfil individual, doble toque idempotente y cuota agotada sin persistir reservas.
+- Cliente: se intentaron ejecutar `booking_tracking_ruta_test.dart` y `booking_sin_datos_inventados_test.dart`. Flutter no pudo compilar porque el disco C: tenía aproximadamente **212 MB disponibles**; el error fue `Espacio en disco insuficiente` al escribir `build/test_cache`. No se borraron archivos para liberar espacio.
+- Smoke de solo lectura en producción: `/api/health` respondió HTTP 200 en commit `7f3714ab32c6e3b8ae2201fe2bd658e02b7f94b1`, con PostgreSQL disponible y sin datos fabricados. La consulta de horarios del prestador 132 para la sede QA 17 respondió **404 `SALON_NOT_PUBLIC`**; no reveló horarios ni creó/modificó registros.
+- El control de elegibilidad y privacidad queda revalidado por backend y API. No se creó una cita, no se inició pago y no se ejecutó la atención porque todavía falta una cuenta Cliente QA distinta y la sede actual no es publicable con ubicación legítima.
+- **Avance permanece en 85 % estimado; fase abierta.** El bloqueo de compilación del test Flutter es ambiental. El criterio de cierre sigue siendo un recorrido autenticado con cuenta Cliente QA, reserva sin cargo, cita en la agenda correcta y atención completada.
+
+## Reejecución solicitada de Fase 5 (28 de noviembre de 2026)
+
+- Repetí las pruebas de elegibilidad, control del controlador de reservas, privacidad de sedes y disponibilidad: Jest **3 suites, 21/21** (`bookingEligibility`, `bookingControllerEligibility` y `provider_schedule`) y Node **1 suite, 2/2** (`bookingOrigin.saas.nodetest.js`). Total: **4 suites, 23/23 aprobadas**.
+- Smoke de solo lectura en producción: `/api/health` respondió **200**, commit `7f3714ab32c6e3b8ae2201fe2bd658e02b7f94b1`, PostgreSQL disponible, sin fallback de datos fabricados. La consulta de horarios de la sede QA 17 volvió a responder **404 `SALON_NOT_PUBLIC`**. No se filtraron horarios ni se modificaron datos.
+- Esto confirma que completar el perfil y horario del prestador no basta para publicar la sede: la ubicación QA actual sigue sin cumplir la condición de mapa público. Para respetar la integridad del catálogo, no asigné una dirección real ajena ni inventé coordenadas.
+- No se creó una reserva ni se inició pago. Siguen pendientes la ubicación legítima/publicable de la sede QA y una cuenta Cliente QA distinta con acceso utilizable; después se debe completar y verificar la cita en la agenda de esa sede.
+- **Avance: 85 % estimado, sin cambio.** El backend de elegibilidad y privacidad está revalidado. El cierre E2E requiere los dos datos QA pendientes y la aceptación del flujo en producción sin cargo.
+
+## Corrección del bloqueo de ubicación (28 de noviembre de 2026)
+
+- La revisión del formulario confirmó que permitía completar dirección y ciudad, pero no ofrecía en el perfil existente una forma de guardar coordenadas ni `location_public`. La elegibilidad de mapa exige ubicación habilitada y pública, por lo que esos formularios completos no podían quitar el aviso ni habilitar la sede.
+- Añadí al perfil del salón la búsqueda voluntaria de dirección con OpenStreetMap/Nominatim, selección manual del pin, confirmación explícita de publicación y guardado junto al perfil. Cambiar la dirección o ciudad obliga a confirmar de nuevo la ubicación. La búsqueda informa que consulta a Nominatim; el punto solo se guarda al pulsar «Guardar cambios».
+- La API devuelve `location_enabled` y valida pares de coordenadas, rangos geográficos y que no se publique una sede sin pin. Al guardar el punto genera también la geometría PostGIS y activa ubicación solo si las dos coordenadas son válidas. Se conserva la protección de roles de `requireSalonAdmin` en la ruta existente.
+- Verificación local: backend **3 suites, 23/23 pruebas aprobadas** (incluye cinco pruebas nuevas de lectura/guardado/validación de ubicación y regresiones de elegibilidad/reserva); `node --check`, `git diff --check` y `flutter analyze --no-pub lib/screens/salon/salon_profile_screen.dart` finalizaron correctamente, sin incidencias de análisis.
+- **Pendiente:** CI para el commit, integración/despliegue a Railway y Firebase Hosting, y luego seleccionar la ubicación real del QA Salón. No se activó ni escribió la ubicación productiva, no se creó una reserva ni se inició pago.
+- La fase permanece en **85 %** hasta que el cambio esté desplegado y pueda verificarse un punto real y una reserva controlada hasta su atención completa.

@@ -270,3 +270,9 @@ La lectura del resumen del tenant QA está cerrada. Continúan pendientes una re
 - Smoke live del proveedor: `/`, `flutter_bootstrap.js` y `main.dart.js` respondieron HTTP 200; el bundle contiene el aviso automático y el código ya no contiene el control «Descartar» ni `dismissAlert`. `/api/health` reportó el mismo commit, PostgreSQL activo y sin datos fabricados.
 - No se alteraron métricas, cuotas ni datos de tenants. Fase 7 continúa abierta por las aceptaciones QA y decisiones comerciales restantes.
 
+## Control de acceso a métricas de uso — 28 de noviembre de 2026
+
+- Se consultaron `GET /api/saas/usage` y `GET /api/saas/usage/history` en producción con audiencia `provider`, sin credenciales. Ambos devolvieron HTTP **401 `UNAUTHORIZED`**, como corresponde para datos por tenant.
+- La comparación de métricas autenticada del plan requiere una sesión QA autorizada. La sesión de GlowApp Proveedor estaba minimizada y no se leyó ni cambió su autenticación; por ello este smoke solo acredita el rechazo anónimo, no la paridad de cifras entre UI y API.
+- No hubo escrituras, cambios de cuota ni datos de uso expuestos. El despliegue live del aviso automático ya está acreditado arriba; continúa pendiente la lectura autenticada de aceptación.
+
