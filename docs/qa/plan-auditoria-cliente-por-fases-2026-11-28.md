@@ -1,0 +1,209 @@
+# Plan de ejecución QA — app Cliente (glow_client)
+
+**Repositorio:** `Diegoromerov/glowapp-firebase`  
+**Rama objetivo:** `main`  
+**Baseline:** auditoría estática del 28 de noviembre de 2026, CI verde en `113944a`; analyze aprobado y 145 pruebas de cliente, 23 de proveedor y 5 de núcleo aprobadas.  
+**Alcance:** `apps/glow_client` y dependencias cliente observables en `packages/glow_core`; el backend matriz `Diegoromerov/belleza-app` se revisará solo para validar contratos y seguridad de los flujos cliente.  
+**Regla de ejecución:** fases secuenciales con evidencias reproducibles. Corregir defectos confirmados y añadir pruebas pertinentes; no publicar ni ejecutar operaciones financieras o destructivas en producción. Las pruebas con efectos externos usarán staging/sandbox y cuentas QA.
+
+## Forma de trabajo para cada hallazgo
+
+Registrar identificador, fase, severidad (P0–P3), estado, ruta y líneas, condición para reproducir, resultado esperado/observado, evidencia (E0–E3), impacto, corrección, prueba de regresión y riesgo residual. No cerrar con inferencias de código como si fueran comprobaciones de runtime.
+
+- **E3:** observado en servicio o bundle desplegado.
+- **E2:** reproducido con análisis, pruebas, build o dispositivo.
+- **E1:** confirmado leyendo implementación/configuración.
+- **E0:** pendiente de acceso, instrumento, entorno o dispositivo.
+
+La severidad se asigna por impacto al cliente: P0 crítico; P1 alto o transaccional/privacidad; P2 importante; P3 menor. Todo P0/P1 debe quedar corregido o explícitamente bloqueado con evidencia antes de avanzar a aceptación final.
+
+## Fase 0 — Preparación y congelación del baseline
+
+**Objetivo:** asegurar que la auditoría parte de un estado exacto y repetible.
+
+**Actividades**
+- Registrar SHA de `main`, estado de CI y cambios concurrentes.
+- Leer instrucciones del repo, scripts Melos, workflow y configuración de entornos.
+- Confirmar alcance de la app Cliente y dependencias compartidas afectadas.
+- Preparar entorno local/CI con versiones Flutter/Dart fijadas; identificar secretos que faltan sin mostrarlos ni copiarlos al informe.
+- Crear matriz de flujos y datos QA necesarios; identificar qué se puede probar sin red y qué requiere staging/sandbox.
+
+**Salida**
+- SHA de referencia, comandos y versiones registrados.
+- Inventario de accesos y bloqueos, sin usar credenciales productivas.
+- Lista de pruebas por fase acordada y lista para ejecución.
+
+## Fase 1 — Reproducibilidad, análisis y builds
+
+**Objetivo:** acreditar que el cliente se analiza, prueba y produce artefactos instalables.
+
+**Actividades**
+- Ejecutar bootstrap del monorepo, `flutter analyze` y `flutter test` en cliente y dependencias seleccionadas.
+- Ejecutar build web release y APK release sin despliegue.
+- Inspeccionar manifiesto Android fusionado, permisos efectivos, deep links, configuración de Firebase/API, assets y recursos requeridos.
+- Registrar tamaño de artefactos, warnings relevantes, fallas preexistentes y diferencias con CI.
+- Revisar que el flujo de CI no publique ni use el canal live accidentalmente.
+
+**Salida**
+- Analyze/tests/build reproducibles o lista concreta de bloqueos.
+- APK y bundle web generados o fallo documentado con logs.
+- P0/P1 de compilación, permisos o configuración resueltos y cubiertos por regresión.
+
+## Fase 2 — Acceso, cuenta, sesión y privacidad
+
+**Objetivo:** verificar el ciclo de vida de cuenta y consentimiento desde la experiencia Cliente.
+
+**Flujos**
+- Registro, login, login Google si está habilitado, recuperación y verificación de correo.
+- Persistencia de sesión, expiración, refresh, logout y cambio de dispositivo/contexto.
+- Preferencias de marketing: consentimiento opt-in, persistencia, revocación y errores.
+- Política de privacidad, Habeas Data, permisos biométricos y borrado de cuenta.
+- Confirmar que errores, logs y analítica no exponen tokens, datos personales o imágenes sensibles.
+
+**Pruebas**
+- Unitarias/widget para validaciones, estados y navegación.
+- API contra staging para códigos de respuesta y autorización.
+- Borrado solo con una cuenta QA descartable; verificar respuesta, logout local y restricciones de reingreso conforme al contrato del backend.
+- Separar datos que se eliminan de los retenidos por obligación y probar solo lo autorizado/documentado.
+
+**Salida**
+- Matriz esperado/observado por flujo y rol.
+- Borrado directo accesible y coherente; solicitudes ARCO claramente dirigidas a soporte.
+- Evidencia de datos guardados, revocados, eliminados y retenidos, con límites de backend explícitos.
+
+## Fase 3 — Navegación, enlaces y permisos
+
+**Objetivo:** cubrir la navegación de entrada y las capacidades del dispositivo en estados permitidos y denegados.
+
+**Flujos**
+- Arranque normal, sesión presente/ausente, rutas desconocidas y enlaces a prestador, reserva, invitación y autenticación.
+- Android App Links/esquema propio y web; iOS solo si forma parte del canal de distribución.
+- Ubicación, cámara, biometría y notificaciones: solicitud en contexto, aceptación, rechazo, denegación permanente y recuperación desde ajustes.
+- Estados de carga, vacío, offline y error al resolver enlaces o permisos.
+
+**Pruebas**
+- Tests existentes de rutas/deep links más pruebas de regresión para rutas encontradas.
+- Android físico/emulador y navegador; probar dominios asociados y URL reales de staging.
+- Confirmar que denegar una capacidad no bloquea flujos que no la necesitan.
+
+**Salida**
+- Matriz de ruta × plataforma × sesión con destino observado.
+- Matriz de permiso × decisión × comportamiento alterno.
+- Sin rutas muertas, pantallas en blanco ni permisos solicitados antes de contexto justificado.
+
+## Fase 4 — Flujos principales y transacciones
+
+**Objetivo:** probar los recorridos que afectan citas, dinero, productos o reclamos.
+
+**Flujos**
+- Búsqueda/listado/detalle de prestador → reserva → pago sandbox → confirmación → seguimiento.
+- Reprogramación, cancelación, recuperación de pago pendiente, propina y reseña.
+- GlowStore: carrito/pedido/pago sandbox, estado del pedido, recibo y disputa.
+- Chat, soporte/PQRSF y notificaciones asociadas cuando dependan del flujo.
+- Reintentos, doble toque, timeout, offline, webhook tardío/duplicado y respuesta fuera de orden.
+
+**Controles**
+- Emplear tenants/cuentas y datos QA aislados; no crear citas/pedidos ni iniciar cobros en producción.
+- Validar autorización por objeto, ownership, idempotencia y cálculo/precio en backend.
+- Comparar estado visto por el cliente con API y evento de pago; nunca usar solo la UI como prueba de liquidación.
+- Verificar accesibilidad de cancelar/volver/reintentar y mensajes inequívocos.
+
+**Salida**
+- Evidencia de extremo a extremo por escenario y estados de backend.
+- No hay duplicados en operaciones reintentadas; pagos, citas y pedidos terminan en estados coherentes.
+- Cualquier limitación del sandbox o del proveedor queda separada de fallas del cliente.
+
+## Fase 5 — Seguridad cliente y contratos backend
+
+**Objetivo:** revisar amenazas y límites de confianza relevantes para la app.
+
+**Actividades**
+- Inventario de secretos/configuración: diferenciar claves públicas de secretos; inspeccionar artefactos de release.
+- Almacenamiento local, tokens, cachés, datos biométricos, imágenes y limpieza al cerrar sesión/borrar.
+- TLS, encabezados/audiencia, validación de entradas y respuestas, deep links no confiables, WebView/URLs externas.
+- Contratos de endpoints de reserva/pago/borrado y autorización en `belleza-app`.
+- Verificar IDOR/cross-tenant con dos identidades QA; no hacer pruebas destructivas ni cargas sobre producción.
+- Revisar logs, crash reporting y analítica para PII/tokens; confirmar redacción.
+
+**Salida**
+- Modelo de amenazas compacto y tabla de controles probados/no probados.
+- Hallazgos P0/P1 remediados o bloqueados por dependencias externas.
+- Evidencia backend separada de la evidencia de cliente.
+
+## Fase 6 — Accesibilidad, usabilidad y resiliencia
+
+**Objetivo:** comprobar uso con tecnologías de asistencia y condiciones adversas.
+
+**Actividades**
+- Escala de texto máxima y mediana, orientación y ventanas reducidas.
+- TalkBack/VoiceOver, orden/etiquetas semánticas, foco, teclado y lector de pantalla en web.
+- Contraste de texto/controles, áreas táctiles, información que no dependa solo del color y movimiento reducido.
+- Red lenta/intermitente/offline, retomar app, sesiones largas y errores del backend.
+- Validar traducción humana de errores, reintento, empty/loading/error states.
+
+**Salida**
+- Matriz WCAG aplicable con evidencia y severidad; capturas o grabaciones QA sin datos personales.
+- Sin bloqueos de navegación/acción en flujos P1.
+- Correcciones con tests accesibles o comprobación manual documentada.
+
+## Fase 7 — Rendimiento, estabilidad y observabilidad
+
+**Objetivo:** medir comportamiento de builds release y capacidad de detectar fallas.
+
+**Actividades**
+- Medir arranque en frío/caliente, tamaño web/APK, tiempos de pantallas críticas, consumo y memoria en dispositivos representativos.
+- Perfilar mapa, imágenes, catálogo, chat y pantallas pesadas; red lenta y pérdida de conectividad.
+- Verificar envío de crash/error de prueba en ambiente controlado, correlación por trace ID y redacción de PII.
+- Definir umbrales acordados para el proyecto; no declarar porcentajes de crash-free sin telemetría suficiente.
+- Revisar recuperación ante cierre/reinicio durante una reserva o retorno desde pago.
+
+**Salida**
+- Baseline de mediciones con dispositivo, build, red y pasos reproducibles.
+- Regresiones de rendimiento P1/P2 priorizadas; eventos de prueba visibles sin secretos ni PII.
+- Umbrales y limitaciones escritos para seguimiento futuro.
+
+## Fase 8 — Release y aceptación final
+
+**Objetivo:** decidir con evidencia si el Cliente puede pasar a validación de release.
+
+**Actividades**
+- Repetir CI completo en el SHA final y conservar URL/resultado.
+- Generar APK/web release; revisar versionado, firma disponible en entorno protegido, assets, dominios y manifiestos.
+- Ejecutar smoke test de staging sobre los flujos P1 y checklist de rollback.
+- Revisar URLs legales/de soporte, borrado, permisos y formularios de tienda si existen cuentas y artefactos.
+- Elaborar matriz final de hallazgos cerrados/abiertos, riesgos aceptados por el responsable y pruebas no verificables.
+- Preparar build/canal; desplegar solo si se solicita explícitamente más adelante.
+
+**Criterios de cierre**
+- CI verde en el SHA evaluado; build de release generado y revisado.
+- Cero hallazgos P0/P1 abiertos dentro del alcance auditable, o bloqueo externo descrito con dueño y evidencia.
+- Flujos P1 aprobados en staging con cuentas QA y sin efectos sobre datos productivos.
+- Evidencia de seguridad, accesibilidad y rendimiento clasificada por nivel.
+- Informe final diferencia claramente **aprobado**, **parcial**, **fallido** y **no verificable**.
+
+## Orden de ejecución y dependencias
+
+`Fase 0 → Fase 1 → (Fase 2 + Fase 3) → Fase 4 → Fase 5 → Fase 6 → Fase 7 → Fase 8`
+
+Las fases 2 y 3 pueden avanzar en paralelo una vez exista el entorno QA. Fase 4 depende de contratos y datos QA; fase 5 puede comenzar con revisión estática antes de los recorridos dinámicos. Fases 6 y 7 requieren al menos un build ejecutable. La fase 8 consume la evidencia de todas las anteriores.
+
+## Tablero inicial del plan
+
+| Fase | Estado | Evidencia de entrada |
+|---|---|---|
+| 0. Preparación | COMPLETADA | Baseline estático y SHA registrados; CI final verde en `113944a`. |
+| 1. Build y reproducibilidad | PENDIENTE | Analyze/tests del CI aprobados; aún faltan builds release. |
+| 2. Cuenta y privacidad | PARCIAL | Eliminación de cuenta revisada estáticamente y acceso duplicado corregido; falta E2/E3. |
+| 3. Navegación y permisos | PARCIAL | Código y pruebas existentes revisados estáticamente; recorrido de plataforma pendiente. |
+| 4. Transacciones | PENDIENTE | Ningún flujo transaccional probado en este corte. |
+| 5. Seguridad y backend | PARCIAL | Hallazgo inicial de privacidad/cuenta corregido; auditoría backend y pruebas de tenant pendientes. |
+| 6. Accesibilidad | PENDIENTE | Sin recorrido sistemático. |
+| 7. Rendimiento/observabilidad | PARCIAL | Crash reporting visible en código; sin mediciones dinámicas ni prueba de envío. |
+| 8. Release/aceptación | PENDIENTE | No se generaron artefactos ni se desplegó. |
+
+## Restricciones de seguridad operativa
+
+- No publicar, desplegar, cambiar configuración live ni probar con cuentas reales como parte de este plan.
+- No enviar correos/notificaciones a usuarios reales ni efectuar cargos, reembolsos o borrados de producción.
+- En staging/sandbox, usar identidades y datos QA con autorización y limpieza acordada.
+- Si un escenario no puede probarse sin riesgo productivo, registrar N/V y el acceso seguro requerido; no simular un PASA.
