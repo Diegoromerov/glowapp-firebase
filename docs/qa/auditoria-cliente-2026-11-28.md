@@ -2,9 +2,10 @@
 
 **Fecha de corte:** 28 de noviembre de 2026  
 **Repositorio:** `Diegoromerov/glowapp-firebase`  
-**Rama y commit base inspeccionado:** `main` · `7f3714ab32c6e3b8ae2201fe2bd658e02b7f94b1`  
+**Base inspeccionada:** `7f3714ab32c6e3b8ae2201fe2bd658e02b7f94b1`  
+**Cambios en main:** `d33c595` (hallazgo C-01) y `113944a` (reparación de imports).  
 **Alcance:** `apps/glow_client`, configuración Android, navegación, ajustes/cuenta, integración visible con `glow_core`, pruebas y flujo CI.  
-**Método:** revisión estática del árbol y archivos en GitHub. Esta sesión no dispuso de un checkout Flutter ejecutable; por eso no atribuye resultados de tests/análisis/build que no se corrieron. No se probó ni modificó producción.
+**Método:** revisión estática del árbol y archivos en GitHub, más CI ejecutado en GitHub Actions. Esta sesión no dispuso de checkout local; no se probó ni modificó producción.
 
 ## Escala de evidencia y veredictos
 
@@ -56,8 +57,9 @@ En `apps/glow_client/lib/screens/settings_screen.dart` se retiró la función qu
 
 - Inspección de estructura del repo y rama: completada (E1).
 - Revisión estática de los archivos listados: completada (E1).
-- `flutter analyze`, `flutter test`, build web/APK y `git diff --check`: no ejecutados; esta sesión opera mediante GitHub API sin checkout Flutter.
-- CI para el commit que registra este corte: pendiente de ejecución/resultado tras el push.
+- CI inicial (`d33c595`): falló en `Analyze & Test glow_client` por imports `http`/`json` retirados por error al limpiar; el fallo fue localizado en los logs.
+- Corrección de imports publicada en `113944a`; segundo CI: en ejecución/resultado pendiente al corte del informe.
+- El workflow revisa `glow_core`, `glow_provider` y `glow_client`; core y provider pasaron en la ejecución inicial. Build web/APK y `git diff --check` no se ejecutaron.
 - Smoke test de UI, API, deep links, notificaciones, compra y borrado en cuentas QA: no ejecutado. No se usaron cuentas ni servicios productivos.
 
 ## Pendientes priorizados
@@ -68,6 +70,6 @@ En `apps/glow_client/lib/screens/settings_screen.dart` se retiró la función qu
 4. Auditar contrato y autorización de los endpoints de reserva/pago/borrado en `Diegoromerov/belleza-app`; comprobar idempotencia y aislamiento con datos QA.
 5. Recorrer accesibilidad (texto ampliado, TalkBack/VoiceOver, teclado web, contraste y áreas táctiles) y perfilado básico en dispositivos.
 6. Completar revisión de tienda: URLs publicadas, ficha y formularios de privacidad/borrado, solo cuando existan artefactos y acceso a las cuentas de tienda.
-7. Revisar resultado CI del commit de este corte. El push no publica web ni APK; no se disparó workflow de despliegue manual.
+7. Confirmar el segundo CI de `113944a` y resolver cualquier falla restante. El push no publica web ni APK; no se disparó workflow de despliegue manual.
 
-**Estado de auditoría:** abierta, con un hallazgo P1 corregido y validación estática documentada. No es certificación de producción ni aprobación de lanzamiento.
+**Estado de auditoría:** abierta, con un hallazgo P1 corregido y el primer fallo de CI corregido; segundo CI pendiente. No es certificación de producción ni aprobación de lanzamiento.
