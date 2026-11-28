@@ -3,7 +3,7 @@
 **Fecha de corte:** 28 de noviembre de 2026  
 **Repositorio:** `Diegoromerov/glowapp-firebase`  
 **Base inspeccionada:** `7f3714ab32c6e3b8ae2201fe2bd658e02b7f94b1`  
-**Cambios en main:** `d33c595` (hallazgo C-01) y `113944a` (reparación de imports).  
+**Cambios en main:** `d33c595` (hallazgo C-01), `113944a` (imports de Ajustes) y `819da2e` (resultado CI).  
 **Alcance:** `apps/glow_client`, configuración Android, navegación, ajustes/cuenta, integración visible con `glow_core`, pruebas y flujo CI.  
 **Método:** revisión estática del árbol y archivos en GitHub, más CI ejecutado en GitHub Actions. Esta sesión no dispuso de checkout local; no se probó ni modificó producción.
 
@@ -58,18 +58,18 @@ En `apps/glow_client/lib/screens/settings_screen.dart` se retiró la función qu
 - Inspección de estructura del repo y rama: completada (E1).
 - Revisión estática de los archivos listados: completada (E1).
 - CI inicial (`d33c595`): falló en `Analyze & Test glow_client` por imports `http`/`json` retirados por error al limpiar; el fallo fue localizado en los logs.
-- Corrección de imports publicada en `113944a`; segundo CI: en ejecución/resultado pendiente al corte del informe.
-- El workflow revisa `glow_core`, `glow_provider` y `glow_client`; core y provider pasaron en la ejecución inicial. Build web/APK y `git diff --check` no se ejecutaron.
+- Corrección de imports publicada en `113944a`.
+- Segundo CI (`113944a`, ejecución 46203055833): **Analyze & Tests pasó**. Analyze completó en `glow_core`, `glow_provider` y `glow_client`; pasaron **5 pruebas** de core, **23** del proveedor y **145** del cliente.
+- Build web/APK y `git diff --check` no se ejecutaron; CI cubrió análisis estático y pruebas automatizadas.
 - Smoke test de UI, API, deep links, notificaciones, compra y borrado en cuentas QA: no ejecutado. No se usaron cuentas ni servicios productivos.
 
 ## Pendientes priorizados
 
-1. Correr la puerta existente de cliente: bootstrap Melos, `flutter analyze` y `flutter test`; revisar todas las fallas antes de cerrar hallazgos.
-2. Construir APK y web de release sin desplegar; inspeccionar manifiesto fusionado, permisos, configuración y rutas.
+1. Construir APK y web de release sin desplegar; inspeccionar manifiesto fusionado, permisos, configuración y rutas.
 3. Probar en dispositivo QA registro/login, recuperación, enlaces de invitación/reserva, rechazo de permisos, notificación opt-in y eliminación de cuenta.
 4. Auditar contrato y autorización de los endpoints de reserva/pago/borrado en `Diegoromerov/belleza-app`; comprobar idempotencia y aislamiento con datos QA.
 5. Recorrer accesibilidad (texto ampliado, TalkBack/VoiceOver, teclado web, contraste y áreas táctiles) y perfilado básico en dispositivos.
 6. Completar revisión de tienda: URLs publicadas, ficha y formularios de privacidad/borrado, solo cuando existan artefactos y acceso a las cuentas de tienda.
-7. Confirmar el segundo CI de `113944a` y resolver cualquier falla restante. El push no publica web ni APK; no se disparó workflow de despliegue manual.
 
-**Estado de auditoría:** abierta, con un hallazgo P1 corregido y el primer fallo de CI corregido; segundo CI pendiente. No es certificación de producción ni aprobación de lanzamiento.
+
+**Estado de auditoría:** abierta, con un hallazgo P1 corregido y CI automatizado aprobado. Los builds de release y pruebas de dispositivo/producción siguen pendientes. No es certificación de producción ni aprobación de lanzamiento.
