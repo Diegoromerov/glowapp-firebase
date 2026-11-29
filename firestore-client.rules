@@ -5,14 +5,15 @@ service cloud.firestore {
     // documents are user-writable data and never an authorization source.
     function hasRole(role) {
       return request.auth != null &&
+        request.auth.token.keys().hasAny(['roles']) &&
         request.auth.token.roles is list &&
         request.auth.token.roles.hasAny([role]);
     }
 
     function isAdmin() {
       return request.auth != null &&
-        (request.auth.token.admin == true ||
-          request.auth.token.superadmin == true ||
+        ((request.auth.token.keys().hasAny(['admin']) && request.auth.token.admin == true) ||
+          (request.auth.token.keys().hasAny(['superadmin']) && request.auth.token.superadmin == true) ||
           hasRole('admin') || hasRole('superadmin'));
     }
 
@@ -42,7 +43,7 @@ service cloud.firestore {
             request.resource.data.roles.size() <= 1 &&
             request.resource.data.roles.hasOnly(['client'])));
       allow update: if isOwner() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasNone(['roles']);
+        request.resource.data.get('roles', null) == resource.data.get('roles', null);
       allow delete: if isOwner();
     }
     
