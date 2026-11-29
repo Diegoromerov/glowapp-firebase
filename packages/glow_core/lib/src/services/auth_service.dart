@@ -266,11 +266,13 @@ class AuthService {
 
   static Future<Map<String, dynamic>> forgotPassword(String email) async {
     final baseUrl = await getBaseUrl();
-    final response = await http.post(
-      Uri.parse('$baseUrl/api/auth/forgot-password'),
-      headers: _jsonHeaders,
-      body: json.encode({'email': email}),
-    );
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/api/auth/forgot-password'),
+          headers: _jsonHeaders,
+          body: json.encode({'email': email}),
+        )
+        .timeout(const Duration(seconds: 25));
     final decoded = json.decode(response.body);
     if (decoded is Map<String, dynamic>) {
       if (response.statusCode >= 400) {
@@ -291,15 +293,17 @@ class AuthService {
     required String newPassword,
   }) async {
     final baseUrl = await getBaseUrl();
-    final response = await http.post(
-      Uri.parse('$baseUrl/api/auth/reset-password'),
-      headers: _jsonHeaders,
-      body: json.encode({
-        'email': email,
-        'otp': otp,
-        'new_password': newPassword,
-      }),
-    );
+    final response = await http
+        .post(
+          Uri.parse('$baseUrl/api/auth/reset-password'),
+          headers: _jsonHeaders,
+          body: json.encode({
+            'email': email,
+            'otp': otp,
+            'new_password': newPassword,
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
     final decoded = json.decode(response.body);
     if (decoded is Map<String, dynamic>) {
       if (response.statusCode >= 400) {
