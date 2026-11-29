@@ -205,7 +205,7 @@ Bootstrap, analyze, tests, web release y APK release quedaron aprobados en CI. R
 |---|---|---|
 | 0. Preparación | COMPLETADA | Checkout limpio recongelado desde `main` en `57c22ef`; espacio recuperado, Git/Flutter/Dart coinciden y Melos 6.2.0 se ejecutó desde paquete local aislado. Detalle en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`. |
 | 1. Build y reproducibilidad | COMPLETADA | CI `46243426037` sobre `58f23a6`: Analyze/Tests, web release y APK release pasan; deploy omitido. Manifiesto fusionado inspeccionado; permiso `RECORD_AUDIO` residual documentado en A-01/P2. El gate de staging se reserva para las pruebas dinámicas siguientes. |
-| 2. Cuenta y privacidad | EN CURSO | Empezar con revisión estática de registro, login, sesión, consentimiento y borrado. Pruebas API/dinámicas pendientes de staging aislado y cuenta QA descartable. |
+| 2. Cuenta y privacidad | EN CURSO | Revisión estática iniciada; F2-01 (aceptación legal no persistida) y F2-02 (posible falta de revocación global de sesiones) requieren coordinación backend. Corrección de texto de borrado en cliente. Pruebas dinámicas pendientes de staging aislado y cuenta QA descartable. Evidencia en `docs/qa/FASE_2_EJECUCION_2026-11-29.md`. |
 | 3. Navegación y permisos | PARCIAL | Código y pruebas existentes revisados estáticamente; recorrido de plataforma pendiente. |
 | 4. Transacciones | PENDIENTE | Ningún flujo transaccional probado en este corte. |
 | 5. Seguridad y backend | PARCIAL | Hallazgo inicial de privacidad/cuenta corregido; auditoría backend y pruebas de tenant pendientes. |

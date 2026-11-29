@@ -1,0 +1,33 @@
+# Fase 2 — Acceso, cuenta, sesión y privacidad
+
+**Fecha:** 29 de noviembre de 2026 (America/Bogota)  
+**Repositorio cliente:** `Diegoromerov/glowapp-firebase`  
+**Alcance:** `apps/glow_client` y `packages/glow_core`; contratos backend consultados en modo lectura en `Diegoromerov/belleza-app`.  
+**Estado:** revisión estática iniciada. No se hicieron solicitudes autenticadas ni se usaron cuentas reales; los hosts llamados staging siguen devolviendo `env=production`. La parte dinámica queda pendiente de aislamiento comprobable y cuenta QA descartable.
+
+## Revisión estática inicial
+
+| Flujo/control | Evidencia | Estado |
+|---|---|---|
+| Registro/login local | La casilla de aceptación bloquea el registro; `AuthService.register` envía nombre, correo, contraseña, teléfono, rol e invitación. Tras 201 el cliente intenta login y navega a `/home`. No se observó un paso de verificación por correo para clientes. | PARCIAL: falta confirmar si correo verificado es un requisito del servicio. |
+| Evidencia de aceptación legal | `RegisterScreen` exige una aceptación conjunta de términos y política, pero el request no envía la aceptación ni versión/fecha. El controlador backend revisado inserta el usuario y no registra ese consentimiento. | HALLAZGO F2-01 / P2: no queda evidencia verificable de aceptación por cuenta. Requiere contrato/cambio coordinado con backend; no alterar otro repositorio en este alcance. |
+| Sesión local | El JWT se guarda en `SecureStorageService`; el perfil cachea nombre/correo/rol en `SharedPreferences`. `logout()` marca sesión inactiva, intenta invalidar el token actual en backend, limpia preferencias y almacenamiento seguro y elimina el token FCM. | PASA estático; el comportamiento con expiración, offline y fallos de almacenamiento requiere ejecución. |
+| Borrado de cuenta y correo | El endpoint anonimiza el correo original a un valor `deleted_…@glowapp.deleted`, limpia hash/phone/FCM y marca `is_active=false`; por tanto, el correo original queda disponible para un registro nuevo. Se corrigió el texto que afirmaba que no podría volver a usarse. | CORRECCIÓN cliente: texto ahora dice que la cuenta eliminada no se recupera y que para volver se crea una cuenta nueva. Falta validar en QA. |
+| Sesiones en otros dispositivos | El cliente cierra su sesión actual tras `DELETE /api/auth/delete-account`. En el controlador backend consultado no aparece revocación de todas las sesiones; la función de identidad usada por middleware retorna rol/tenant y no filtra `is_active`. | HALLAZGO F2-02 / P1 potencial: tokens previos de otros dispositivos podrían seguir aceptándose hasta expirar si no se revocan globalmente. Confirmar/corregir en backend y verificar con dos sesiones QA. |
+| Marketing | La activación presenta diálogo de opt-in separado; GET/PATCH persisten `marketing_enabled`, y los errores revierten el switch. Revocar no exige diálogo adicional. | PASA estático; falta prueba dinámica de persistencia, revocación y consumo efectivo por servicio de envíos. |
+| Privacidad/biometría | Hay pantalla Habeas Data, consentimiento biométrico con términos/versiones, revocación y solicitud explícita de borrado; el servicio diferencia consentimiento revocado de borrado pendiente. | PARCIAL: falta comprobar respuestas, reintentos y estado real de borrado en staging aislado. |
+| Recuperación/verificación | Existe recuperación de contraseña por OTP. La pantalla `verification_pending` describe aprobación documental del prestador, no verificación de email del cliente. | N/V para confirmación de correo hasta precisar el contrato de producto. |
+
+## Corrección aplicada
+
+En `apps/glow_client/lib/screens/account_deletion_screen.dart` se sustituyó “No podrás volver a iniciar sesión con este correo” por una explicación coherente con el backend: la cuenta borrada no se recupera y para volver se crea otra cuenta.
+
+## Gate de ejecución dinámica
+
+Los endpoints `glowapp-api-staging.up.railway.app` y `glowapp-api-staging-staging.up.railway.app` respondieron antes HTTP 200 con `env=production`. La configuración de Railway del backend es declarativa y especifica que el staging real debe existir en el panel. No ejecutar login/registro, cambio de preferencias, consentimiento, borrado ni pruebas con datos hasta comprobar URL, DB y credenciales QA aisladas. En cuanto se disponga de eso, ejecutar pruebas con dos sesiones/dispositivos y una cuenta descartable.
+
+## Siguiente trabajo
+
+1. Acordar y persistir aceptación legal con versión/fecha en backend, o documentar el mecanismo existente si reside en otro sistema.
+2. Confirmar revocación global de JWT al borrar cuenta; si no existe, el backend debe invalidar todos los tokens y cubrirlo con pruebas.
+3. Con staging aislado, recorrer registro/login/recuperación, sesión/logout, preferencias marketing, consentimiento biométrico y borrado, verificando estado antes/después.
