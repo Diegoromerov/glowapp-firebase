@@ -23,12 +23,30 @@ void main() {
     expect(find.text('1. Completa la información del salón'), findsOneWidget);
     expect(find.text('2. Configura cuándo puedes atender'), findsOneWidget);
     expect(
-      find.textContaining('aún no cumple los requisitos de mapa'),
+      find.textContaining('El plan actual no incluye visibilidad en el mapa'),
       findsOneWidget,
     );
     await tester.tap(find.text('Ver perfil del salón'));
     await tester.pumpAndSettle();
     expect(find.text('/salon/profile'), findsOneWidget);
+  });
+
+  testWidgets('la guía indica que falta fijar el punto real del salón',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: SalonShell(
+          cargarDatos: false,
+          entitlements: <String>['MAP_VISIBILITY'],
+          canShowOnMap: false,
+        ),
+      ),
+    );
+
+    expect(
+      find.textContaining('Selecciona y guarda el punto real del salón'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('la guía comunica configuración de mapa sin afirmar publicación',
@@ -44,7 +62,8 @@ void main() {
     );
 
     expect(
-      find.textContaining('La ubicación y el plan cumplen los requisitos de mapa'),
+      find.textContaining(
+          'La ubicación y el plan cumplen los requisitos de mapa'),
       findsOneWidget,
     );
     expect(find.textContaining('servicios activos'), findsOneWidget);
