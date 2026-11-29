@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'dart:async';
 import '../../services/push_service.dart';
+import '../../services/firebase_client_auth_service.dart';
 import 'google_signin_button.dart'
     if (dart.library.js) 'google_signin_button_web.dart' as gis_button;
 
@@ -76,7 +77,9 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final authenticated = await BiometricLoginService.authenticate();
       if (!authenticated) return;
-      final result = await AuthService.restoreBiometricSession();
+      final result = FirebaseClientAuthService.enabled
+          ? await FirebaseClientAuthService.restoreSession()
+          : await AuthService.restoreBiometricSession();
       if (result != null && mounted) {
         _navigateAfterLogin(result);
       } else if (mounted) {
@@ -114,8 +117,12 @@ class _LoginScreenState extends State<LoginScreen> {
     // Forzar limpieza de base url cache por si no se limpió en logout
     ApiService.resetCachedBaseUrl();
     try {
-      final result =
-          await AuthService.login(_emailCtrl.text.trim(), _passCtrl.text);
+      final result = FirebaseClientAuthService.enabled
+          ? await FirebaseClientAuthService.signIn(
+              email: _emailCtrl.text.trim(),
+              password: _passCtrl.text,
+            )
+          : await AuthService.login(_emailCtrl.text.trim(), _passCtrl.text);
       if (result != null && mounted) {
         // Un solo camino de navegacion para todos los metodos de login.
         // Antes esta rama podia desviar a la pantalla de seleccion de rol, que
@@ -125,7 +132,9 @@ class _LoginScreenState extends State<LoginScreen> {
         setState(() => _error = 'Credenciales incorrectas');
       }
     } catch (e) {
-      setState(() => _error = mensajeHumano(e));
+      setState(() => _error = FirebaseClientAuthService.enabled
+          ? FirebaseClientAuthService.errorMessage(e)
+          : mensajeHumano(e));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -135,7 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
     // En web el unico flujo soportado por GIS es el boton: `signIn()` ya no
     // entrega credenciales (google_sign_in_web 0.12), solo abre un popup que el
     // COOP bloquea. La cuenta llega por onCurrentUserChanged -> _finishGoogleLogin.
-    if (kIsWeb) {
+    if (kIsWeb || FirebaseClientAuthService.enabled) {
       setState(() => _error = 'Usa el botón de Google para continuar.');
       return;
     }
@@ -419,7 +428,9 @@ class _LoginScreenState extends State<LoginScreen> {
     // Botón oficial de GIS, en su forma redonda (icono de Google en círculo).
     // En web GIS solo entrega credenciales por su propio botón, así que se pinta
     // tal cual: sin recortes ni capas encima, que es lo que deja el clic muerto.
-    final googleOverlay = gis_button.googleSignInButton();
+    final googleOverlay = FirebaseClientAuthService.enabled
+        ? null
+        : gis_button.googleSignInButton();
     return Scaffold(
       backgroundColor: const Color(0xFFFAF8F5),
       body: Stack(

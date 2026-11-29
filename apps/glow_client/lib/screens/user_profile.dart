@@ -1,5 +1,6 @@
 // lib/screens/profile/user_profile.dart
 import 'package:glow_core/glow_core.dart';
+import '../services/firebase_client_auth_service.dart';
 import 'package:glow_core/glowguide/config/client_guide.dart';
 import 'package:flutter/material.dart';
 import 'dart:convert';
@@ -471,7 +472,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                         if (widget.onLogout != null) {
                           widget.onLogout!();
                         } else {
-                          final logoutResult = await AuthService.logout();
+                          final logoutResult = FirebaseClientAuthService.enabled
+                              ? await FirebaseClientAuthService.signOut()
+                              : await AuthService.logout();
                           if (context.mounted) {
                             Navigator.of(context).pushNamedAndRemoveUntil('/auth/login', (route) => false);
                             if (!logoutResult.localCleanupSucceeded ||

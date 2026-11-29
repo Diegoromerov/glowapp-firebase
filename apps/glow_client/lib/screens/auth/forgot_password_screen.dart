@@ -2,6 +2,7 @@
 import 'package:glow_core/glow_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../services/firebase_client_auth_service.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -56,6 +57,18 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     }
 
     try {
+      if (FirebaseClientAuthService.enabled) {
+        await FirebaseClientAuthService.sendPasswordReset(
+          _emailController.text.trim(),
+        );
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _message =
+              'Si el correo está registrado, recibirás un enlace para restablecer la contraseña.';
+        });
+        return;
+      }
       final res =
           await AuthService.forgotPassword(_emailController.text.trim());
       if (!mounted) return;

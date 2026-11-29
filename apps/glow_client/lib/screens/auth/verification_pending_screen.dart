@@ -1,5 +1,6 @@
 // frontend/lib/screens/auth/verification_pending_screen.dart
 import 'package:glow_core/glow_core.dart';
+import '../../services/firebase_client_auth_service.dart';
 import 'package:flutter/material.dart';
 class VerificationPendingScreen extends StatelessWidget {
   const VerificationPendingScreen({super.key});
@@ -76,7 +77,9 @@ class VerificationPendingScreen extends StatelessWidget {
                     ),
                     child: OutlinedButton.icon(
                       onPressed: () async {
-                        final logoutResult = await AuthService.logout();
+                        final logoutResult = FirebaseClientAuthService.enabled
+                            ? await FirebaseClientAuthService.signOut()
+                            : await AuthService.logout();
                         if (context.mounted) {
                           Navigator.pushReplacementNamed(context, '/auth/login');
                           if (!logoutResult.localCleanupSucceeded ||

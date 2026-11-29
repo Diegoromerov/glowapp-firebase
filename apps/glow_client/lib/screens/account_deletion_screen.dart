@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:glow_core/glow_core.dart';
+import '../services/firebase_client_auth_service.dart';
 
 /// Eliminación de la cuenta desde la app.
 ///
@@ -34,6 +35,11 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
 
   Future<void> _eliminar() async {
     if (!_confirmado || _enviando) return;
+    if (FirebaseClientAuthService.enabled) {
+      setState(() => _error =
+          'El borrado de cuentas Firebase QA requiere reautenticación y todavía no está conectado. No se envió ninguna solicitud al backend.');
+      return;
+    }
     setState(() {
       _enviando = true;
       _error = null;

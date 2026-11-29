@@ -301,7 +301,7 @@ class AuthService {
     }
   }
 
-  static Future<AuthLogoutResult> logout() async {
+  static Future<AuthLogoutResult> logout({bool skipServerRequest = false}) async {
     // La sesión deja de existir en la app aunque el aviso al backend falle.
     marcarSesion(false);
 
@@ -316,22 +316,24 @@ class AuthService {
       await FcmService.instance.clearTokenOnLogout();
     } catch (_) {}
 
-    var logoutRequestSucceeded = false;
-    try {
-      final baseUrl = await getBaseUrl();
-      final token = await getToken();
-      if (token != null) {
-        final response = await http.post(
-          Uri.parse('$baseUrl/api/auth/logout'),
-          headers: {
-            ..._jsonHeaders,
-            'Authorization': 'Bearer $token',
-          },
-        ).timeout(const Duration(seconds: 5));
-        logoutRequestSucceeded =
-            response.statusCode >= 200 && response.statusCode < 300;
-      }
-    } catch (_) {}
+    var logoutRequestSucceeded = skipServerRequest;
+    if (!skipServerRequest) {
+      try {
+        final baseUrl = await getBaseUrl();
+        final token = await getToken();
+        if (token != null) {
+          final response = await http.post(
+            Uri.parse('$baseUrl/api/auth/logout'),
+            headers: {
+              ..._jsonHeaders,
+              'Authorization': 'Bearer $token',
+            },
+          ).timeout(const Duration(seconds: 5));
+          logoutRequestSucceeded =
+              response.statusCode >= 200 && response.statusCode < 300;
+        }
+      } catch (_) {}
+    }
 
     // Limpiar primero el almacén del JWT. Un fallo al limpiar preferencias
     // nunca debe saltarse este intento.

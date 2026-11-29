@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/deep_link_service.dart';
 import '../invite_welcome_screen.dart';
 import '../../services/push_service.dart';
+import '../../services/firebase_client_auth_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -93,6 +94,29 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final password = _passCtrl.text;
       final phone = _phoneCtrl.text.trim();
 
+      if (FirebaseClientAuthService.enabled) {
+        await FirebaseClientAuthService.register(
+          fullName: name,
+          email: email,
+          password: password,
+          phone: phone.isEmpty ? null : phone,
+        );
+        if (!mounted) return;
+        final navigator = Navigator.of(context);
+        unawaited(PushService.iniciar());
+        navigator.pushNamedAndRemoveUntil('/home', (route) => false);
+        if (normalizarCodigoInvitacion(_refCtrl.text).isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'La cuenta QA se creó en Firebase. La atribución de invitaciones aún depende del backend GlowApp.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
       final success = await AuthService.register(
         name,
         email,
@@ -156,7 +180,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         );
       }
     } catch (e) {
-      setState(() => _error = mensajeHumano(e));
+      setState(() => _error = FirebaseClientAuthService.enabled
+          ? FirebaseClientAuthService.errorMessage(e)
+          : mensajeHumano(e));
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);

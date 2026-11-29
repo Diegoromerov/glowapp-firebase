@@ -7,6 +7,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'services/firebase_client_auth_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:glow_core/glow_core.dart' hide AppUpdateGate;
 import 'firebase_options.dart';
@@ -116,7 +117,16 @@ void main() async {
 
   // Una sola lectura del almacén cifrado para saber si hay sesión. Con el cache
   // en memoria, las puertas de acción no dependen de una lectura lenta en web.
-  await AuthService.hidratarSesion();
+  if (FirebaseClientAuthService.enabled && Firebase.apps.isNotEmpty) {
+    try {
+      await FirebaseClientAuthService.restoreSession();
+    } catch (e) {
+      AuthService.marcarSesion(false);
+      debugPrint('No se pudo restaurar la sesión Firebase QA: $e');
+    }
+  } else {
+    await AuthService.hidratarSesion();
+  }
   await AuthService.migrateLegacyIdentityCache();
   await BookingRecoveryService.migrateLegacyPendingBooking();
   await CrashReportingService.instance.loadConsentPreference();
