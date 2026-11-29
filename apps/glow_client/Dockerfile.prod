@@ -29,6 +29,7 @@ ARG FIREBASE_STORAGE_BUCKET
 ARG FIREBASE_WEB_APP_ID
 ARG FIREBASE_ANDROID_APP_ID
 ARG FIREBASE_IOS_APP_ID
+ARG API_URL=https://qa-api-unconfigured.invalid
 ARG APP_AUDIENCE=client
 
 RUN cd apps/glow_client && flutter build web --release \
@@ -39,7 +40,8 @@ RUN cd apps/glow_client && flutter build web --release \
     --dart-define=FIREBASE_WEB_APP_ID=${FIREBASE_WEB_APP_ID} \
     --dart-define=FIREBASE_ANDROID_APP_ID=${FIREBASE_ANDROID_APP_ID} \
     --dart-define=FIREBASE_IOS_APP_ID=${FIREBASE_IOS_APP_ID} \
-    --dart-define=APP_AUDIENCE=${APP_AUDIENCE}
+    --dart-define=APP_AUDIENCE=${APP_AUDIENCE} \
+    --dart-define=API_URL=${API_URL}
 
 # Etapa de producción - Nginx
 FROM public.ecr.aws/docker/library/nginx:alpine AS production
