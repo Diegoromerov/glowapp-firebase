@@ -381,14 +381,10 @@ class ApiService {
       await ensureBaseUrl();
       final headers = await _getAuthHeaders();
       final uri = Uri.parse('$_baseUrl$path');
-      if (kDebugMode) {
-        debugPrint('🌐 ApiService.get: Requesting URI: $uri');
-      }
       final response =
           await http.get(uri, headers: headers).timeout(requestTimeout);
       if (kDebugMode) {
         debugPrint('🌐 ApiService.get: Response Code: ${response.statusCode}');
-        debugPrint('🌐 ApiService.get: Response Body Preview: ${response.body.length > 200 ? response.body.substring(0, 200) : response.body}');
       }
       return _decodeResponse(response);
     });
@@ -440,9 +436,6 @@ class ApiService {
       await ensureBaseUrl();
       final headers = await _getAuthHeaders();
       final uri = Uri.parse('$_baseUrl$path');
-      if (kDebugMode) {
-        debugPrint('🌐 ApiService.delete: Requesting URI: $uri');
-      }
       final response = await http
           .delete(uri, headers: headers)
           .timeout(requestTimeout);

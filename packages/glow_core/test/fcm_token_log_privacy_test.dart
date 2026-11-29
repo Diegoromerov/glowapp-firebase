@@ -18,5 +18,7 @@ void main() {
 
     expect(source.contains('Token enviado:'), isFalse);
     expect(source.contains('token.substring'), isFalse);
+    expect(source.contains(r'Requesting URI: $uri'), isFalse);
+    expect(source.contains('Response Body Preview:'), isFalse);
   });
 }
