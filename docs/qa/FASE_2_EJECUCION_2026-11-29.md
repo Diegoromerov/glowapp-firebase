@@ -143,3 +143,5 @@ Se retiraron los textos brutos de excepciones de registro/renovación push y lec
 ## Extensión: consumo de invitación al entrar con Google
 
 La revisión de persistencia entre sesiones detectó que el código `codigoInvitacionPendiente` se enviaba en el login Google, pero no se borraba al recibir éxito; podía asociarse de nuevo en una autenticación posterior. `AuthService.loginWithGoogle()` ahora consume la preferencia solo tras respuesta HTTP 200 con objeto JSON. Si la solicitud falla, conserva el código para reintento. Regresión estática `invite_code_session_isolation_test.dart` y `token_storage_test.dart`: 4 tests aprobados; análisis dirigido de `auth_service.dart` sin issues. No se probó el endpoint remoto.
+
+CI del commit `41ed23e2` terminó con éxito: ejecución `46259219809`, job `Analyze & Tests` aprobado para glow_core, glow_provider y glow_client; jobs de build y deploy omitidos por filtro del workflow. [Ver ejecución](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/46259219809).
