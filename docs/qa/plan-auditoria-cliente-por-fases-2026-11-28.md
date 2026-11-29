@@ -187,11 +187,17 @@ La severidad se asigna por impacto al cliente: P0 crítico; P1 alto o transaccio
 
 Las fases 2 y 3 pueden avanzar en paralelo una vez exista el entorno QA. Fase 4 depende de contratos y datos QA; fase 5 puede comenzar con revisión estática antes de los recorridos dinámicos. Fases 6 y 7 requieren al menos un build ejecutable. La fase 8 consume la evidencia de todas las anteriores.
 
+## Resultado de Fase 0 — 29 de noviembre de 2026
+
+Se congeló el baseline en `7b807585206f5c87b8ab19258d9a3bbd9fec4726`. Flutter 3.47.9 coincide con CI, Dart 3.13.7 está dentro del constraint y Melos 6.2.0 aún no está instalado localmente. No hay checkout ni cuentas QA adjuntas; el intento de clone falló al llegar a 0 bytes libres en C:. La revisión del CI detectó que el run de `b2fe6d0` solo verificó y desplegó Provider a producción; Cliente fue omitido. El SHA `7b80758` no tiene runs asociados. El informe detalla el inventario y las condiciones para Fase 1.
+
+**Gate para Fase 1:** espacio libre suficiente, checkout limpio en SHA recongelado, Melos habilitado y corrida de calidad Cliente con `deploy=false` en staging. No se debe usar el checkout incompleto.
+
 ## Tablero inicial del plan
 
 | Fase | Estado | Evidencia de entrada |
 |---|---|---|
-| 0. Preparación | COMPLETADA | Baseline estático y SHA registrados; CI final verde en `113944a`. |
+| 0. Preparación | COMPLETADA CON LIMITACIONES DOCUMENTADAS | Ejecución Fase 0 en SHA `7b807585206f5c87b8ab19258d9a3bbd9fec4726`; herramientas, CI, accesos y bloqueos registrados en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`. Fase 1 no debe iniciar hasta recuperar espacio y preparar checkout limpio.
 | 1. Build y reproducibilidad | PENDIENTE | Analyze/tests del CI aprobados; aún faltan builds release. |
 | 2. Cuenta y privacidad | PARCIAL | Eliminación de cuenta revisada estáticamente y acceso duplicado corregido; falta E2/E3. |
 | 3. Navegación y permisos | PARCIAL | Código y pruebas existentes revisados estáticamente; recorrido de plataforma pendiente. |
