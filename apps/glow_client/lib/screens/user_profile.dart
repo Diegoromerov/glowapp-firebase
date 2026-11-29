@@ -471,21 +471,19 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                         if (widget.onLogout != null) {
                           widget.onLogout!();
                         } else {
-                          var cleanupFailed = false;
-                          try {
-                            await AuthService.logout();
-                          } catch (_) {
-                            cleanupFailed = true;
-                          }
+                          final logoutResult = await AuthService.logout();
                           if (context.mounted) {
                             Navigator.of(context).pushNamedAndRemoveUntil('/auth/login', (route) => false);
-                            if (cleanupFailed) {
+                            if (!logoutResult.localCleanupSucceeded ||
+                                !logoutResult.logoutRequestSucceeded) {
+                              final warnings = <String>[
+                                if (!logoutResult.localCleanupSucceeded)
+                                  'No se pudo completar la limpieza local de la sesión.',
+                                if (!logoutResult.logoutRequestSucceeded)
+                                  'Se cerró la sesión local, pero no se recibió confirmación del servidor.',
+                              ];
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'No se pudo completar la limpieza de la sesión guardada en este dispositivo.',
-                                  ),
-                                ),
+                                SnackBar(content: Text(warnings.join(' '))),
                               );
                             }
                           }

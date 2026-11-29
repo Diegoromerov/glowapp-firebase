@@ -76,9 +76,21 @@ class VerificationPendingScreen extends StatelessWidget {
                     ),
                     child: OutlinedButton.icon(
                       onPressed: () async {
-                        await AuthService.logout();
+                        final logoutResult = await AuthService.logout();
                         if (context.mounted) {
                           Navigator.pushReplacementNamed(context, '/auth/login');
+                          if (!logoutResult.localCleanupSucceeded ||
+                              !logoutResult.logoutRequestSucceeded) {
+                            final warnings = <String>[
+                              if (!logoutResult.localCleanupSucceeded)
+                                'No se pudo completar la limpieza local.',
+                              if (!logoutResult.logoutRequestSucceeded)
+                                'El servidor no confirmó el cierre de sesión.',
+                            ];
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(warnings.join(' '))),
+                            );
+                          }
                         }
                       },
                       icon: const Icon(Icons.logout, color: Color(0xFFC5A052)),

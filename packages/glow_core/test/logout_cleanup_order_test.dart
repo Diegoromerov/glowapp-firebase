@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('logout orders remote FCM cleanup and always attempts secure cleanup', () {
-    final source = File('lib/src/services/auth_service.dart').readAsStringSync();
-    final start = source.indexOf('static Future<void> logout()');
+  test('logout orders remote FCM cleanup and always attempts secure cleanup',
+      () {
+    final source =
+        File('lib/src/services/auth_service.dart').readAsStringSync();
+    final start = source.indexOf('static Future<AuthLogoutResult> logout()');
     final end = source.indexOf(
       'static Future<Map<String, dynamic>> forgotPassword',
       start,
@@ -24,5 +26,7 @@ void main() {
     expect(secureCleanup, greaterThan(serverLogout));
     expect(preferencesCleanup, greaterThan(secureCleanup));
     expect(logout, contains('cleanupError ??= error'));
+    expect(logout, contains('response.statusCode >= 200'));
+    expect(logout, contains('localCleanupSucceeded: cleanupError == null'));
   });
 }

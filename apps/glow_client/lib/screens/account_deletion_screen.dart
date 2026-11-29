@@ -52,23 +52,21 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
         return;
       }
 
-      var cleanupFailed = false;
-      try {
-        await AuthService.logout();
-      } catch (_) {
-        // La eliminación en backend ya fue confirmada; un fallo de limpieza
-        // local no debe presentarla como si hubiera fallado.
-        cleanupFailed = true;
-      }
+      // La eliminación en backend ya fue confirmada; los fallos al cerrar la
+      // sesión local/remota no deben presentarla como si hubiera fallado.
+      final logoutResult = await AuthService.logout();
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil('/auth/login', (_) => false);
-      if (cleanupFailed) {
+      if (!logoutResult.localCleanupSucceeded ||
+          !logoutResult.logoutRequestSucceeded) {
+        final warnings = <String>[
+          if (!logoutResult.localCleanupSucceeded)
+            'La cuenta se eliminó, pero no se completó la limpieza local de la sesión.',
+          if (!logoutResult.logoutRequestSucceeded)
+            'El servidor no confirmó el cierre de esta sesión.',
+        ];
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'La cuenta se eliminó, pero no se pudo completar la limpieza de la sesión en este dispositivo.',
-            ),
-          ),
+          SnackBar(content: Text(warnings.join(' '))),
         );
       }
     } catch (e) {

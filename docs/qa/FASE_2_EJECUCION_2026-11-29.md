@@ -100,3 +100,15 @@ La lectura de `main` de `Diegoromerov/belleza-app` confirma que F2-02 continúa 
 Mantener F2-02 / P1: backend debe invalidar todas las sesiones al borrar cuenta y `authMiddleware` debe comprobar que el usuario siga activo. Verificar con dos tokens distintos en staging aislado; no se hicieron llamadas autenticadas.
 
 Refuerzo de identidad: el login elimina también `activeBusinessProfileId` cifrado de una cuenta anterior antes de completar el nuevo perfil. Repetición posterior al refuerzo: `packages/glow_core/test/token_storage_test.dart` (3 tests), `apps/glow_client/test/private_identity_storage_test.dart` (2 tests) y análisis de `auth_service.dart`/`biometric_service.dart` sin issues, aprobados.
+
+## Confirmación de logout desde cliente
+
+Hallazgo adicional confirmado en `AuthService.logout()`: antes enviaba `POST /api/auth/logout` pero ignoraba el estado HTTP y solo informaba fallos de limpieza local; la UI podía salir sin distinguir un 401/500/timeout de una respuesta 2xx.
+
+Corrección en curso para `main`: el servicio devuelve por separado `logoutRequestSucceeded` y `localCleanupSucceeded`, siempre intenta borrar sesión local aunque el servidor no responda y las pantallas perfil, borrado de cuenta y aprobación documental navegan a login mostrando un aviso si algún resultado no se confirmó. Regresión `logout_cleanup_order_test.dart` y `session_cleanup_ui_test.dart` aprobadas; análisis dirigido de servicio y pantallas sin issues.
+
+Límite backend: un 2xx no prueba por sí solo que el JWT se haya revocado, porque el controlador `logout` actual captura fallos al escribir en Redis y responde éxito igualmente. Se mantienen pendientes la revocación backend fiable y global al borrar cuenta, y la validación de usuario activo.
+
+## Sesiones después de cambiar o restablecer contraseña
+
+Lectura adicional de `authController.js` en el mismo `main`: los JWT se emiten con duración de siete días. `changePassword` actualiza `password_hash` y comenta que el token actual sigue válido hasta expirar; `resetPassword` cambia el hash, borra el OTP y tampoco revoca sesiones emitidas. Hallazgo backend pendiente: definir y aplicar revocación de tokens después de reset/cambio de contraseña, sobre todo para invalidar sesiones anteriores a un cambio por compromiso. El cliente no puede invalidar los otros JWT por sí mismo.

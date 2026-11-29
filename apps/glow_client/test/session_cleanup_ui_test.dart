@@ -22,8 +22,7 @@ void main() {
     expect(loadIdentity, greaterThan(check));
   });
 
-  test('logout cleanup errors still leave profile and account deletion screens',
-      () {
+  test('logout failures navigate away from account screens', () {
     final profile = File('lib/screens/user_profile.dart')
         .readAsStringSync()
         .replaceAll('\r\n', '\n');
@@ -31,12 +30,13 @@ void main() {
         .readAsStringSync()
         .replaceAll('\r\n', '\n');
 
-    expect(profile, contains('var cleanupFailed = false;'));
-    expect(profile, contains("pushNamedAndRemoveUntil('/auth/login'"));
-    expect(profile, contains('limpieza de la sesión guardada'));
+    expect(profile, contains('logoutResult.localCleanupSucceeded'));
+    expect(profile, contains('logoutResult.logoutRequestSucceeded'));
+    expect(profile, contains('pushNamedAndRemoveUntil('));
+    expect(profile, contains("'/auth/login'"));
     expect(deletion, contains('La eliminación en backend ya fue confirmada'));
-    expect(deletion, contains("pushNamedAndRemoveUntil('/auth/login'"));
-    expect(
-        deletion, contains('La cuenta se eliminó, pero no se pudo completar'));
+    expect(deletion, contains('pushNamedAndRemoveUntil('));
+    expect(deletion, contains("'/auth/login'"));
+    expect(deletion, contains('La cuenta se eliminó, pero no se completó'));
   });
 }

@@ -5,6 +5,16 @@ import 'api_service.dart';
 import 'secure_storage_service.dart';
 import 'fcm_service.dart';
 
+class AuthLogoutResult {
+  const AuthLogoutResult({
+    required this.logoutRequestSucceeded,
+    required this.localCleanupSucceeded,
+  });
+
+  final bool logoutRequestSucceeded;
+  final bool localCleanupSucceeded;
+}
+
 class AuthService {
   /// Estado de sesión cacheado en memoria.
   ///
@@ -288,7 +298,7 @@ class AuthService {
     }
   }
 
-  static Future<void> logout() async {
+  static Future<AuthLogoutResult> logout() async {
     // La sesión deja de existir en la app aunque el aviso al backend falle.
     marcarSesion(false);
 
@@ -298,17 +308,20 @@ class AuthService {
       await FcmService.instance.clearTokenOnLogout();
     } catch (_) {}
 
+    var logoutRequestSucceeded = false;
     try {
       final baseUrl = await getBaseUrl();
       final token = await getToken();
       if (token != null) {
-        await http.post(
+        final response = await http.post(
           Uri.parse('$baseUrl/api/auth/logout'),
           headers: {
             ..._jsonHeaders,
             'Authorization': 'Bearer $token',
           },
         ).timeout(const Duration(seconds: 5));
+        logoutRequestSucceeded =
+            response.statusCode >= 200 && response.statusCode < 300;
       }
     } catch (_) {}
 
@@ -329,9 +342,10 @@ class AuthService {
     }
     ApiService.resetCachedBaseUrl();
 
-    if (cleanupError != null) {
-      throw StateError('No se pudo completar la limpieza local de sesión.');
-    }
+    return AuthLogoutResult(
+      logoutRequestSucceeded: logoutRequestSucceeded,
+      localCleanupSucceeded: cleanupError == null,
+    );
   }
 
   static Future<Map<String, dynamic>> forgotPassword(String email) async {
