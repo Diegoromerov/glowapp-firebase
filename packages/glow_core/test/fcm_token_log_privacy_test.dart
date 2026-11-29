@@ -8,6 +8,9 @@ void main() {
 
     expect(source.contains('token.substring'), isFalse);
     expect(source.contains("debugPrint('FCM token registrado')"), isTrue);
+    expect(source.contains(r'deep-link pendiente guardado: $deepLink'), isFalse);
+    expect(source.contains(r'deep-link pendiente consumido: $link'), isFalse);
+    expect(source.contains(r'FCM Foreground: ${message.messageId}'), isFalse);
   });
 
   test('authorization headers never log JWT material', () {

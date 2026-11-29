@@ -67,7 +67,7 @@ class FcmService {
   static Future<void> storePendingDeepLink(String deepLink) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_pendingDeepLinkKey, deepLink);
-    debugPrint('FCM: deep-link pendiente guardado: $deepLink');
+    debugPrint('FCM: deep-link pendiente guardado');
   }
 
   /// Consume y limpia el deep-link pendiente (se llama al arrancar la app)
@@ -76,7 +76,7 @@ class FcmService {
     final link = prefs.getString(_pendingDeepLinkKey);
     if (link != null && link.isNotEmpty) {
       await prefs.remove(_pendingDeepLinkKey);
-      debugPrint('FCM: deep-link pendiente consumido: $link');
+      debugPrint('FCM: deep-link pendiente consumido');
       return link;
     }
     return null;
@@ -296,7 +296,7 @@ class FcmService {
 
   /// Maneja mensaje recibido con app en foreground
   void _handleForegroundMessage(RemoteMessage message) {
-    debugPrint('FCM Foreground: ${message.messageId} - ${message.notification?.title}');
+    debugPrint('FCM: notificación recibida en primer plano');
 
     // Mostrar notificación local (para que se vea en bandeja aunque app esté abierta)
     _showLocalNotification(message);
