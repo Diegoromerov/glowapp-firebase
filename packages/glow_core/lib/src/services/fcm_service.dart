@@ -253,7 +253,7 @@ class FcmService {
 
       if (token != null && token.isNotEmpty) {
         await _sendTokenToBackend(token);
-        debugPrint('FCM Token registrado: ${token.substring(0, 20)}...');
+        debugPrint('FCM token registrado');
         return true;
       }
 

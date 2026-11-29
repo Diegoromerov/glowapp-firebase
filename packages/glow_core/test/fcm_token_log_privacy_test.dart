@@ -1,0 +1,19 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('FCM service logs status without token material', () {
+    final source = File('lib/src/services/fcm_service.dart').readAsStringSync();
+
+    expect(source.contains('token.substring'), isFalse);
+    expect(source.contains("debugPrint('FCM token registrado')"), isTrue);
+  });
+
+  test('authorization headers never log JWT material', () {
+    final source = File('lib/src/services/api_service.dart').readAsStringSync();
+
+    expect(source.contains('Token enviado:'), isFalse);
+    expect(source.contains('token.substring'), isFalse);
+  });
+}

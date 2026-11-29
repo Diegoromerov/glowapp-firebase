@@ -205,10 +205,6 @@ class ApiService {
     final token = await _getToken();
     if (token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
-      if (kDebugMode) {
-        final preview = token.length > 30 ? token.substring(0, 30) : token;
-        debugPrint('🔐 Token enviado: $preview...');
-      }
     } else {
       if (kDebugMode) {
         debugPrint('⚠️  No hay token disponible para Authorization');
