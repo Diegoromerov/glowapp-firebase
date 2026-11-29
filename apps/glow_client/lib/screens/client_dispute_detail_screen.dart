@@ -4,6 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:glow_core/glow_core.dart';
 import 'package:image_picker/image_picker.dart';
 
+bool _isHttpsEvidenceUrl(String value) {
+  final uri = Uri.tryParse(value);
+  return uri != null &&
+      uri.scheme.toLowerCase() == 'https' &&
+      uri.host.isNotEmpty;
+}
+
 class ClientDisputeDetailScreen extends StatefulWidget {
   final String disputeId;
   const ClientDisputeDetailScreen({super.key, required this.disputeId});
@@ -196,9 +203,8 @@ class _ClientDisputeDetailScreenState extends State<ClientDisputeDetailScreen> {
                                                               child: Icon(Icons
                                                                   .broken_image_outlined))),
                                                 )
-                                              else if (item
-                                                      .startsWith('https://') ||
-                                                  item.startsWith('http://'))
+                                              else if (_isHttpsEvidenceUrl(
+                                                  item))
                                                 ClipRRect(
                                                   borderRadius:
                                                       BorderRadius.circular(8),

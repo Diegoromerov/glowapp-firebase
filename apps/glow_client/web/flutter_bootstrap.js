@@ -46,6 +46,8 @@ void main() {
 _flutter.loader.load({
   config: {
     canvasKitForceCpuOnly: canvasKitShaderNeedsSoftwareFallback(),
+    canvasKitBaseUrl: 'canvaskit/',
+    fontFallbackBaseUrl: 'fonts/',
   },
   serviceWorkerSettings: {
     serviceWorkerVersion: {{flutter_service_worker_version}},

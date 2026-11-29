@@ -1,15 +1,49 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Privileged roles must come from Firebase Auth custom claims. Profile
+    // documents are user-writable data and never an authorization source.
+    function hasRole(role) {
+      return request.auth != null &&
+        request.auth.token.roles is list &&
+        request.auth.token.roles.hasAny([role]);
+    }
+
+    function isAdmin() {
+      return request.auth != null &&
+        (request.auth.token.admin == true ||
+          request.auth.token.superadmin == true ||
+          hasRole('admin') || hasRole('superadmin'));
+    }
+
+    function isProvider() {
+      return hasRole('provider') || isAdmin();
+    }
+
+    function isSupport() {
+      return hasRole('support') || isAdmin();
+    }
     // ==========================================
     // CLIENT APP - glowapp-client
     // ==========================================
     
-    // Users can read/write their own profile
+    // Users can manage their own non-privileged profile. Roles are assigned
+    // only by trusted server/Admin SDK code; clients cannot self-escalate.
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-      allow read: if request.auth != null && 
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['admin', 'superadmin']);
+      function isOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+
+      allow get: if isOwner() || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner() &&
+        (!('roles' in request.resource.data) ||
+          (request.resource.data.roles is list &&
+            request.resource.data.roles.size() <= 1 &&
+            request.resource.data.roles.hasOnly(['client'])));
+      allow update: if isOwner() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasNone(['roles']);
+      allow delete: if isOwner();
     }
     
     // Bookings - users see their own, providers see theirs
@@ -17,7 +51,7 @@ service cloud.firestore {
       allow read: if request.auth != null && (
         resource.data.clientId == request.auth.uid ||
         resource.data.providerId == request.auth.uid ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['admin', 'superadmin'])
+        isAdmin()
       );
       allow create: if request.auth != null && request.resource.data.clientId == request.auth.uid;
       allow update: if request.auth != null && (
@@ -25,7 +59,7 @@ service cloud.firestore {
         resource.data.providerId == request.auth.uid
       );
       allow delete: if request.auth != null && 
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['admin', 'superadmin']);
+        isAdmin();
     }
     
     // Services - public read, provider write own
@@ -33,7 +67,7 @@ service cloud.firestore {
       allow read: if true;
       allow write: if request.auth != null && 
         (resource == null || resource.data.providerId == request.auth.uid) &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['provider', 'admin', 'superadmin']);
+        isProvider();
     }
     
     // Providers/Business profiles - public read, owner write
@@ -41,7 +75,7 @@ service cloud.firestore {
       allow read: if true;
       allow write: if request.auth != null && 
         (resource == null || resource.data.ownerId == request.auth.uid) &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['provider', 'admin', 'superadmin']);
+        isProvider();
     }
     
     // Products - public read, provider write own
@@ -49,7 +83,7 @@ service cloud.firestore {
       allow read: if true;
       allow write: if request.auth != null && 
         (resource == null || resource.data.providerId == request.auth.uid) &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['provider', 'admin', 'superadmin']);
+        isProvider();
     }
     
     // Reviews - public read, client write own
@@ -58,7 +92,7 @@ service cloud.firestore {
       allow create: if request.auth != null && request.resource.data.clientId == request.auth.uid;
       allow update, delete: if request.auth != null && 
         (resource.data.clientId == request.auth.uid ||
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['admin', 'superadmin']));
+         isAdmin());
     }
     
     // Chat/Conversations - participants only
@@ -96,7 +130,7 @@ service cloud.firestore {
       allow read: if resource.data.published == true || 
         (request.auth != null && request.auth.uid in resource.data.enrolledUsers);
       allow write: if request.auth != null && 
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['admin', 'superadmin']);
+        isAdmin();
     }
     
     // Wallet - user owns
@@ -115,13 +149,13 @@ service cloud.firestore {
       allow read: if request.auth != null && (
         resource.data.clientId == request.auth.uid ||
         resource.data.providerId == request.auth.uid ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['admin', 'superadmin'])
+        isAdmin()
       );
       allow create: if request.auth != null && request.resource.data.clientId == request.auth.uid;
       allow update: if request.auth != null && (
         resource.data.clientId == request.auth.uid ||
         resource.data.providerId == request.auth.uid ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['admin', 'superadmin'])
+        isAdmin()
       );
     }
     
@@ -129,14 +163,14 @@ service cloud.firestore {
     match /support_tickets/{ticketId} {
       allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
       allow read: if request.auth != null && 
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['support', 'admin', 'superadmin']);
+        isSupport();
     }
     
     // Analytics events - write only (append-only)
     match /analytics_events/{eventId} {
       allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
       allow read: if request.auth != null && 
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.roles.hasAny(['admin', 'superadmin']);
+        isAdmin();
     }
     
     // ==========================================
