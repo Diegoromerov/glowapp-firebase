@@ -65,22 +65,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           _isLoading = false;
         });
       } else {
-        String? localOtp;
-        if (res['otp'] != null) {
-          // Older local builds can return the OTP for development only.
-          final baseUrl = await AuthService.getBaseUrl();
-          if (baseUrl.contains('localhost') || baseUrl.contains('127.0.0.1')) {
-            localOtp = res['otp'].toString();
-          }
-        }
-        if (!mounted) return;
         setState(() {
           _otpSent = true;
           _isLoading = false;
           // Respuesta uniforme: no revelar si existe una cuenta con este correo.
           _message =
               'Si el correo está registrado, recibirás instrucciones para restablecer la contraseña.';
-          if (localOtp != null) _otpController.text = localOtp;
         });
       }
     } catch (e) {

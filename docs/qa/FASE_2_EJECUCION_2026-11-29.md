@@ -20,6 +20,7 @@
 | Privacidad/biometría | Hay pantalla Habeas Data, consentimiento biométrico con términos/versiones, revocación y solicitud explícita de borrado; el servicio diferencia consentimiento revocado de borrado pendiente. | PARCIAL: falta comprobar respuestas, reintentos y estado real de borrado en staging aislado. |
 | Recuperación/verificación | Existe recuperación de contraseña por OTP. La pantalla `verification_pending` describe aprobación documental del prestador, no verificación de email del cliente. | N/V para confirmación de correo hasta precisar el contrato de producto. |
 | Enumeración de cuentas | El backend devuelve un mensaje de éxito diferente para correo inexistente frente a correo existente al solicitar OTP; cliente mostraba `res['message']`. Registro también insinuaba que cualquier fallo podía significar correo ocupado. | HALLAZGO F2-05 / P2: mensajes de auth facilitan inferir cuentas existentes. Corrección cliente: mensaje genérico uniforme en recuperación y registro. El endpoint backend aún revela diferencia en su body; debe normalizarse allí para cubrir llamadas directas. |
+| Exposición del OTP en respuesta | La pantalla de recuperación aceptaba `otp` recibido en cualquier respuesta exitosa y, si la URL parecía localhost, lo copiaba al campo. | CORRECCIÓN cliente: retirada lectura/autocompletado de `otp`; el código siempre debe llegar por el canal de recuperación. Prueba local de regresión `forgot_password_otp_privacy_test.dart` aprobada. Esto no confirma que la API de producción omita el OTP: requiere revisar el backend y su contrato. |
 
 ## Corrección aplicada
 
@@ -32,6 +33,8 @@ En `apps/glow_client/lib/screens/account_deletion_screen.dart` se sustituyó “
 El push `a054cde` quedó aprobado en la CI automática `46245650969` (Analyze & Tests; jobs de build y deploy omitidos por tratarse de push).
 
 CI del commit `f54537c` aprobada: ejecución `46248637173`, job **Analyze & Tests** exitoso; builds y deploys omitidos por el filtro del workflow para este push.
+
+Verificación de la nueva corrección OTP: `flutter test --no-pub --reporter expanded test/forgot_password_otp_privacy_test.dart` aprobada (1 test); `flutter analyze --no-pub lib/screens/auth/forgot_password_screen.dart test/forgot_password_otp_privacy_test.dart` sin issues. El análisis completo informó 477 issues preexistentes en el repo. Los lotes de tests existentes se quedaron sin salida al arrancar `auth_gate_test.dart`; se interrumpieron, por lo que no se declara aprobado ese lote en esta pasada.
 
 ## Gate de ejecución dinámica
 
