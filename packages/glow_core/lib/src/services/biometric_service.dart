@@ -1,4 +1,5 @@
 // frontend/lib/services/biometric_service.dart
+import 'dart:async';
 import 'dart:convert';
 
 import 'biometric_export_stub.dart'
@@ -240,7 +241,7 @@ class BiometricService {
     final response = await http.delete(
       Uri.parse('$baseUrl/api/consent/biometric/facial_analysis'),
       headers: {'Authorization': 'Bearer $token'},
-    );
+    ).timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) {
       throw Exception('No se pudo revocar el consentimiento biométrico.');
     }
@@ -256,10 +257,17 @@ class BiometricService {
         'Inicia sesión para reintentar la eliminación de datos biométricos.',
       );
     }
-    final response = await http.delete(
-      Uri.parse('$baseUrl/api/consent/biometric/facial_analysis/data'),
-      headers: {'Authorization': 'Bearer $token'},
-    ).timeout(const Duration(seconds: 30));
+    late final http.Response response;
+    try {
+      response = await http.delete(
+        Uri.parse('$baseUrl/api/consent/biometric/facial_analysis/data'),
+        headers: {'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 30));
+    } on TimeoutException {
+      throw BiometricDeletionPendingException(
+        'La autorización está revocada, pero no se pudo confirmar el borrado. Reintenta la eliminación.',
+      );
+    }
     if (response.statusCode != 200) {
       throw BiometricDeletionPendingException(
         'La autorización está revocada, pero no se pudo confirmar el borrado. Reintenta la eliminación.',
@@ -281,7 +289,7 @@ class BiometricService {
     final response = await http.get(
       Uri.parse('$baseUrl/api/consent/export'),
       headers: {'Authorization': 'Bearer $token'},
-    );
+    ).timeout(const Duration(seconds: 30));
     if (response.statusCode != 200) {
       throw Exception('No se pudieron exportar tus datos biométricos.');
     }

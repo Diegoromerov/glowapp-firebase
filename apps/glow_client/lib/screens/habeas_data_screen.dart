@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:glow_core/glow_core.dart';
 import 'package:flutter/material.dart';
 
@@ -163,6 +165,10 @@ class _HabeasDataScreenState extends State<HabeasDataScreen> {
           _needsReconsent = false;
           _deletionPending = true;
         });
+      } else if (!value && error is TimeoutException && mounted) {
+        // The server may have applied the revocation before the response timed
+        // out. Do not display a potentially stale consent state as authoritative.
+        setState(() => _consentStateKnown = false);
       }
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
