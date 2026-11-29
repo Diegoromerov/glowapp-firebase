@@ -2,7 +2,7 @@
 
 **Fecha:** 29 de noviembre de 2026 (America/Bogota)  
 **Repositorio:** `Diegoromerov/glowapp-firebase`  
-**SHA de baseline local:** `57c22ef3e8d8819be59700047a02c4bc57930909`; **validación CI:** `6270b9e1f4548f840c2543085b57d63041ca0e46`; **revalidación del SHA documental:** `857cf5b569a2147c5aae36df8e13577da11438e0`
+**SHA de baseline local:** `57c22ef3e8d8819be59700047a02c4bc57930909`; **validación CI:** `6270b9e1f4548f840c2543085b57d63041ca0e46`; **revalidación CI final:** `46237407877` en SHA `857cf5b569a2147c5aae36df8e13577da11438e0`
 **Alcance:** `apps/glow_client` y dependencia `packages/glow_core`  
 **Estado:** builds y pruebas CI completados; revisión binaria del manifiesto fusionado pendiente de extracción local. No se desplegó. La validación funcional queda abierta porque los endpoints examinados reportan `env=production`.
 
@@ -29,6 +29,7 @@
 
 - Corrida de build: [46235837835](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/46235837835), SHA `6270b9e1f4548f840c2543085b57d63041ca0e46`; Analyze & Tests, build web, build APK y upload terminaron exitosamente; jobs Deploy omitidos.
 - Revalidación de los documentos actuales: [46237407877](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/46237407877), SHA `857cf5b569a2147c5aae36df8e13577da11438e0`; Analyze & Tests, build web y APK y upload terminaron exitosamente; jobs Deploy omitidos.
+- En esta revalidación, APK 126.2 MiB; artifact de 61,560,248 B con digest `sha256:5dc54be736112d81ffddd5f15c8d4a84f20fdfa2813c90d212725f6416130884`, expira el 6 dic 2026. El SHA-256 reportado es del ZIP del artefacto, no del APK extraído.
 - Artefacto del run final `glow-client-apk`: 61,560,248 B comprimido; digest GitHub `sha256:5dc54be736112d81ffddd5f15c8d4a84f20fdfa2813c90d212725f6416130884`; expira el 6 de diciembre de 2026. La clave de firma es efímera QA.
 - El APK inicial no llegó a empaquetarse porque R8 agotó heap con la configuración previa; se elevó `org.gradle.jvmargs` a `-Xmx4G`. La siguiente corrida confirmó otra falla distinta: `storeFile` ausente porque CI escribía `key.properties` en `android/`, mientras Gradle lo busca en `android/app/`. La ruta y keystore del workflow se corrigieron en `6270b9e`; el siguiente build pasó.
 - La configuración Android se generó desde secretos Firebase de cliente ya existentes y se validó contra package `com.glowapp.glow_client`, project ID, app ID, API key y sender ID; no se imprimieron valores secretos. No existe `GOOGLE_SERVICES_JSON` consolidado ni `KEYSTORE_BASE64`, así que la corrida QA usó JSON derivado y firma efímera, solo con `deploy=false` y canal staging.
