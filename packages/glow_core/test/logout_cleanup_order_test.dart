@@ -17,11 +17,18 @@ void main() {
     final logout = source.substring(start, end);
 
     final fcmCleanup = logout.indexOf('clearTokenOnLogout');
+    final analyticsConsentReset =
+        logout.indexOf('setTelemetriaHabilitada(false)');
+    final crashConsentReset = logout.indexOf('setEnabled(false)');
     final serverLogout = logout.indexOf('/api/auth/logout');
     final secureCleanup = logout.indexOf('SecureStorageService().clearAll()');
     final preferencesCleanup = logout.indexOf('prefs.clear()');
 
     expect(fcmCleanup, greaterThanOrEqualTo(0));
+    expect(analyticsConsentReset, greaterThanOrEqualTo(0));
+    expect(crashConsentReset, greaterThan(analyticsConsentReset));
+    expect(analyticsConsentReset, lessThan(fcmCleanup));
+    expect(crashConsentReset, lessThan(fcmCleanup));
     expect(serverLogout, greaterThan(fcmCleanup));
     expect(secureCleanup, greaterThan(serverLogout));
     expect(preferencesCleanup, greaterThan(secureCleanup));

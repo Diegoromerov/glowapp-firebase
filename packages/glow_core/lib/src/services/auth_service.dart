@@ -5,6 +5,8 @@ import 'api_service.dart';
 import 'secure_storage_service.dart';
 import 'fcm_service.dart';
 import 'audience_service.dart';
+import 'analytics_service.dart';
+import 'crash_reporting_service.dart';
 
 class AuthLogoutResult {
   const AuthLogoutResult({
@@ -302,6 +304,11 @@ class AuthService {
   static Future<AuthLogoutResult> logout() async {
     // La sesión deja de existir en la app aunque el aviso al backend falle.
     marcarSesion(false);
+
+    // Consentimientos locales se borran con las preferencias al cerrar sesión;
+    // revocar también el estado en memoria antes de cambiar de cuenta.
+    AnalyticsService().setTelemetriaHabilitada(false);
+    await CrashReportingService.instance.setEnabled(false);
 
     // Desregistrar FCM mientras el JWT todavía es válido. El backend puede
     // rechazar el token después de que /logout lo agregue a la blacklist.
