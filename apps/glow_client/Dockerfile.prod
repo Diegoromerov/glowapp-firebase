@@ -33,7 +33,7 @@ ARG FIREBASE_IOS_APP_ID
 ARG API_URL=https://qa-api-unconfigured.invalid
 ARG APP_AUDIENCE=client
 
-RUN cd apps/glow_client && flutter build web --release \
+RUN cd apps/glow_client && flutter build web --release --no-web-resources-cdn \
     --dart-define=FIREBASE_API_KEY=${FIREBASE_API_KEY} \
     --dart-define=FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID} \
     --dart-define=FIREBASE_MESSAGING_SENDER_ID=${FIREBASE_MESSAGING_SENDER_ID} \
