@@ -22,7 +22,7 @@
 | Tests | PASA | `flutter test --no-pub` en ambos paquetes: 145 pruebas Cliente + 10 Core, todas aprobadas. No se usaron servicios externos; logs muestran fallback configurado a staging. |
 | Web release | PASA | `flutter build web --release --dart-define=APP_AUDIENCE=client --no-pub`; 102 s; bundle en `apps/glow_client/build/web`, 50,353,911 bytes (50.35 MB). |
 | APK release | BLOQUEADO | Primer intento falló en NDK/LLVM al escribir símbolos por falta de espacio. Se movieron los temporales generados a D: y se reintentó; Gradle llegó a `processReleaseGoogleServices` y falló porque falta `apps/glow_client/android/app/google-services.json`. CI confirma que el APK solo se construye si existe el secreto `GOOGLE_SERVICES_JSON`. No se creó un JSON ficticio. |
-| Manifiesto Android fusionado | N/V | El build se detuvo antes de empaquetar APK; no hay manifiesto release final para inspeccionar. El manifiesto fuente sigue pendiente de cotejo binario. |
+| Manifiesto Android fusionado | N/V | `:app:processReleaseMainManifest` falló porque depende de la salida de `processReleaseGoogleServices`; excluir esa tarea no permitió calcular `extractDeepLinksRelease`. No hay manifiesto release para inspeccionar. |
 | Publicación | NO EJECUTADA | Solo builds locales. No se inició workflow ni despliegue. |
 
 ## Hallazgos de build y configuración
@@ -30,15 +30,15 @@
 1. **APK condicionado a secreto Firebase ausente (bloqueo P2, E1/E2).** El plugin Google Services exige un archivo por variante. El workflow genera `google-services.json` desde el secreto `GOOGLE_SERVICES_JSON` y omite el paso de APK cuando no existe. Este entorno no tiene ese archivo ni acceso a los valores secretos. Requisito para continuar: proporcionar configuración Firebase Android no secreta/permitida para build QA o ejecutar APK mediante CI con secreto presente y `deploy=false`.
 2. **Deuda de análisis (P2, E2).** 477 findings en cliente + core, incluidos imports no usados (warnings) y APIs deprecadas (infos). No se aplicó autofix masivo: requiere separar cambios sin relación y priorizar antes de corregir. Analyze termina con código cero porque el comando CI local usa `--no-fatal-infos --no-fatal-warnings`.
 3. **Dependencias web con incompatibilidad WASM (P3, E2).** El dry-run de Flutter menciona `flutter_secure_storage_web` por imports de `dart:html`/`dart:js_util`, y casts/checks JS en `rive_common`. El bundle web estándar sí se generó; no se evaluó build WASM.
-4. **Migración Kotlin futura (P3, E2).** Flutter avisa que `mobile_scanner`, `rive_common` y `share_plus` aplican Kotlin Gradle Plugin y podrían bloquear builds en futuras versiones de Flutter. El aviso no bloqueó este intento hasta el error de Google Services.
+4. **Compatibilidad Gradle/AGP/Kotlin (P2, E2).** Android usa Gradle 9.1/AGP 9 y emite avisos de Kotlin plugin `2.2.20` frente al Kotlin embebido `2.2.0`, opciones `android.builtInKotlin=false` y `android.newDsl=false` deprecadas, y plugins (`mobile_scanner`, `rive_common`, `share_plus` y plugins Flutter) que usan `org.jetbrains.kotlin.android` deprecado. Gradle advierte incompatibilidad futura con Gradle 10/AGP 10; el build ya quedó bloqueado antes por espacio/Firebase, así que esta advertencia no se clasifica como fallo de compilación actual.
 
 ## Inspección Android disponible
 
-El manifiesto fuente `apps/glow_client/android/app/src/main/AndroidManifest.xml` declara INTERNET, CAMERA, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, POST_NOTIFICATIONS y USE_BIOMETRIC; desactiva backup y expone MainActivity para launcher. Define App Link HTTPS verificado para `glowapp-client.web.app` y esquema `glowapp`. Es evidencia E1 del manifiesto fuente, no del resultado fusionado: plugins pueden añadir permisos/metadata, por lo que el chequeo de release sigue pendiente.
+El manifiesto fuente `apps/glow_client/android/app/src/main/AndroidManifest.xml` declara INTERNET, CAMERA, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, POST_NOTIFICATIONS y USE_BIOMETRIC; desactiva backup y expone MainActivity para launcher. Define App Link HTTPS verificado para `glowapp-client.web.app` y esquema `glowapp`. Es evidencia E1 del manifiesto fuente. Se intentó generar el manifiesto de release con Gradle, incluso excluyendo `processReleaseGoogleServices`; AGP 9 aún requería la salida de dicha tarea para extraer deep links. No se consiguió manifiesto fusionado, y plugins podrían añadir permisos/metadata.
 
 ## Espacio y artefactos
 
-La primera compilación consumió el espacio libre de C:; el error de LLVM fue confirmado como `No space left on device` durante `mergeReleaseNativeDebugMetadata`. Los temporales de `apps/glow_client/build` (aprox. 1.8 GB tras el intento) se movieron a `work/client-build-tmp` en C: dentro del espacio de trabajo enlazado al build; D: conserva unos 6.5 GB libres. Al cierre, C: volvió a mostrar unos 203 MB libres. Build web preservado. No se encontró APK en `build/app/outputs`.
+La primera compilación consumió el espacio libre de C:; el error de LLVM fue confirmado como `No space left on device` durante `mergeReleaseNativeDebugMetadata`. Los temporales de `apps/glow_client/build` (aprox. 1.8 GB tras el intento) se movieron a `work/client-build-tmp` en C: dentro del espacio de trabajo enlazado al build; D: conserva unos 6.5 GB libres. Al cierre, C: volvió a mostrar unos 203 MB libres. Build web preservado. No se encontró APK en `build/app/outputs`. C: tenía unos 196 MB libres al último chequeo; D: unos 6.5 GB.
 
 ## Decisión y siguiente paso
 
