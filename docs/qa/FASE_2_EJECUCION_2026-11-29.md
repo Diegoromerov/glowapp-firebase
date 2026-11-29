@@ -3,7 +3,7 @@
 **Fecha:** 29 de noviembre de 2026 (America/Bogota)  
 **Repositorio cliente:** `Diegoromerov/glowapp-firebase`  
 **Alcance:** `apps/glow_client` y `packages/glow_core`; contratos backend consultados en modo lectura en `Diegoromerov/belleza-app`.  
-**Estado:** revisión estática en curso. No se hicieron solicitudes autenticadas ni se usaron cuentas reales; dos hosts candidatos a staging respondieron `env=production` en la revisión previa. La parte dinámica queda pendiente de aislamiento comprobable y cuenta QA descartable.
+**Estado:** revisión estática en curso (revalidada 29 de noviembre de 2026, 04:55 America/Bogota). No se hicieron solicitudes autenticadas ni se usaron cuentas reales; ambas URLs candidatas a staging siguen respondiendo `env=production`. La parte dinámica queda pendiente de aislamiento comprobable y cuenta QA descartable.
 
 ## Revisión estática inicial
 
@@ -38,7 +38,7 @@ Verificación de la nueva corrección OTP: `flutter test --no-pub --reporter exp
 
 ## Gate de ejecución dinámica
 
-Los endpoints `glowapp-api-staging.up.railway.app` y `glowapp-api-staging-staging.up.railway.app` respondieron antes HTTP 200 con `env=production`. La configuración de Railway del backend es declarativa y especifica que el staging real debe existir en el panel. No ejecutar login/registro, cambio de preferencias, consentimiento, borrado ni pruebas con datos hasta comprobar URL, DB y credenciales QA aisladas. En cuanto se disponga de eso, ejecutar pruebas con dos sesiones/dispositivos y una cuenta descartable.
+Revalidación pública el 29 de noviembre de 2026: `GET /api/health` a `glowapp-api-staging.up.railway.app` devolvió HTTP 200 con `env=production`, `service=glowapp-api` y respuesta indicando DB PostgreSQL disponible. `glowapp-api-staging-staging.up.railway.app` devolvió HTTP 200 con `env=production`, `service=glowapp-api-staging` y commit `b47e6ce1b16d94848e2b78b4a785f2b7ef2822af`. El nombre de servicio no revoca el indicador explícito de entorno de producción. No ejecutar login/registro, cambio de preferencias, consentimiento, borrado ni pruebas con datos hasta que el dueño del entorno confirme URL, base aislada y credenciales QA descartables. Después, cubrir dos sesiones/dispositivos y una cuenta descartable.
 
 ## Siguiente trabajo
 
