@@ -20,7 +20,13 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_service.dart';
+import 'app_update_service.dart';
 import 'secure_storage_service.dart';
+
+Future<Map<String, String>> _crashReportHeaders() async => <String, String>{
+      'X-App-Audience': ApiService.appAudience,
+      'X-App-Version': AppUpdateService.currentVersion,
+    };
 
 String _redactDiagnostic(String value) {
   var safe = value
@@ -224,7 +230,7 @@ class CrashReportingService {
     String Function()? sessionIdFactory,
   })  : _client = client ?? http.Client(),
         _baseUrlOverride = baseUrl,
-        _headerProvider = headerProvider ?? ApiService.getAuthHeaders,
+        _headerProvider = headerProvider ?? _crashReportHeaders,
         _store = store ?? SharedPreferencesCrashReportStore(),
         _correlationIdFactory = correlationIdFactory ?? generateCorrelationId,
         _sessionIdFactory = sessionIdFactory ?? generateCorrelationId;

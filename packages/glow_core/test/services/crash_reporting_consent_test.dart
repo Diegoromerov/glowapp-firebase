@@ -25,13 +25,14 @@ void main() {
       () async {
     final store = _MemoryCrashStore();
     var requests = 0;
+    Map<String, String>? sentHeaders;
     final service = CrashReportingService(
       client: MockClient((request) async {
         requests++;
+        sentHeaders = request.headers;
         return http.Response('', 201);
       }),
       baseUrl: 'https://example.invalid',
-      headerProvider: () async => <String, String>{},
       store: store,
       correlationIdFactory: () => 'correlation-id',
       sessionIdFactory: () => 'session-id',
@@ -48,6 +49,10 @@ void main() {
     await service.reportAsyncError(
         Exception('private@example.com'), StackTrace.current);
     expect(requests, 1);
+    final sentHeaderNames = sentHeaders!.keys.map((key) => key.toLowerCase());
+    expect(sentHeaderNames, contains('x-app-audience'));
+    expect(sentHeaderNames, isNot(contains('authorization')));
+    expect(sentHeaderNames, isNot(contains('x-active-salon-id')));
     expect(service.pendingCount, 0);
 
     store.reports = <CrashReport>[
