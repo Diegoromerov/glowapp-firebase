@@ -192,6 +192,12 @@ Lectura estática de [`authController.js` en `Diegoromerov/belleza-app` (main)](
 
 Impacto potencial: una persona que conozca o adivine un correo de esos dominios puede autenticarse como esa identidad y recibir un token. La severidad depende de que este `main` esté desplegado y de qué datos/roles existan bajo esos dominios; no se intentó login ni se validó en runtime. Requiere eliminar el bypass/autoaprovisionamiento de dominios demo en entornos reales, proteger fixtures exclusivamente en tests/seed aislado, y añadir pruebas backend para cuentas existentes/inactivas y contraseñas incorrectas. No se modificó `belleza-app` por el alcance cliente de esta auditoría.
 
+## Hallazgo F2-12 / P2: login backend revela cuentas desactivadas
+
+En el mismo controlador, después de buscar el correo, el backend devuelve HTTP 403 con un mensaje específico si `is_active === false`, antes de verificar la contraseña. Una llamada directa puede distinguir una cuenta desactivada de correo inexistente/credenciales inválidas. El cliente actual oculta esa diferencia al convertir las respuestas no-200 de `AuthService.login()` en un resultado nulo y mostrar “Credenciales incorrectas”, pero eso no protege llamadas directas al endpoint.
+
+Corrección requerida en backend: verificar credenciales antes de revelar el estado de la cuenta y normalizar código/mensaje de errores de autenticación. Sin login ni pruebas dinámicas; no se alteró `belleza-app`.
+
 ## Hallazgo F2-11 / P2: registro y autenticación federada sin timeout
 
 En el cliente, `AuthService.register`, `loginOAuth`, `loginWithGoogle`, `loginWithFacebook` y `loginWithGoogleAccessToken` esperaban indefinidamente la respuesta HTTP. La UI mantiene el estado de carga mientras esas llamadas no terminan, de modo que una conexión interrumpida o un backend sin respuesta puede bloquear el flujo de acceso sin ofrecer reintento.
