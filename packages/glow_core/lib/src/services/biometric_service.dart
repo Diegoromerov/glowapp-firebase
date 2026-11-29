@@ -72,6 +72,9 @@ class BiometricConsentState {
   /// Puede medir: autorizó con el texto que rige hoy.
   bool get canScan => granted && !outdated && permitted;
 
+  /// Falla cerrado cuando el servidor no pudo confirmar el estado actual.
+  bool get canStartCapture => known && canScan;
+
   /// `data` de `GET /api/consent/biometric/:tipo`.
   ///
   /// Tolera respuestas viejas del backend: si `current_version` no viaja, se usa la
@@ -226,7 +229,7 @@ class BiometricService {
 
   static Future<bool> hasConsent() async {
     final state = await getConsentState();
-    return state.canScan;
+    return state.canStartCapture;
   }
 
   static Future<void> revokeConsent() async {
@@ -308,6 +311,11 @@ class BiometricService {
     Map<String, dynamic>? geometry,
   }) async {
     final baseUrl = await getBaseUrl();
+    if (!await hasConsent()) {
+      throw Exception(
+        'No se pudo confirmar tu autorización biométrica vigente.',
+      );
+    }
     final token = await AuthService.getToken();
     final userId = await SecureStorageService().read('userId') ?? 'user';
     final idempotencyKey =

@@ -100,15 +100,24 @@ class _CaptureScreenState extends State<CaptureScreen>
   /// vigente avisa y sale de la pantalla, sin tocar la cámara.
   Future<bool> _verificarConsentimiento() async {
     final estado = await BiometricService.getConsentState();
-    if (!mounted || !estado.known || estado.canScan) return true;
+    if (!mounted) return false;
+    if (estado.canStartCapture) return true;
 
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: Text(estado.needsReconsent ? 'Actualizamos el aviso' : 'Falta tu autorización'),
+        title: Text(
+          !estado.known
+              ? 'No pudimos verificar la autorización'
+              : estado.needsReconsent
+                  ? 'Actualizamos el aviso'
+                  : 'Falta tu autorización',
+        ),
         content: Text(
-          estado.needsReconsent
+          !estado.known
+              ? 'Por seguridad, no abriremos la cámara ni enviaremos fotos hasta confirmar tu autorización. Vuelve al inicio e inténtalo de nuevo.'
+              : estado.needsReconsent
               ? 'Autorizaste el análisis con una versión anterior del aviso. La versión '
                   '${estado.currentVersion} explica qué huella de tu foto se conserva y para qué. '
                   'Acéptala para volver a medir.'
