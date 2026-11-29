@@ -108,3 +108,10 @@ Guiar al salón desde su configuración hasta su primera operación. La fase se 
 - Firebase Hosting publicó Prestador live mediante workflow **46203774277**, estado `success`. `https://glowapp-provider.web.app/` y `main.dart.js` responden HTTP 200; el bundle live contiene el nuevo editor de ubicación y el control de publicación.
 - Smoke posterior: la consulta de horarios de la sede QA 17 continúa respondiendo **404 `SALON_NOT_PUBLIC`**, esperado hasta que el propietario seleccione y guarde el punto real y decida publicar la ubicación. No se activó ni escribió la ubicación productiva, no se creó una reserva ni se inició pago.
 - **Avance: 85 % estimado, fase abierta.** El bloqueo de edición de ubicación ya quedó corregido y desplegado; aún falta configurar el pin real en el salón, una identidad Cliente QA utilizable y ejecutar el recorrido completo hasta cerrar la atención.
+
+## Refresco de la guía después de guardar la ubicación (29 de noviembre de 2026)
+
+- PR #292 se integró en `main` con merge commit `b2fe6d0806545e53c526c1227860463f7d85fd6d`. En la guía, al regresar de «Perfil del salón», se vuelve a consultar `can_show_on_map`, se reconstruye el estado vacío y se explica específicamente si falta visibilidad del plan, fijar el punto o activar su publicación.
+- La validación Flutter (workflow **46204715752**) aprobó análisis, pruebas y compilación web de Prestador; la publicación live (workflow **46205035203**) terminó `success`.
+- Smoke posterior de Firebase: `main.dart.js` HTTP 200 con última modificación `Sun, 29 Nov 2026 00:13:40 GMT`; el bundle contiene las tres explicaciones de estado. Railway sigue respondiendo salud HTTP 200 con el mismo merge desplegado.
+- **Fase 5 continúa en 85 % estimado.** La pantalla ya permite resolver el bloqueo de ubicación y refresca el aviso, pero no ingresé coordenadas ni publiqué el QA Salón. La consulta de horarios sigue en `SALON_NOT_PUBLIC` hasta que el dueño confirme la ubicación real. También falta una sesión Cliente QA funcional para la reserva controlada y su cierre.
