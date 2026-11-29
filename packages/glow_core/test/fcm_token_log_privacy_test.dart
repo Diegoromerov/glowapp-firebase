@@ -41,6 +41,9 @@ void main() {
     expect(biometric.contains(r'Análisis biométrico fallido: $e'), isFalse);
     expect(biometric.contains(r'Error getting UV: $e'), isFalse);
     expect(capture.contains(r'procesamiento de imagen: $e'), isFalse);
+    expect(capture.contains(r'$e'), isFalse);
+    expect(capture.contains(r'$err'), isFalse);
+    expect(capture.contains('cam.name'), isFalse);
     expect(capture.contains(r'$stack'), isFalse);
     expect(processing.contains(r'$stack'), isFalse);
     expect(processing.contains('e.toString()'), isFalse);

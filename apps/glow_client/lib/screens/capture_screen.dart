@@ -143,13 +143,13 @@ class _CaptureScreenState extends State<CaptureScreen>
         if (_cameraController!.value.isStreamingImages) {
           _cameraController!.stopImageStream();
         }
-      } catch (e) {
-        debugPrint('Error al detener stream de cámara: $e');
+      } catch (_) {
+        debugPrint('Error al detener stream de cámara');
       }
       try {
         _cameraController!.dispose();
-      } catch (e) {
-        debugPrint('Error al dispose controller: $e');
+      } catch (_) {
+        debugPrint('Error al dispose controller');
       }
       _cameraController = null;
     }
@@ -223,15 +223,15 @@ class _CaptureScreenState extends State<CaptureScreen>
         if (_cameraController!.value.isStreamingImages) {
           try {
             await _cameraController!.stopImageStream();
-          } catch (e) {
-            debugPrint('Pausa de stream anterior: $e');
+          } catch (_) {
+            debugPrint('Pausa de stream anterior');
           }
         }
         await Future.delayed(const Duration(milliseconds: 250));
         try {
           await _cameraController!.dispose();
-        } catch (e) {
-          debugPrint('Dispose previo: $e');
+        } catch (_) {
+          debugPrint('Dispose previo');
         }
         _cameraController = null;
       }
@@ -258,8 +258,8 @@ class _CaptureScreenState extends State<CaptureScreen>
           await candidate.initialize();
           newController = candidate;
           break; // Conectado exitosamente
-        } catch (err) {
-          debugPrint('⚠️ Error probando cámara ${cam.name}: $err. Intentando alternativa...');
+        } catch (_) {
+          debugPrint('⚠️ Error probando cámara. Intentando alternativa...');
         }
       }
 
@@ -296,8 +296,8 @@ class _CaptureScreenState extends State<CaptureScreen>
         });
         _startDetection();
       }
-    } catch (e) {
-      debugPrint('Error fatal en cambio de cámara: $e');
+    } catch (_) {
+      debugPrint('Error fatal en cambio de cámara');
       if (mounted) {
         _showError('No se pudo inicializar la cámara seleccionada.');
       }
@@ -326,8 +326,8 @@ class _CaptureScreenState extends State<CaptureScreen>
         _isFlashOn ? FlashMode.torch : FlashMode.off,
       );
       setState(() {});
-    } catch (e) {
-      debugPrint('Error al cambiar linterna/flash: $e');
+    } catch (_) {
+      debugPrint('Error al cambiar linterna/flash');
     }
   }
 
@@ -452,8 +452,8 @@ class _CaptureScreenState extends State<CaptureScreen>
       );
 
       return InputImage.fromBytes(bytes: bytes, metadata: inputImageMetadata);
-    } catch (e) {
-      debugPrint('Error al convertir CameraImage a InputImage: $e');
+    } catch (_) {
+      debugPrint('Error al convertir CameraImage a InputImage');
       return null;
     }
   }
@@ -610,8 +610,8 @@ class _CaptureScreenState extends State<CaptureScreen>
           _instruction = '✨ Foto de rostro capturada. Presiona Siguiente para escanear manos.';
         });
       }
-    } catch (e) {
-      debugPrint('Error al capturar rostro: $e');
+    } catch (_) {
+      debugPrint('Error al capturar rostro');
       _showError('Error al capturar rostro. Intenta de nuevo.');
       if (_cameraController != null && !_cameraController!.value.isStreamingImages) {
         _startDetection();
@@ -712,8 +712,8 @@ class _CaptureScreenState extends State<CaptureScreen>
           _instruction = '✨ Foto de mano capturada. Presiona Finalizar para iniciar el análisis.';
         });
       }
-    } catch (e) {
-      debugPrint('Error al capturar manos: $e');
+    } catch (_) {
+      debugPrint('Error al capturar manos');
       _showError('Error al capturar manos. Intenta de nuevo.');
       if (_cameraController != null && !_cameraController!.value.isStreamingImages) {
         _startDetection();
