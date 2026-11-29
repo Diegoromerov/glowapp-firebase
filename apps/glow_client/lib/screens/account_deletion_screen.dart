@@ -125,7 +125,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
           const SizedBox(height: 10),
           _bullet('Se borran tu nombre, correo, teléfono y foto de perfil.'),
           _bullet('Se revoca tu consentimiento biométrico y se eliminan los escaneos faciales.'),
-          _bullet('Se cierran tus sesiones en todos los dispositivos.'),
+          _bullet('La sesión de este dispositivo se cerrará al completar la eliminación.'),
           _bullet('La cuenta eliminada no se puede recuperar. Si vuelves a GlowApp, tendrás que crear una cuenta nueva.'),
           const SizedBox(height: 14),
           const Text(
