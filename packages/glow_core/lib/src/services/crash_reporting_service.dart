@@ -213,6 +213,7 @@ class SharedPreferencesCrashReportStore implements CrashReportStore {
 /// Se envía de inmediato (sin batching ni timer) y no depende de la
 /// preferencia de telemetría del usuario: es telemetría operativa.
 class CrashReportingService {
+  static const diagnosticsConsentPreferenceKey = 'crash_diagnostics_enabled';
   CrashReportingService({
     http.Client? client,
     String? baseUrl,
@@ -242,6 +243,28 @@ class CrashReportingService {
   final List<CrashReport> _pending = <CrashReport>[];
   bool _initialized = false;
   bool _flushing = false;
+  bool _enabled = false;
+
+  bool get isEnabled => _enabled;
+
+  Future<void> loadConsentPreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await setEnabled(prefs.getBool(diagnosticsConsentPreferenceKey) ?? false);
+    } catch (_) {
+      await setEnabled(false);
+    }
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    _enabled = enabled;
+    if (!enabled) {
+      _pending.clear();
+      await _store.save(const <CrashReport>[]);
+    } else if (_initialized) {
+      await flushPending();
+    }
+  }
 
   /// Id de sesión del proceso actual.
   late final String sessionId = _sessionIdFactory();
@@ -250,6 +273,10 @@ class CrashReportingService {
   Future<void> init() async {
     if (_initialized) return;
     _initialized = true;
+    if (!_enabled) {
+      await _store.save(const <CrashReport>[]);
+      return;
+    }
     final stored = await _store.load();
     _pending
       ..clear()
@@ -285,6 +312,7 @@ class CrashReportingService {
     required String stack,
     required String screenName,
   }) async {
+    if (!_enabled) return;
     final report = CrashReport(
       correlationId: _correlationIdFactory(),
       sessionId: sessionId,
@@ -298,12 +326,17 @@ class CrashReportingService {
     _pending.add(report);
     // Persistir ANTES de enviar: un crash puede matar el proceso en vuelo.
     await _persist();
+    if (!_enabled) {
+      _pending.remove(report);
+      await _persist();
+      return;
+    }
     await _send(report);
   }
 
   /// Reintenta todo lo que siga pendiente.
   Future<void> flushPending() async {
-    if (_flushing || _pending.isEmpty) return;
+    if (!_enabled || _flushing || _pending.isEmpty) return;
     _flushing = true;
     try {
       for (final report in List<CrashReport>.from(_pending)) {
@@ -315,6 +348,7 @@ class CrashReportingService {
   }
 
   Future<void> _send(CrashReport report) async {
+    if (!_enabled) return;
     try {
       final baseUrl = await _resolveBaseUrl();
       final headers = Map<String, String>.from(await _headerProvider());

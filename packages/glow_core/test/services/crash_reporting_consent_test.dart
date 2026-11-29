@@ -1,0 +1,86 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:glow_core/glow_core.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class _MemoryCrashStore implements CrashReportStore {
+  List<CrashReport> reports = <CrashReport>[];
+
+  @override
+  Future<List<CrashReport>> load() async => List<CrashReport>.from(reports);
+
+  @override
+  Future<void> save(List<CrashReport> reports) async {
+    this.reports = List<CrashReport>.from(reports);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('crash diagnostics are denied by default and discarded on revoke',
+      () async {
+    final store = _MemoryCrashStore();
+    var requests = 0;
+    final service = CrashReportingService(
+      client: MockClient((request) async {
+        requests++;
+        return http.Response('', 201);
+      }),
+      baseUrl: 'https://example.invalid',
+      headerProvider: () async => <String, String>{},
+      store: store,
+      correlationIdFactory: () => 'correlation-id',
+      sessionIdFactory: () => 'session-id',
+    );
+
+    expect(service.isEnabled, isFalse);
+    await service.init();
+    await service.reportAsyncError(
+        Exception('private@example.com'), StackTrace.current);
+    expect(requests, 0);
+    expect(service.pendingCount, 0);
+
+    await service.setEnabled(true);
+    await service.reportAsyncError(
+        Exception('private@example.com'), StackTrace.current);
+    expect(requests, 1);
+    expect(service.pendingCount, 0);
+
+    store.reports = <CrashReport>[
+      CrashReport(
+        correlationId: 'pending',
+        sessionId: 'session',
+        type: 'ASYNC',
+        message: 'error',
+        stack: 'stack',
+        occurredAt: DateTime.utc(2026),
+      ),
+    ];
+    await service.setEnabled(false);
+    expect(service.pendingCount, 0);
+    expect(store.reports, isEmpty);
+    expect(requests, 1);
+  });
+
+  test('client loads diagnostic consent before initializing crash reports', () {
+    final main = File('../../apps/glow_client/lib/main.dart')
+        .readAsStringSync()
+        .replaceAll('\r\n', '\n');
+    expect(main.indexOf('loadConsentPreference()'),
+        lessThan(main.indexOf('CrashReportingService.instance.init()')));
+  });
+
+  test('settings shows a separate opt-in for crash diagnostics', () {
+    final settings =
+        File('../../apps/glow_client/lib/screens/settings_screen.dart')
+            .readAsStringSync()
+            .replaceAll('\r\n', '\n');
+    expect(settings, contains('Diagnósticos de fallos'));
+    expect(settings, contains('diagnosticsConsentPreferenceKey'));
+    expect(settings, contains('setEnabled(false)'));
+    expect(settings, contains('no es infalible'));
+  });
+}

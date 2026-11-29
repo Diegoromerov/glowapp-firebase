@@ -168,4 +168,12 @@ La inspección encontró un setter de consentimiento en `AnalyticsService`, pero
 
 Corrección cliente aplicada para `main`: el servicio inicia apagado; se inicia el timer en `main()` sin habilitar captura; Ajustes añade un control de analítica anónima con diálogo de opt-in, explicación de los campos enviados, persistencia local `telemetry_enabled` y opt-out que vacía la cola. Un contador de versión evita iniciar requests desde lotes viejos después de retirar/reconceder el consentimiento y evita reencolar lotes cancelados; si un request ya estaba iniciado, puede terminar, informado en el diálogo.
 
-Verificación local: `analytics_consent_test.dart` 3/3; análisis de `analytics_service.dart` y test sin issues; análisis de `main.dart`/`settings_screen.dart` sin errores ni warnings (8 infos de estilo/deprecación). No se probaron envíos de red. El crash reporting en `CrashReportingService` sigue siendo una vía separada de telemetría operativa, enviada sin depender de este opt-in; su base legal, política de retención y posible consentimiento dedicado permanecen pendientes y no se consideran corregidos por F2-07.
+Verificación local: `analytics_consent_test.dart` 3/3; análisis de `analytics_service.dart` y test sin issues; análisis de `main.dart`/`settings_screen.dart` sin errores ni warnings. No se probaron envíos de red.
+
+## Hallazgo F2-08 / P2: diagnósticos de fallos enviados sin consentimiento
+
+La inspección de `CrashReportingService` confirmó que el servicio cargaba y enviaba automáticamente reportes al arrancar, independientemente del opt-in de analítica, incluyendo tipo, fragmento de mensaje/traza, plataforma, modo de build, fecha e identificadores aleatorios de correlación/sesión. La redacción por patrones reduce exposición, pero no garantiza eliminar toda PII que aparezca en errores o stacks.
+
+Corrección aplicada para `main`: se agregó una preferencia independiente `crash_diagnostics_enabled`, apagada por defecto, y un control opcional en Ajustes con explicación de los datos y del límite de redacción. El arranque carga esa elección antes de inicializar/migrar la cola. Sin opt-in no se guardan ni envían nuevos reportes y se limpia la cola persistida; al revocar se descartan los pendientes. Un request que ya comenzó puede terminar.
+
+Verificación local: `crash_reporting_consent_test.dart` y `analytics_consent_test.dart`, 6/6; análisis de `crash_reporting_service.dart` y prueba sin issues; análisis dirigido de `main.dart`/`settings_screen.dart` sin errores ni warnings (4 infos preexistentes de `BuildContext` async). No hubo envío de red ni verificación del tratamiento, acceso o retención de los reportes en backend. El contrato backend, su retención y controles de acceso siguen fuera de esta corrección cliente.

@@ -30,6 +30,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _analyticsEnabled = false;
   bool _analyticsConsentKnown = false;
   bool _analyticsUpdating = false;
+  bool _crashDiagnosticsEnabled = false;
+  bool _crashDiagnosticsKnown = false;
+  bool _crashDiagnosticsUpdating = false;
   bool _marketingEmails = false;
   bool _marketingPreferenceKnown = false;
   bool _marketingUpdating = false;
@@ -75,12 +78,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final analyticsEnabled =
           localPrefs.getBool(_analyticsConsentKey) ?? false;
       AnalyticsService().setTelemetriaHabilitada(analyticsEnabled);
+      final crashDiagnosticsEnabled = localPrefs.getBool(
+            CrashReportingService.diagnosticsConsentPreferenceKey,
+          ) ??
+          false;
+      await CrashReportingService.instance.setEnabled(crashDiagnosticsEnabled);
       final biometricEnabled = await BiometricLoginService.isEnabled;
       if (mounted) {
         setState(() {
           _biometricAuthEnabled = biometricEnabled;
           _analyticsEnabled = analyticsEnabled;
           _analyticsConsentKnown = true;
+          _crashDiagnosticsEnabled = crashDiagnosticsEnabled;
+          _crashDiagnosticsKnown = true;
         });
       }
       final headers = await ApiService.getAuthHeaders();
@@ -191,6 +201,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     } finally {
       if (mounted) setState(() => _analyticsUpdating = false);
+    }
+  }
+
+  Future<void> _setCrashDiagnosticsConsent(bool enabled) async {
+    if (!_crashDiagnosticsKnown || _crashDiagnosticsUpdating) return;
+    if (enabled) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Permitir diagnósticos de fallos'),
+          content: const Text(
+            'Si la aplicación falla, GlowApp podrá enviar el tipo de error, '
+            'un fragmento técnico del mensaje y la traza, plataforma, modo de '
+            'build, fecha y un identificador aleatorio para relacionar el '
+            'reporte. Se intenta redactar datos sensibles, pero la redacción '
+            'no es infalible. Es opcional. Al desactivarlo se descartan los '
+            'reportes pendientes; un envío ya iniciado podría terminar.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Ahora no'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Permitir'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) return;
+    }
+
+    setState(() => _crashDiagnosticsUpdating = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (enabled) {
+        await prefs.setBool(
+          CrashReportingService.diagnosticsConsentPreferenceKey,
+          true,
+        );
+        await CrashReportingService.instance.setEnabled(true);
+      } else {
+        await CrashReportingService.instance.setEnabled(false);
+        try {
+          await prefs.setBool(
+            CrashReportingService.diagnosticsConsentPreferenceKey,
+            false,
+          );
+        } catch (_) {
+          await prefs.remove(
+            CrashReportingService.diagnosticsConsentPreferenceKey,
+          );
+          rethrow;
+        }
+      }
+      if (mounted) setState(() => _crashDiagnosticsEnabled = enabled);
+    } catch (_) {
+      if (!enabled) {
+        await CrashReportingService.instance.setEnabled(false);
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove(
+            CrashReportingService.diagnosticsConsentPreferenceKey,
+          );
+        } catch (_) {}
+        if (mounted) setState(() => _crashDiagnosticsEnabled = false);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo guardar la preferencia de diagnósticos.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _crashDiagnosticsUpdating = false);
     }
   }
 
@@ -833,6 +920,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ? LuxeToggle(
                                       value: _analyticsEnabled,
                                       onChanged: _setAnalyticsConsent,
+                                    )
+                                  : const Icon(
+                                      Icons.help_outline,
+                                      color: LuxeColors.nude500,
+                                      semanticLabel:
+                                          'Estado de consentimiento desconocido',
+                                    ),
+                          showDivider: false,
+                        ),
+                        LuxeProfileTile(
+                          icon: Icons.bug_report_outlined,
+                          title: 'Diagnósticos de fallos',
+                          subtitle:
+                              'Opcional: mensaje técnico y traza redactada para investigar errores; puede incluir fragmentos sensibles',
+                          trailing: _crashDiagnosticsUpdating
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : _crashDiagnosticsKnown
+                                  ? LuxeToggle(
+                                      value: _crashDiagnosticsEnabled,
+                                      onChanged: _setCrashDiagnosticsConsent,
                                     )
                                   : const Icon(
                                       Icons.help_outline,

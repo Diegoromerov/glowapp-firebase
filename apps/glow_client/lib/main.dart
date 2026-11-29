@@ -9,8 +9,6 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:glow_core/glow_core.dart' hide AppUpdateGate;
-import 'package:glow_core/services/api_service.dart';
-import 'package:glow_core/services/crash_reporting_service.dart';
 import 'firebase_options.dart';
 import 'services/deep_link_service.dart';
 import 'services/push_service.dart';
@@ -56,7 +54,6 @@ import 'screens/processing_screen.dart';
 import 'screens/results_screen.dart';
 import 'screens/vto_live_screen.dart';
 import 'screens/welcome_screen.dart';
-import 'widgets/audience_toggle.dart';
 import 'widgets/deep_link_host.dart';
 import 'glowguide/glow_guide_host.dart';
 import 'package:glow_core/glowguide/config/client_guide.dart';
@@ -84,7 +81,6 @@ void main() async {
   // Red de errores: sin esto, un build que revienta deja una caja gris y nadie
   // se entera. El codigo que se muestra es el correlation id que viaja al
   // backend como X-Trace-Id.
-  await CrashReportingService.instance.init();
   FlutterError.onError = (details) {
     FlutterError.presentError(details); // sigue saliendo en la consola
     unawaited(CrashReportingService.instance.reportFlutterError(details));
@@ -123,6 +119,8 @@ void main() async {
   await AuthService.hidratarSesion();
   await AuthService.migrateLegacyIdentityCache();
   await BookingRecoveryService.migrateLegacyPendingBooking();
+  await CrashReportingService.instance.loadConsentPreference();
+  await CrashReportingService.instance.init();
   // Carga cualquier opt-in explícito antes de que el observador registre rutas.
   await AnalyticsService().loadConsentPreference();
   // Arranca el timer; sin elección previa AnalyticsService permanece apagado.
@@ -172,7 +170,6 @@ void main() async {
   // antes de que el Navigator exista y la invitada quedaba en el mapa.
   // La ruta de la URL se empuja desde el `builder` de MaterialApp (ver
   // `_empujarRutaDeLaUrl`), que sí tiene un Navigator vivo en el contexto.
-
 }
 
 /// Empuja la ruta que traiga la URL, una sola vez.
@@ -631,4 +628,3 @@ class AudienceModeNotifier extends StateNotifier<AudienceMode> {
     super.dispose();
   }
 }
-
