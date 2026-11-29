@@ -3,7 +3,7 @@
 **Fecha:** 29 de noviembre de 2026 (America/Bogota)  
 **Repositorio cliente:** `Diegoromerov/glowapp-firebase`  
 **Alcance:** `apps/glow_client` y `packages/glow_core`; contratos backend consultados en modo lectura en `Diegoromerov/belleza-app`.  
-**Estado:** revisión estática iniciada. No se hicieron solicitudes autenticadas ni se usaron cuentas reales; los hosts llamados staging siguen devolviendo `env=production`. La parte dinámica queda pendiente de aislamiento comprobable y cuenta QA descartable.
+**Estado:** revisión estática en curso. No se hicieron solicitudes autenticadas ni se usaron cuentas reales; dos hosts candidatos a staging respondieron `env=production` en la revisión previa. La parte dinámica queda pendiente de aislamiento comprobable y cuenta QA descartable.
 
 ## Revisión estática inicial
 
@@ -28,7 +28,7 @@ En `apps/glow_client/lib/screens/account_deletion_screen.dart` se sustituyó “
 
 ## Verificación local
 
-`flutter test --no-pub test/auth_gate_test.dart test/login_build_test.dart test/session_cache_test.dart test/mutaciones_con_auth_test.dart` en `apps/glow_client`: **16 tests aprobados**. El primer intento terminó por falta de espacio en el temporal C:; el reintento con `TEMP`/`TMP` redirigidos a D: pasó. Son pruebas unitarias/widget existentes; no prueban APIs, persistencia remota ni revocación multi-dispositivo.
+Verificación previa de `flutter test --no-pub test/auth_gate_test.dart test/login_build_test.dart test/session_cache_test.dart test/mutaciones_con_auth_test.dart` en `apps/glow_client`: **16 tests aprobados**. El primer intento terminó por falta de espacio en el temporal C:; el reintento con `TEMP`/`TMP` redirigidos a D: pasó. Son pruebas unitarias/widget existentes; no prueban APIs, persistencia remota ni revocación multi-dispositivo.
 
 El push `a054cde` quedó aprobado en la CI automática `46245650969` (Analyze & Tests; jobs de build y deploy omitidos por tratarse de push).
 
@@ -47,3 +47,4 @@ Los endpoints `glowapp-api-staging.up.railway.app` y `glowapp-api-staging-stagin
 3. Normalizar mensajes de recuperación en backend para que la respuesta HTTP tampoco distinga cuentas existentes.
 4. Con staging aislado, recorrer registro/login/recuperación, sesión/logout, preferencias marketing, consentimiento biométrico y borrado, verificando estado antes/después.
 5. Definir contrato backend para `GET /api/auth/session` (identidad mínima, validación de JWT/usuario activo y respuesta ante token revocado) y cubrir restauración biométrica; no sustituirlo por una ruta de consentimiento.
+6. Confirmar en el backend que respuestas de recuperación no incluyan OTP en ningún entorno; la eliminación del autocompletado cliente no reemplaza ese control de servidor.
