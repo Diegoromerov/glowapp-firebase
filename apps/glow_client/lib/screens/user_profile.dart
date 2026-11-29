@@ -57,7 +57,8 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
           );
           final claims = json.decode(payload);
           final expiresAt = claims is Map ? claims['exp'] : null;
-          valid = expiresAt is num &&
+          valid = AuthService.sesionActivaEnMemoria &&
+              expiresAt is num &&
               expiresAt.toInt() >
                   DateTime.now().millisecondsSinceEpoch ~/ 1000;
         }
@@ -464,9 +465,23 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                         if (widget.onLogout != null) {
                           widget.onLogout!();
                         } else {
-                          await AuthService.logout();
+                          var cleanupFailed = false;
+                          try {
+                            await AuthService.logout();
+                          } catch (_) {
+                            cleanupFailed = true;
+                          }
                           if (context.mounted) {
                             Navigator.of(context).pushNamedAndRemoveUntil('/auth/login', (route) => false);
+                            if (cleanupFailed) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'No se pudo completar la limpieza de la sesión guardada en este dispositivo.',
+                                  ),
+                                ),
+                              );
+                            }
                           }
                         }
                       },

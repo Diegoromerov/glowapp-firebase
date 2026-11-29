@@ -52,9 +52,25 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
         return;
       }
 
-      await AuthService.logout();
+      var cleanupFailed = false;
+      try {
+        await AuthService.logout();
+      } catch (_) {
+        // La eliminación en backend ya fue confirmada; un fallo de limpieza
+        // local no debe presentarla como si hubiera fallado.
+        cleanupFailed = true;
+      }
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil('/auth/login', (_) => false);
+      if (cleanupFailed) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'La cuenta se eliminó, pero no se pudo completar la limpieza de la sesión en este dispositivo.',
+            ),
+          ),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -144,7 +160,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
           const SizedBox(height: 26),
           Text(
             widget.userEmail?.isNotEmpty == true
-                ? 'Escribe ${_palabra} para confirmar la eliminación de ${widget.userEmail}'
+                ? 'Escribe $_palabra para confirmar la eliminación de ${widget.userEmail}'
                 : 'Escribe $_palabra para confirmar',
             style: const TextStyle(
               fontFamily: 'Inter',
