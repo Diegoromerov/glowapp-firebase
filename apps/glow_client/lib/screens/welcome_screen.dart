@@ -197,8 +197,8 @@ class _BiometricWelcomeScreenState extends State<BiometricWelcomeScreen> {
         return;
       }
       await BiometricService.saveConsent(terms: terms);
-    } catch (e) {
-      debugPrint('⚠️ No se pudo registrar el consentimiento: $e');
+    } catch (_) {
+      debugPrint('⚠️ No se pudo registrar el consentimiento');
       messenger.showSnackBar(
         const SnackBar(
             content: Text(

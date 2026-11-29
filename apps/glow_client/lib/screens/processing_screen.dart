@@ -95,8 +95,8 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
               builder: (_) => ResultsScreen(result: parsedResult)),
         );
       });
-    } catch (e, stack) {
-      debugPrint('❌ [PROCESSING SCREEN] Error en el análisis biométrico: $e\n$stack');
+    } catch (_) {
+      debugPrint('❌ [PROCESSING SCREEN] Error en el análisis biométrico');
       // A360-2026-09-22/C-05: antes se navegaba a ResultsScreen con datos mock
       // generados localmente (glowScore 84, bioAge 26…) tras el texto
       // "✨ Generando diagnóstico de demostración…". No existe tal diagnóstico:
@@ -106,7 +106,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
           _isComplete = true;
           _showRetry = true;
           _status = '❌ No pudimos generar tu diagnóstico';
-          _errorDetail = e.toString().replaceFirst('Exception: ', '');
+          _errorDetail = 'Revisa tu conexión e inténtalo nuevamente.';
         });
       }
     }

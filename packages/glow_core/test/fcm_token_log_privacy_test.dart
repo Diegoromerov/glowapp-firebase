@@ -24,6 +24,27 @@ void main() {
     expect(push.contains(r"debugPrint('PushService: $e')"), isFalse);
     expect(push.contains(r'no se pudo registrar el token: $e'), isFalse);
     expect(chat.contains(r'error leyendo el token: $e'), isFalse);
+    expect(chat.contains(r"${data['error']}"), isFalse);
+  });
+
+  test('biometric diagnostics never log raw errors or stack traces', () {
+    final biometric = File('lib/src/services/biometric_service.dart')
+        .readAsStringSync();
+    final capture = File('../../apps/glow_client/lib/screens/capture_screen.dart')
+        .readAsStringSync();
+    final processing =
+        File('../../apps/glow_client/lib/screens/processing_screen.dart')
+            .readAsStringSync();
+    final consent =
+        File('../../apps/glow_client/lib/screens/welcome_screen.dart')
+            .readAsStringSync();
+    expect(biometric.contains(r'Análisis biométrico fallido: $e'), isFalse);
+    expect(biometric.contains(r'Error getting UV: $e'), isFalse);
+    expect(capture.contains(r'procesamiento de imagen: $e'), isFalse);
+    expect(capture.contains(r'$stack'), isFalse);
+    expect(processing.contains(r'$stack'), isFalse);
+    expect(processing.contains('e.toString()'), isFalse);
+    expect(consent.contains(r'registrar el consentimiento: $e'), isFalse);
   });
 
   test('authorization headers never log JWT material', () {

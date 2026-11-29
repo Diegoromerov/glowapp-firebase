@@ -217,8 +217,8 @@ class BiometricService {
       if (data is! Map) return BiometricConsentState.unknown;
 
       return BiometricConsentState.fromJson(Map<String, dynamic>.from(data));
-    } catch (e) {
-      debugPrint('⚠️ No se pudo leer el estado del consentimiento: $e');
+    } catch (_) {
+      debugPrint('⚠️ No se pudo leer el estado del consentimiento');
       return BiometricConsentState.unknown;
     }
   }
@@ -347,11 +347,11 @@ class BiometricService {
         'No se generó ningún diagnóstico.',
       );
     } catch (e) {
-      debugPrint('❌ [BiometricService] Análisis biométrico fallido: $e');
+      debugPrint('❌ [BiometricService] Análisis biométrico fallido');
       // El rechazo de captura conserva sus motivos: envolverlo en un Exception
       // genérico los borraría y el usuario volvería a ver un error opaco.
       if (e is CaptureRejectedException) rethrow;
-      throw Exception('No se pudo completar el análisis biométrico: $e');
+      throw Exception('No se pudo completar el análisis biométrico.');
     }
   }
 
@@ -502,8 +502,8 @@ class BiometricService {
         }
       }
       return [];
-    } catch (e) {
-      debugPrint('Error getting color palette: $e');
+    } catch (_) {
+      debugPrint('Error getting color palette');
       return [];
     }
   }
@@ -524,8 +524,8 @@ class BiometricService {
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       }
-    } catch (e) {
-      debugPrint('Error getting UV: $e');
+    } catch (_) {
+      debugPrint('Error getting UV');
     }
     return null;
   }
@@ -549,9 +549,9 @@ class BiometricService {
               .toList();
         }
       }
-    } catch (e) {
+    } catch (_) {
       debugPrint(
-        '❌ [BiometricService] Error cargando productos recomendados: $e',
+        '❌ [BiometricService] Error cargando productos recomendados',
       );
     }
 

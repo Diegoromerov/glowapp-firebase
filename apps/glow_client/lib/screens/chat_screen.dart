@@ -194,7 +194,7 @@ class _ChatScreenState extends State<ChatScreen> {
               } else if (data is Map && data['error'] != null) {
                 // El servidor rechazó el registro (token ausente/expirado): sin registro
                 // no habrá push, así que la reconciliación por polling queda activa.
-                debugPrint('WS chat: el servidor rechazó el registro: ${data['error']}');
+                debugPrint('WS chat: el servidor rechazó el registro');
                 if (_isAuraThinking) _startReconcilePolling();
               } else {
                 _loadMessages(showLoading: false);

@@ -355,8 +355,8 @@ class _CaptureScreenState extends State<CaptureScreen>
           });
         }
       }
-    } catch (e) {
-      debugPrint('Error al seleccionar imagen de galería: $e');
+    } catch (_) {
+      debugPrint('Error al seleccionar imagen de galería');
       _showError('No se pudo cargar la imagen de la galería.');
     }
   }
@@ -367,8 +367,8 @@ class _CaptureScreenState extends State<CaptureScreen>
     if (!_cameraController!.value.isStreamingImages) {
       try {
         _cameraController!.startImageStream(_processCameraImage);
-      } catch (e) {
-        debugPrint('Error al iniciar stream de imágenes: $e');
+      } catch (_) {
+        debugPrint('Error al iniciar stream de imágenes');
       }
     }
   }
@@ -387,8 +387,8 @@ class _CaptureScreenState extends State<CaptureScreen>
       } else if (_step == CaptureStep.hands) {
         await _processHands(image);
       }
-    } catch (e, stack) {
-      debugPrint('Error en procesamiento de imagen: $e\n$stack');
+    } catch (_) {
+      debugPrint('Error en procesamiento de imagen');
     } finally {
       _isProcessing = false;
     }
