@@ -134,15 +134,17 @@ service cloud.firestore {
         isAdmin();
     }
     
-    // Wallet - user owns
+    // Wallet balances are server-managed. The client can inspect its wallet,
+    // but cannot change balances or payout state directly.
     match /wallets/{walletId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow write: if false;
     }
     
-    // Transactions - user owns
+    // Ledger entries are created by trusted server code, never by the client.
     match /transactions/{transactionId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow write: if false;
     }
     
     // Disputes - parties + admins

@@ -247,3 +247,12 @@ La integración `FirebaseClientAuthService` de QA no se trasladó a `main`: su r
 Se ejecutó `firestore-client.rules` en Firebase Emulator Suite con proyecto `demo-glowapp-audit` y Temurin JDK 21 aislado bajo `D:`. La prueba temporal con `@firebase/rules-unit-testing` pasó **7 aserciones**: un usuario sin claims puede crear, leer y actualizar campos propios no privilegiados; no puede crear/añadir `roles: ['admin']`; no puede leer una reserva de terceros; una cuenta con claim confiable `admin: true` sí conserva lectura administrativa. El emulador se apagó al terminar; no se accedió al proyecto remoto ni se desplegaron reglas.
 
 La primera corrida reveló que `affectedKeys().hasNone()` no existe en Firestore Rules y causaba evaluación fallida. Se cambió la protección de roles del perfil por comparación segura de `roles` con valor por defecto `null`; la suite de emulador repetida pasó y el update de un campo de perfil normal sigue permitido. Este ajuste se incluye en el commit correctivo de `main`; el despliegue de reglas a Firebase sigue pendiente.
+
+
+## Hallazgo F2-16 / P1: las reglas permitían alterar wallets y fabricar transacciones
+
+`firestore-client.rules` permitía que un usuario actualizara cualquier campo de su documento `wallets/{id}` (incluidos saldo y estado de retiro) y creara documentos arbitrarios `transactions/{id}` a su propio nombre. El cliente Flutter no contiene llamadas directas a Firestore; sus flujos de reservas/pagos usan la API, por lo que la autoridad de saldo y ledger corresponde al servidor.
+
+Corrección para `main`: los clientes conservan lectura de su wallet y transacciones, pero no pueden crear, actualizar ni borrar esos documentos; el backend con Admin SDK mantiene la escritura de servidor. Firebase Emulator Suite, proyecto de demostración local, pasó **11 aserciones**: lectura de wallet/ledger propia permitida; mutación del balance e inserción de transacción falsificada denegadas; los controles de autoasignación de rol y acceso a reservas continuaron pasando. El emulador se cerró; no hubo acceso a datos remotos ni deploy de reglas.
+
+Siguen pendientes validación por esquema/transición de campos para reservas, disputas, conversaciones y perfiles de prestador/producto. El cliente no usa Firestore directamente hoy, pero no se endurecieron esas reglas sin revisar los contratos completos; el Admin SDK del backend puede persistir cambios con las reglas de cliente cerradas una vez acordada la política.
