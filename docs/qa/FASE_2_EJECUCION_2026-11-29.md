@@ -88,3 +88,13 @@ Lectura del `main` de `Diegoromerov/belleza-app` (`backend/src/controllers/authC
 - `rateLimiter.js` define `otpLimiter` (5 solicitudes por IP cada 10 minutos), pero las rutas de solicitud y restablecimiento enlazan `authLimiter` (10 solicitudes por IP cada 15 minutos). Por tanto, el límite dedicado declarado no protege esas rutas actualmente.
 
 El cliente no lee ni autocompleta el campo `otp` y muestra mensaje uniforme; eso reduce exposición accidental en la UI, pero no corrige respuestas directas, enumeración ni consumo concurrente. Acción backend pendiente: eliminar el OTP de toda respuesta no productiva, igualar mensajes/códigos de estado, aplicar el limitador dedicado, consumir el código de forma atómica y verificar la persistencia Redis antes de anunciar éxito.
+
+## Revalidación estática de borrado y revocación en backend
+
+La lectura de `main` de `Diegoromerov/belleza-app` confirma que F2-02 continúa abierto:
+
+- `deleteAccount` elimina datos biométricos y anonimiza la fila de `usuarios` con `is_active = false`, pero no agrega los JWT existentes a la blacklist ni genera una revocación global.
+- `authMiddleware` comprueba la blacklist y luego resuelve identidad con `app_usuario_identidad(id)`. La función definida en `backend/migrations/068_force_rls_strict_isolation.sql` consulta `rol, tenant_id` por `id` sin filtrar `is_active`; por ello, un token anterior no queda rechazado solo porque la cuenta fue desactivada.
+- `logout` escribe en Redis la blacklist del token presentado (sesión actual); si falla la escritura Redis, captura el error y aun así responde éxito. Inferencia: la revocación de esa sesión puede faltar si Redis no guardó la clave. El cliente elimina su copia local, pero eso no cierra otras sesiones ya emitidas.
+
+Mantener F2-02 / P1: backend debe invalidar todas las sesiones al borrar cuenta y `authMiddleware` debe comprobar que el usuario siga activo. Verificar con dos tokens distintos en staging aislado; no se hicieron llamadas autenticadas.
