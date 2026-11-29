@@ -195,7 +195,7 @@ Se preparó un checkout sparse limpio del baseline `7b807585206f5c87b8ab19258d9a
 
 ## Resultado de Fase 1 — 29 de noviembre de 2026
 
-Bootstrap de Cliente + Core, analyze, tests, bundle web y APK release pasan en CI. Run final `46235837835`, SHA `6270b9e`; `app=cliente`, `canal=staging`, `deploy=false`, sin jobs de deploy. APK 126.2 MiB (ZIP artefacto 61,560,255 B) firmado con keystore efímero QA, por lo que no es publicable. Se corrigieron el heap Gradle/R8 y las rutas de configuración y firma Android. Falta inspeccionar el manifiesto fusionado desde el binario. Ambos health endpoints responden 200 pero informan `env=production`; no se ejecutaron flujos funcionales con datos y el aislamiento de staging sigue sin confirmar. Evidencia detallada en `docs/qa/FASE_1_EJECUCION_2026-11-29.md`.
+Bootstrap de Cliente + Core, analyze, tests, bundle web y APK release pasan en CI. Corrida final `46237407877`, SHA `857cf5b`; `app=cliente`, `canal=staging`, `deploy=false`, sin jobs de deploy. APK 126.2 MiB (ZIP artefacto 61,560,248 B) firmado con keystore efímero QA, por lo que no es publicable. Se corrigieron el heap Gradle/R8 y las rutas de configuración y firma Android. Falta inspeccionar el manifiesto fusionado desde el binario. Ambos health endpoints responden 200 pero informan `env=production`; no se ejecutaron flujos funcionales con datos y el aislamiento de staging sigue sin confirmar. Evidencia detallada en `docs/qa/FASE_1_EJECUCION_2026-11-29.md`.
 
 **Gate restante:** extraer e inspeccionar el manifiesto fusionado (permisos, deep links y metadata agregados); confirmar aislamiento verificable del endpoint staging antes de pruebas funcionales. El APK QA ya se produjo; futuras ejecuciones CI manuales deben mantener app=cliente, canal=staging y `deploy=false`.
 
@@ -204,7 +204,7 @@ Bootstrap de Cliente + Core, analyze, tests, bundle web y APK release pasan en C
 | Fase | Estado | Evidencia de entrada |
 |---|---|---|
 | 0. Preparación | COMPLETADA | Checkout limpio recongelado desde `main` en `57c22ef`; espacio recuperado, Git/Flutter/Dart coinciden y Melos 6.2.0 se ejecutó desde paquete local aislado. Detalle en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`. |
-| 1. Build y reproducibilidad | CASI COMPLETADA | CI `46235837835`: analyze/tests, web release y APK release pasan; deploy omitido. Manifiesto fusionado pendiente de inspección binaria y aislamiento de staging no confirmado (`env=production`). |
+| 1. Build y reproducibilidad | CASI COMPLETADA | CI `46237407877` sobre el SHA documental final: analyze/tests, web release y APK release pasan; deploy omitido. Manifiesto fusionado pendiente de inspección binaria y aislamiento de staging no confirmado (`env=production`). |
 | 2. Cuenta y privacidad | PARCIAL | Eliminación de cuenta revisada estáticamente y acceso duplicado corregido; falta E2/E3. |
 | 3. Navegación y permisos | PARCIAL | Código y pruebas existentes revisados estáticamente; recorrido de plataforma pendiente. |
 | 4. Transacciones | PENDIENTE | Ningún flujo transaccional probado en este corte. |
