@@ -189,15 +189,15 @@ Las fases 2 y 3 pueden avanzar en paralelo una vez exista el entorno QA. Fase 4 
 
 ## Resultado de Fase 0 — 29 de noviembre de 2026
 
-Se congeló el baseline en `7b807585206f5c87b8ab19258d9a3bbd9fec4726`. Flutter 3.47.9 coincide con CI, Dart 3.13.7 está dentro del constraint y Melos 6.2.0 aún no está instalado localmente. No hay checkout ni cuentas QA adjuntas; el intento de clone falló al llegar a 0 bytes libres en C:. La revisión del CI detectó que el run de `b2fe6d0` solo verificó y desplegó Provider a producción; Cliente fue omitido. El SHA `7b80758` no tiene runs asociados. El informe detalla el inventario y las condiciones para Fase 1.
+Se preparó un checkout sparse limpio del baseline `7b807585206f5c87b8ab19258d9a3bbd9fec4726` con espacio disponible y versiones locales Git 2.55.0, Flutter 3.47.9 y Dart 3.13.7. `main` avanzó después a `28075ff` con cambios documentales. Pub registra Melos 6.2.0 activado, pero el ejecutable local sigue reportando 6.3.3; la versión fijada por CI no está verificada y bloquea Fase 1. No se adjuntaron cuentas/datos QA ni se ejecutaron bootstrap, analyze, tests, builds o deploys. El detalle queda en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`.
 
-**Gate para Fase 1:** espacio libre suficiente, checkout limpio en SHA recongelado, Melos habilitado y corrida de calidad Cliente con `deploy=false` en staging. No se debe usar el checkout incompleto.
+**Gate para Fase 1:** recongelar el checkout desde el main actual; verificar ejecutable Melos 6.2.0; confirmar scope Cliente + Core. Ejecutar localmente con deploy cero. Las pruebas dinámicas posteriores requieren accesos QA y staging/sandbox.
 
 ## Tablero inicial del plan
 
 | Fase | Estado | Evidencia de entrada |
 |---|---|---|
-| 0. Preparación | COMPLETADA CON LIMITACIONES DOCUMENTADAS | Ejecución Fase 0 en SHA `7b807585206f5c87b8ab19258d9a3bbd9fec4726`; herramientas, CI, accesos y bloqueos registrados en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`. Fase 1 no debe iniciar hasta recuperar espacio y preparar checkout limpio.
+| 0. Preparación | COMPLETADA; gate Fase 1 pendiente | Checkout local limpio del baseline `7b80758`; espacio disponible y herramientas Flutter/Dart coincidentes. Melos local devuelve 6.3.3 frente a 6.2.0 fijado. Detalle en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`. Recongelar desde main y resolver Melos antes de Fase 1. |
 | 1. Build y reproducibilidad | PENDIENTE | Analyze/tests del CI aprobados; aún faltan builds release. |
 | 2. Cuenta y privacidad | PARCIAL | Eliminación de cuenta revisada estáticamente y acceso duplicado corregido; falta E2/E3. |
 | 3. Navegación y permisos | PARCIAL | Código y pruebas existentes revisados estáticamente; recorrido de plataforma pendiente. |
