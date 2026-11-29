@@ -77,7 +77,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         setState(() {
           _otpSent = true;
           _isLoading = false;
-          _message = res['message'] ?? 'Código OTP de recuperación enviado.';
+          // Respuesta uniforme: no revelar si existe una cuenta con este correo.
+          _message =
+              'Si el correo está registrado, recibirás instrucciones para restablecer la contraseña.';
           if (localOtp != null) _otpController.text = localOtp;
         });
       }

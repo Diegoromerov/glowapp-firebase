@@ -19,10 +19,11 @@
 | Marketing | La activación presenta diálogo de opt-in separado; GET/PATCH persisten `marketing_enabled`, y los errores revierten el switch. Revocar no exige diálogo adicional. | PASA estático; falta prueba dinámica de persistencia, revocación y consumo efectivo por servicio de envíos. |
 | Privacidad/biometría | Hay pantalla Habeas Data, consentimiento biométrico con términos/versiones, revocación y solicitud explícita de borrado; el servicio diferencia consentimiento revocado de borrado pendiente. | PARCIAL: falta comprobar respuestas, reintentos y estado real de borrado en staging aislado. |
 | Recuperación/verificación | Existe recuperación de contraseña por OTP. La pantalla `verification_pending` describe aprobación documental del prestador, no verificación de email del cliente. | N/V para confirmación de correo hasta precisar el contrato de producto. |
+| Enumeración de cuentas | El backend devuelve un mensaje de éxito diferente para correo inexistente frente a correo existente al solicitar OTP; cliente mostraba `res['message']`. Registro también insinuaba que cualquier fallo podía significar correo ocupado. | HALLAZGO F2-05 / P2: mensajes de auth facilitan inferir cuentas existentes. Corrección cliente: mensaje genérico uniforme en recuperación y registro. El endpoint backend aún revela diferencia en su body; debe normalizarse allí para cubrir llamadas directas. |
 
 ## Corrección aplicada
 
-En `apps/glow_client/lib/screens/account_deletion_screen.dart` se sustituyó “No podrás volver a iniciar sesión con este correo” por una explicación coherente con el backend: la cuenta borrada no se recupera y para volver se crea otra cuenta. También se cambió la promesa de cierre en todos los dispositivos por el alcance confirmado: se cierra la sesión de este dispositivo. En `apps/glow_client/lib/services/push_service.dart` se retiró la impresión de títulos/payloads push en consola.
+En `apps/glow_client/lib/screens/account_deletion_screen.dart` se sustituyó “No podrás volver a iniciar sesión con este correo” por una explicación coherente con el backend: la cuenta borrada no se recupera y para volver se crea otra cuenta. También se cambió la promesa de cierre en todos los dispositivos por el alcance confirmado: se cierra la sesión de este dispositivo. En `apps/glow_client/lib/services/push_service.dart` se retiró la impresión de títulos/payloads push en consola. En registro y recuperación se usan errores/mensajes neutrales para no exponer disponibilidad de correo en la interfaz.
 
 ## Verificación local
 
@@ -38,4 +39,5 @@ Los endpoints `glowapp-api-staging.up.railway.app` y `glowapp-api-staging-stagin
 
 1. Acordar y persistir aceptación legal con versión/fecha en backend, o documentar el mecanismo existente si reside en otro sistema.
 2. Confirmar revocación global de JWT al borrar cuenta; si no existe, el backend debe invalidar todos los tokens y cubrirlo con pruebas.
-3. Con staging aislado, recorrer registro/login/recuperación, sesión/logout, preferencias marketing, consentimiento biométrico y borrado, verificando estado antes/después.
+3. Normalizar mensajes de recuperación en backend para que la respuesta HTTP tampoco distinga cuentas existentes.
+4. Con staging aislado, recorrer registro/login/recuperación, sesión/logout, preferencias marketing, consentimiento biométrico y borrado, verificando estado antes/después.

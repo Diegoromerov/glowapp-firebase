@@ -151,8 +151,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         }
       } else {
         setState(
-          () => _error =
-              'Error al registrar. El correo electrónico podría estar en uso.',
+          () => _error = 'No pudimos crear la cuenta. '
+              'Revisa los datos e inténtalo de nuevo.',
         );
       }
     } catch (e) {
