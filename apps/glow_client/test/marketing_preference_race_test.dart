@@ -20,4 +20,16 @@ void main() {
     expect(source, contains('_marketingUpdating\n                              ? const SizedBox'));
     expect(source, contains('CircularProgressIndicator('));
   });
+
+  test('marketing control stays unavailable until server returns a boolean', () {
+    final source = File('lib/screens/settings_screen.dart')
+        .readAsStringSync()
+        .replaceAll('\r\n', '\n');
+
+    expect(source, contains('bool _marketingPreferenceKnown = false;'));
+    expect(source, contains('if (marketingEnabled is! bool)'));
+    expect(source,
+        contains('if (!_marketingPreferenceKnown || _marketingUpdating) return;'));
+    expect(source, contains('Estado de autorización desconocido'));
+  });
 }

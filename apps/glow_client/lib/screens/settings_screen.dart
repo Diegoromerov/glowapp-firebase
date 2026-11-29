@@ -25,6 +25,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _biometricAuthEnabled = false;
   bool _marketingEmails = false;
+  bool _marketingPreferenceKnown = false;
   bool _marketingUpdating = false;
   bool _isLoadingPreferences = true;
   AuthorizationStatus? _pushEstado;
@@ -65,6 +66,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
     try {
       final biometricEnabled = await BiometricLoginService.isEnabled;
+      if (mounted) {
+        setState(() => _biometricAuthEnabled = biometricEnabled);
+      }
       final headers = await ApiService.getAuthHeaders();
       final uri = Uri.parse('${ApiService.baseUrl}/api/users/preferences');
       final response = await http
@@ -74,11 +78,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
         final prefs = data['data'];
+        final marketingEnabled =
+            prefs is Map ? prefs['marketing_enabled'] : null;
+        if (marketingEnabled is! bool) {
+          throw const FormatException('Estado de preferencias no válido.');
+        }
         if (mounted) {
           setState(() {
-            _biometricAuthEnabled = biometricEnabled;
-            _marketingEmails =
-                prefs is Map ? (prefs['marketing_enabled'] ?? false) : false;
+            _marketingEmails = marketingEnabled;
+            _marketingPreferenceKnown = true;
             _isLoadingPreferences = false;
           });
         }
@@ -139,6 +147,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _setMarketingEmails(bool enabled) async {
+    if (!_marketingPreferenceKnown || _marketingUpdating) return;
     if (enabled) {
       final accepted = await showDialog<bool>(
         context: context,
@@ -709,10 +718,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : LuxeToggle(
-                                  value: _marketingEmails,
-                                  onChanged: _setMarketingEmails,
-                                ),
+                              : _marketingPreferenceKnown
+                                  ? LuxeToggle(
+                                      value: _marketingEmails,
+                                      onChanged: _setMarketingEmails,
+                                    )
+                                  : const Icon(
+                                      Icons.help_outline,
+                                      color: LuxeColors.nude500,
+                                      semanticLabel:
+                                          'Estado de autorización desconocido',
+                                    ),
                           showDivider: false,
                         ),
 
