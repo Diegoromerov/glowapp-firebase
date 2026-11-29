@@ -14,13 +14,18 @@
 | Sesión local | El JWT se guarda en `SecureStorageService`; el perfil cachea nombre/correo/rol en `SharedPreferences`. `logout()` marca sesión inactiva, intenta invalidar el token actual en backend, limpia preferencias y almacenamiento seguro y elimina el token FCM. | PASA estático; el comportamiento con expiración, offline y fallos de almacenamiento requiere ejecución. |
 | Borrado de cuenta y correo | El endpoint anonimiza el correo original a un valor `deleted_…@glowapp.deleted`, limpia hash/phone/FCM y marca `is_active=false`; por tanto, el correo original queda disponible para un registro nuevo. Se corrigió el texto que afirmaba que no podría volver a usarse. | CORRECCIÓN cliente: texto ahora dice que la cuenta eliminada no se recupera y que para volver se crea una cuenta nueva. Falta validar en QA. |
 | Sesiones en otros dispositivos | El cliente cierra su sesión actual tras `DELETE /api/auth/delete-account`. En el controlador backend consultado no aparece revocación de todas las sesiones; la función de identidad usada por middleware retorna rol/tenant y no filtra `is_active`. | HALLAZGO F2-02 / P1 potencial: tokens previos de otros dispositivos podrían seguir aceptándose hasta expirar si no se revocan globalmente. Confirmar/corregir en backend y verificar con dos sesiones QA. |
+| Logs de push | El handler foreground imprimía `message.notification.title` o, en su defecto, todo `message.data`. Payloads backend consultados incluyen IDs/estados de reservas y pagos. | CORRECCIÓN cliente: eliminado el log del contenido FCM. |
 | Marketing | La activación presenta diálogo de opt-in separado; GET/PATCH persisten `marketing_enabled`, y los errores revierten el switch. Revocar no exige diálogo adicional. | PASA estático; falta prueba dinámica de persistencia, revocación y consumo efectivo por servicio de envíos. |
 | Privacidad/biometría | Hay pantalla Habeas Data, consentimiento biométrico con términos/versiones, revocación y solicitud explícita de borrado; el servicio diferencia consentimiento revocado de borrado pendiente. | PARCIAL: falta comprobar respuestas, reintentos y estado real de borrado en staging aislado. |
 | Recuperación/verificación | Existe recuperación de contraseña por OTP. La pantalla `verification_pending` describe aprobación documental del prestador, no verificación de email del cliente. | N/V para confirmación de correo hasta precisar el contrato de producto. |
 
 ## Corrección aplicada
 
-En `apps/glow_client/lib/screens/account_deletion_screen.dart` se sustituyó “No podrás volver a iniciar sesión con este correo” por una explicación coherente con el backend: la cuenta borrada no se recupera y para volver se crea otra cuenta.
+En `apps/glow_client/lib/screens/account_deletion_screen.dart` se sustituyó “No podrás volver a iniciar sesión con este correo” por una explicación coherente con el backend: la cuenta borrada no se recupera y para volver se crea otra cuenta. En `apps/glow_client/lib/services/push_service.dart` se retiró la impresión de títulos/payloads push en consola.
+
+## Verificación local
+
+`flutter test --no-pub test/auth_gate_test.dart test/login_build_test.dart test/session_cache_test.dart test/mutaciones_con_auth_test.dart` en `apps/glow_client`: **16 tests aprobados**. El primer intento terminó por falta de espacio en el temporal C:; el reintento con `TEMP`/`TMP` redirigidos a D: pasó. Son pruebas unitarias/widget existentes; no prueban APIs, persistencia remota ni revocación multi-dispositivo.
 
 ## Gate de ejecución dinámica
 

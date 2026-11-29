@@ -147,7 +147,6 @@ class PushService {
     RemoteMessage message,
     FirebaseMessaging messaging,
   ) async {
-    debugPrint('PushService: ${message.notification?.title ?? message.data}');
     // En web el push en primer plano NO lo pinta el service worker: si aquí no
     // se hace nada, el usuario no ve la notificación aunque FCM la entregó.
     if (kIsWeb) {
