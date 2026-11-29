@@ -25,6 +25,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   bool _biometricAuthEnabled = false;
   bool _marketingEmails = false;
+  bool _marketingUpdating = false;
   bool _isLoadingPreferences = true;
   AuthorizationStatus? _pushEstado;
   bool _pidiendoPermiso = false;
@@ -163,8 +164,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _updatePreference(String key, bool value) async {
-    // Optimistic update
+    if (_marketingUpdating) return;
+    final previousValue = _marketingEmails;
+
     setState(() {
+      _marketingUpdating = true;
       switch (key) {
         case 'marketing_enabled':
           _marketingEmails = value;
@@ -189,7 +193,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           setState(() {
             switch (key) {
               case 'marketing_enabled':
-                _marketingEmails = !value;
+                _marketingEmails = previousValue;
                 break;
             }
           });
@@ -208,7 +212,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         setState(() {
           switch (key) {
             case 'marketing_enabled':
-              _marketingEmails = !value;
+              _marketingEmails = previousValue;
               break;
           }
         });
@@ -219,6 +223,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _marketingUpdating = false);
     }
   }
 
@@ -695,10 +701,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           title: 'Novedades y Novedades Luxe',
                           subtitle:
                               'Correos opcionales de lanzamientos y novedades; puedes cancelar cuando quieras',
-                          trailing: LuxeToggle(
-                            value: _marketingEmails,
-                            onChanged: _setMarketingEmails,
-                          ),
+                          trailing: _marketingUpdating
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : LuxeToggle(
+                                  value: _marketingEmails,
+                                  onChanged: _setMarketingEmails,
+                                ),
                           showDivider: false,
                         ),
 
