@@ -36,7 +36,7 @@
 - Build web del mismo run completado; el artefacto CI anterior `46232124899` permitió inspeccionar contenido extraído y confirmar endpoint staging-staging, excluyendo el host de producción.
 - El log release indica build APK de 126.2 MiB; conserva warnings de Java source/target 8 obsoletos, APIs deprecated en dependencias y aviso de transición de acciones GitHub a Node 24.
 - Artefacto `glow-client-web` (17,158,030 B comprimido; 50,352,261 B extraído). Se verificaron `flutter_bootstrap.js` y `main.dart.js`; el bundle tiene endpoint `glowapp-api-staging-staging.up.railway.app` y no el endpoint de producción.
-- El job Android confirma que `GOOGLE_SERVICES_JSON` está vacío; por ello omite el build APK. `upload-artifact` advierte que el APK no existe. No hubo APK ni manifiesto Android fusionado.
+- Run previo `46232124899`: el job Android aún omitía APK porque `GOOGLE_SERVICES_JSON` consolidado estaba vacío. Ese bloqueo quedó corregido después al derivar el JSON de secretos Firebase disponibles; el resultado final está en `46237407877`.
 
 ## Hallazgos de build y configuración
 
