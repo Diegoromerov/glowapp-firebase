@@ -32,6 +32,10 @@
 3. **Dependencias web con incompatibilidad WASM (P3, E2).** El dry-run de Flutter menciona `flutter_secure_storage_web` por imports de `dart:html`/`dart:js_util`, y casts/checks JS en `rive_common`. El bundle web estándar sí se generó; no se evaluó build WASM.
 4. **Migración Kotlin futura (P3, E2).** Flutter avisa que `mobile_scanner`, `rive_common` y `share_plus` aplican Kotlin Gradle Plugin y podrían bloquear builds en futuras versiones de Flutter. El aviso no bloqueó este intento hasta el error de Google Services.
 
+## Inspección Android disponible
+
+El manifiesto fuente `apps/glow_client/android/app/src/main/AndroidManifest.xml` declara INTERNET, CAMERA, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, POST_NOTIFICATIONS y USE_BIOMETRIC; desactiva backup y expone MainActivity para launcher. Define App Link HTTPS verificado para `glowapp-client.web.app` y esquema `glowapp`. Es evidencia E1 del manifiesto fuente, no del resultado fusionado: plugins pueden añadir permisos/metadata, por lo que el chequeo de release sigue pendiente.
+
 ## Espacio y artefactos
 
 La primera compilación consumió el espacio libre de C:; el error de LLVM fue confirmado como `No space left on device` durante `mergeReleaseNativeDebugMetadata`. Los temporales de `apps/glow_client/build` (aprox. 1.8 GB tras el intento) se movieron a `work/client-build-tmp` en C: dentro del espacio de trabajo enlazado al build; D: conserva unos 6.5 GB libres. Al cierre, C: volvió a mostrar unos 203 MB libres. Build web preservado. No se encontró APK en `build/app/outputs`.

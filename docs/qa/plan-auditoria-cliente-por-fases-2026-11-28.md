@@ -203,7 +203,7 @@ Bootstrap de Cliente + Core completado; analyzer exit 0 con tolerancia configura
 
 | Fase | Estado | Evidencia de entrada |
 |---|---|---|
-| 0. Preparación | COMPLETADA; gate Fase 1 pendiente | Checkout local limpio del baseline `7b80758`; espacio disponible y herramientas Flutter/Dart coincidentes. Melos local devuelve 6.3.3 frente a 6.2.0 fijado. Detalle en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`. Recongelar desde main y resolver Melos antes de Fase 1. |
+| 0. Preparación | COMPLETADA | Checkout limpio recongelado desde `main` en `57c22ef`; espacio recuperado, Git/Flutter/Dart coinciden y Melos 6.2.0 se ejecutó desde paquete local aislado. Detalle en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`. |
 | 1. Build y reproducibilidad | PARCIAL | Bootstrap, analyze tolerante, tests Cliente/Core y build web pasan. APK y manifiesto fusionado bloqueados por falta de `GOOGLE_SERVICES_JSON`; reporte de Fase 1 disponible. |
 | 2. Cuenta y privacidad | PARCIAL | Eliminación de cuenta revisada estáticamente y acceso duplicado corregido; falta E2/E3. |
 | 3. Navegación y permisos | PARCIAL | Código y pruebas existentes revisados estáticamente; recorrido de plataforma pendiente. |
