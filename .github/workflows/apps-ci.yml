@@ -259,19 +259,19 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/keystore.p12
-            test -s android/keystore.p12
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/keystore.p12
+            test -s android/app/keystore.p12
             {
               echo "storeFile=keystore.p12"
               echo "storePassword=$STORE_PASSWORD"
               echo "keyAlias=$KEY_ALIAS"
               echo "keyPassword=$KEY_PASSWORD"
               echo "storeType=PKCS12"
-            } > android/key.properties
-            chmod 600 android/keystore.p12 android/key.properties
+            } > android/app/key.properties
+            chmod 600 android/app/keystore.p12 android/app/key.properties
           elif [[ "$QA_BUILD_ONLY" == "true" ]]; then
             QA_KEY_PASSWORD="$(openssl rand -hex 24)"
-            keytool -genkeypair -noprompt -keystore android/keystore.p12 -storetype PKCS12 \
+            keytool -genkeypair -noprompt -keystore android/app/keystore.p12 -storetype PKCS12 \
               -storepass "$QA_KEY_PASSWORD" -keypass "$QA_KEY_PASSWORD" -alias glowapp-qa \
               -dname "CN=GlowApp QA, OU=Build, O=GlowApp, C=CO" -validity 365 -keyalg RSA -keysize 2048
             {
@@ -280,8 +280,8 @@ jobs:
               echo "keyAlias=glowapp-qa"
               echo "keyPassword=$QA_KEY_PASSWORD"
               echo "storeType=PKCS12"
-            } > android/key.properties
-            chmod 600 android/keystore.p12 android/key.properties
+            } > android/app/key.properties
+            chmod 600 android/app/keystore.p12 android/app/key.properties
             echo "::warning::APK firmado con una clave QA efímera; no sirve para publicar ni actualizar instalaciones firmadas con la clave de producción."
           else
             echo "::error::Falta KEYSTORE_BASE64 o sus contraseñas; una build live o con deploy requiere la clave de firma registrada."
