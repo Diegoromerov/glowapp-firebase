@@ -34,7 +34,7 @@ El push `a054cde` quedó aprobado en la CI automática `46245650969` (Analyze & 
 
 CI del commit `f54537c` aprobada: ejecución `46248637173`, job **Analyze & Tests** exitoso; builds y deploys omitidos por el filtro del workflow para este push.
 
-Verificación de la nueva corrección OTP: `flutter test --no-pub --reporter expanded test/forgot_password_otp_privacy_test.dart` aprobada (1 test); `flutter analyze --no-pub lib/screens/auth/forgot_password_screen.dart test/forgot_password_otp_privacy_test.dart` sin issues. El análisis completo informó 477 issues preexistentes en el repo. Los lotes de tests existentes se quedaron sin salida al arrancar `auth_gate_test.dart`; se interrumpieron, por lo que no se declara aprobado ese lote en esta pasada.
+Verificación de la nueva corrección OTP: `flutter test --no-pub --reporter expanded test/forgot_password_otp_privacy_test.dart` aprobada (1 test); `flutter analyze --no-pub lib/screens/auth/forgot_password_screen.dart test/forgot_password_otp_privacy_test.dart` sin issues. CI del commit `6686b2b`: ejecución `46249394859`, **Analyze & Tests** exitoso; build y deploy omitidos por el filtro del workflow. El análisis completo informó 477 issues preexistentes en el repo. Los lotes locales de tests existentes se quedaron sin salida al arrancar `auth_gate_test.dart`; se interrumpieron, por lo que no se declara aprobado ese lote en esta pasada. CI cubrió las pruebas configuradas del paquete.
 
 ## Gate de ejecución dinámica
 
