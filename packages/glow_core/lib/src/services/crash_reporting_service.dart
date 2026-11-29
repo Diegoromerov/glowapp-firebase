@@ -33,7 +33,8 @@ String _redactDiagnostic(String value) {
         '[JWT]',
       )
       .replaceAll(
-        RegExp(r'\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b', caseSensitive: false),
+        RegExp(r'\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b',
+            caseSensitive: false),
         '[EMAIL]',
       )
       .replaceAll(
@@ -102,9 +103,8 @@ class CrashReport {
           'error': _redactDiagnostic(message),
           'stack': _redactDiagnostic(stack),
           'platform': defaultTargetPlatform.name,
-          'build_mode': kReleaseMode
-              ? 'release'
-              : (kProfileMode ? 'profile' : 'debug'),
+          'build_mode':
+              kReleaseMode ? 'release' : (kProfileMode ? 'profile' : 'debug'),
           'occurred_at': occurredAt.toUtc().toIso8601String(),
         },
         'creado_en': occurredAt.toUtc().toIso8601String(),
@@ -126,10 +126,11 @@ class CrashReport {
         type: (json['type'] as String?) ?? 'ASYNC',
         message: _redactDiagnostic((json['message'] as String?) ?? ''),
         stack: _redactDiagnostic((json['stack'] as String?) ?? ''),
-        screenName: _safeScreenName((json['screen_name'] as String?) ?? 'global'),
-        occurredAt:
-            DateTime.tryParse((json['occurred_at'] as String?) ?? '')?.toUtc() ??
-                DateTime.now().toUtc(),
+        screenName:
+            _safeScreenName((json['screen_name'] as String?) ?? 'global'),
+        occurredAt: DateTime.tryParse((json['occurred_at'] as String?) ?? '')
+                ?.toUtc() ??
+            DateTime.now().toUtc(),
       );
 }
 
@@ -244,6 +245,7 @@ class CrashReportingService {
   bool _initialized = false;
   bool _flushing = false;
   bool _enabled = false;
+  int _consentVersion = 0;
 
   bool get isEnabled => _enabled;
 
@@ -257,6 +259,7 @@ class CrashReportingService {
   }
 
   Future<void> setEnabled(bool enabled) async {
+    if (_enabled != enabled) _consentVersion++;
     _enabled = enabled;
     if (!enabled) {
       _pending.clear();
@@ -349,9 +352,11 @@ class CrashReportingService {
 
   Future<void> _send(CrashReport report) async {
     if (!_enabled) return;
+    final consentVersion = _consentVersion;
     try {
       final baseUrl = await _resolveBaseUrl();
       final headers = Map<String, String>.from(await _headerProvider());
+      if (!_enabled || consentVersion != _consentVersion) return;
       headers['Content-Type'] = 'application/json';
       // Contrato de correlación: el backend lee este header en el middleware
       // traceId y lo registra junto al evento persistido.
