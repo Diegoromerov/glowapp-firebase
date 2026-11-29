@@ -161,3 +161,11 @@ Verificación: análisis de `biometric_service.dart` sin issues; análisis de `c
 ## Refuerzo: privacidad de dispositivo en captura facial
 
 El barrido posterior observó que el mismo `CaptureScreen` seguía imprimiendo excepciones nativas durante inicialización, cambio de cámara, linterna, conversión de frames y lectura de fotos, además del nombre reportado por el dispositivo para cada cámara. Se sustituyeron por mensajes genéricos; el usuario conserva estados de error y opción de reintento. Regresión `fcm_token_log_privacy_test.dart`: 4/4; análisis dirigido de `capture_screen.dart`: sin errores ni warnings (10 infos de estilo/deprecación). No se ejecutó cámara ni captura real.
+
+## Hallazgo F2-07 / P2: analítica anónima sin opt-in conectado
+
+La inspección encontró un setter de consentimiento en `AnalyticsService`, pero ningún llamador ni control en Ajustes; el estado inicial era `true`. En consecuencia, eventos de pantalla/acciones se podían encolar y enviar antes de una elección explícita. El `logEvent` actual reduce el payload a etiquetas fijas de evento y pantalla; descarta metadatos, IDs, nombres y montos suministrados por sus callers, aunque la ausencia de consentimiento seguía siendo el hallazgo.
+
+Corrección cliente aplicada para `main`: el servicio inicia apagado; se inicia el timer en `main()` sin habilitar captura; Ajustes añade un control de analítica anónima con diálogo de opt-in, explicación de los campos enviados, persistencia local `telemetry_enabled` y opt-out que vacía la cola. Un contador de versión evita iniciar requests desde lotes viejos después de retirar/reconceder el consentimiento y evita reencolar lotes cancelados; si un request ya estaba iniciado, puede terminar, informado en el diálogo.
+
+Verificación local: `analytics_consent_test.dart` 3/3; análisis de `analytics_service.dart` y test sin issues; análisis de `main.dart`/`settings_screen.dart` sin errores ni warnings (8 infos de estilo/deprecación). No se probaron envíos de red. El crash reporting en `CrashReportingService` sigue siendo una vía separada de telemetría operativa, enviada sin depender de este opt-in; su base legal, política de retención y posible consentimiento dedicado permanecen pendientes y no se consideran corregidos por F2-07.

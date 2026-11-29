@@ -4,9 +4,11 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
 
 class AnalyticsService {
+  static const telemetryConsentPreferenceKey = 'telemetry_enabled';
   static final AnalyticsService _instance = AnalyticsService._internal();
   factory AnalyticsService() => _instance;
   AnalyticsService._internal();
@@ -15,17 +17,34 @@ class AnalyticsService {
   Timer? _flushTimer;
   bool _isSending = false;
 
-  // Consentimiento de telemetría (Ajustes → «analítica anónima»). Sin dato se
-  // asume habilitada: perder el embudo por un fallo de red no protege a nadie.
-  // El valor lo fija la pantalla que conoce la preferencia del usuario.
-  bool _telemetriaHabilitada = true;
+  // Consentimiento de telemetría (Ajustes → «analítica anónima»). Sin una
+  // elección explícita no se encola ni se transmite analítica.
+  bool _telemetriaHabilitada = false;
+  int _consentVersion = 0;
+
+  @visibleForTesting
+  int get pendingEventsCount => _queue.length;
 
   /// Refleja la preferencia `telemetry_enabled`. Al apagarla se descarta lo que
   /// estuviera en cola: lo pendiente tampoco debe salir.
   void setTelemetriaHabilitada(bool valor) {
+    if (_telemetriaHabilitada != valor) _consentVersion++;
     _telemetriaHabilitada = valor;
     if (!valor) {
       synchronized(() => _queue.clear());
+    }
+  }
+
+  /// Loads a prior explicit choice before the app starts recording route events.
+  /// Storage/read failures leave analytics disabled.
+  Future<void> loadConsentPreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      setTelemetriaHabilitada(
+        prefs.getBool(telemetryConsentPreferenceKey) ?? false,
+      );
+    } catch (_) {
+      setTelemetriaHabilitada(false);
     }
   }
 
@@ -146,7 +165,8 @@ class AnalyticsService {
   }
 
   Future<void> flushEvents() async {
-    if (_queue.isEmpty || _isSending) return;
+    if (!_telemetriaHabilitada || _queue.isEmpty || _isSending) return;
+    final consentVersion = _consentVersion;
 
     List<Map<String, dynamic>> eventsToSend = [];
     synchronized(() {
@@ -161,6 +181,9 @@ class AnalyticsService {
       // se salía aquí y, peor, la cola ya estaba vaciada: los eventos se perdían.
       await ApiService.ensureBaseUrl();
       final headers = await ApiService.getAuthHeaders();
+      // The user may withdraw consent while network configuration is loading.
+      // Do not start a request from a batch created under an older choice.
+      if (!_telemetriaHabilitada || consentVersion != _consentVersion) return;
       final uri = Uri.parse('${ApiService.baseUrl}/api/analytics/events');
 
       if (kDebugMode) {
@@ -186,20 +209,26 @@ class AnalyticsService {
           debugPrint(
               '❌ AnalyticsService: Fallo al enviar lote. Status: ${response.statusCode}. Reencolando...');
         }
-        _requeueEvents(eventsToSend);
+        _requeueEvents(eventsToSend, consentVersion);
       }
     } catch (e) {
       if (kDebugMode) {
         debugPrint(
             '❌ AnalyticsService: Error de conexión enviando analíticas: $e. Reencolando...');
       }
-      _requeueEvents(eventsToSend);
+      _requeueEvents(eventsToSend, consentVersion);
     } finally {
       _isSending = false;
     }
   }
 
-  void _requeueEvents(List<Map<String, dynamic>> failedEvents) {
+  void _requeueEvents(
+    List<Map<String, dynamic>> failedEvents,
+    int expectedConsentVersion,
+  ) {
+    if (!_telemetriaHabilitada || expectedConsentVersion != _consentVersion) {
+      return;
+    }
     synchronized(() {
       // Reinsertar al inicio para preservar orden relativo si es posible
       _queue.insertAll(0, failedEvents);

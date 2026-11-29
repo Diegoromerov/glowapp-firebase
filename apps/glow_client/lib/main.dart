@@ -123,6 +123,10 @@ void main() async {
   await AuthService.hidratarSesion();
   await AuthService.migrateLegacyIdentityCache();
   await BookingRecoveryService.migrateLegacyPendingBooking();
+  // Carga cualquier opt-in explícito antes de que el observador registre rutas.
+  await AnalyticsService().loadConsentPreference();
+  // Arranca el timer; sin elección previa AnalyticsService permanece apagado.
+  AnalyticsService().init();
 
   // Push (FCM, gratuito): si ya hay sesión se registra el dispositivo. Es
   // best-effort: sin permiso o sin red la app arranca igual.

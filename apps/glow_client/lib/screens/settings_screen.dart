@@ -5,6 +5,7 @@ import 'package:glow_core/glow_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/push_service.dart';
 
@@ -23,7 +24,12 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  static const _analyticsConsentKey =
+      AnalyticsService.telemetryConsentPreferenceKey;
   bool _biometricAuthEnabled = false;
+  bool _analyticsEnabled = false;
+  bool _analyticsConsentKnown = false;
+  bool _analyticsUpdating = false;
   bool _marketingEmails = false;
   bool _marketingPreferenceKnown = false;
   bool _marketingUpdating = false;
@@ -65,9 +71,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _errorMessage = null;
     });
     try {
+      final localPrefs = await SharedPreferences.getInstance();
+      final analyticsEnabled =
+          localPrefs.getBool(_analyticsConsentKey) ?? false;
+      AnalyticsService().setTelemetriaHabilitada(analyticsEnabled);
       final biometricEnabled = await BiometricLoginService.isEnabled;
       if (mounted) {
-        setState(() => _biometricAuthEnabled = biometricEnabled);
+        setState(() {
+          _biometricAuthEnabled = biometricEnabled;
+          _analyticsEnabled = analyticsEnabled;
+          _analyticsConsentKnown = true;
+        });
       }
       final headers = await ApiService.getAuthHeaders();
       final uri = Uri.parse('${ApiService.baseUrl}/api/users/preferences');
@@ -106,6 +120,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _isLoadingPreferences = false;
         });
       }
+    }
+  }
+
+  Future<void> _setAnalyticsConsent(bool enabled) async {
+    if (!_analyticsConsentKnown || _analyticsUpdating) return;
+    if (enabled) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Permitir analítica anónima'),
+          content: const Text(
+            'GlowApp podrá enviar eventos básicos de uso, como pantallas y '
+            'acciones, para entender cómo mejorar la aplicación. Esta medición '
+            'no incluye nombres, correos, IDs de usuario, precios ni texto '
+            'ingresado. Es opcional. Al desactivarla se descartan eventos '
+            'pendientes; un envío que ya empezó podría terminar.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Ahora no'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Permitir'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) return;
+    }
+
+    setState(() => _analyticsUpdating = true);
+    try {
+      if (!enabled) {
+        // Stop collection and clear memory before waiting for preference I/O.
+        AnalyticsService().setTelemetriaHabilitada(false);
+      }
+      final prefs = await SharedPreferences.getInstance();
+      if (enabled) {
+        // Persist consent before allowing any event to enter the send queue.
+        await prefs.setBool(_analyticsConsentKey, true);
+        AnalyticsService().setTelemetriaHabilitada(true);
+      } else {
+        try {
+          await prefs.setBool(_analyticsConsentKey, false);
+        } catch (_) {
+          await prefs.remove(_analyticsConsentKey);
+          rethrow;
+        }
+      }
+      if (mounted) setState(() => _analyticsEnabled = enabled);
+    } catch (_) {
+      if (!enabled) {
+        // Keep the current process opted out even if persisting the choice fails.
+        AnalyticsService().setTelemetriaHabilitada(false);
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove(_analyticsConsentKey);
+        } catch (_) {}
+        if (mounted) setState(() => _analyticsEnabled = false);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo guardar la preferencia de analítica.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _analyticsUpdating = false);
     }
   }
 
@@ -728,6 +813,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                       color: LuxeColors.nude500,
                                       semanticLabel:
                                           'Estado de autorización desconocido',
+                                    ),
+                          showDivider: false,
+                        ),
+                        LuxeProfileTile(
+                          icon: Icons.insights_outlined,
+                          title: 'Analítica anónima',
+                          subtitle:
+                              'Opcional: eventos básicos de uso sin nombres, IDs ni precios; puedes retirarlo cuando quieras',
+                          trailing: _analyticsUpdating
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : _analyticsConsentKnown
+                                  ? LuxeToggle(
+                                      value: _analyticsEnabled,
+                                      onChanged: _setAnalyticsConsent,
+                                    )
+                                  : const Icon(
+                                      Icons.help_outline,
+                                      color: LuxeColors.nude500,
+                                      semanticLabel:
+                                          'Estado de consentimiento desconocido',
                                     ),
                           showDivider: false,
                         ),
