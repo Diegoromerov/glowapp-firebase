@@ -3,7 +3,7 @@
 **Fecha:** 29 de noviembre de 2026 (America/Bogota)  
 **Repositorio cliente:** `Diegoromerov/glowapp-firebase`  
 **Alcance:** `apps/glow_client` y `packages/glow_core`; contratos backend consultados en modo lectura en `Diegoromerov/belleza-app`.  
-**Estado:** revisión estática en curso (revalidada 29 de noviembre de 2026, 04:55 America/Bogota). No se hicieron solicitudes autenticadas ni se usaron cuentas reales; ambas URLs candidatas a staging siguen respondiendo `env=production`. La parte dinámica queda pendiente de aislamiento comprobable y cuenta QA descartable.
+**Estado:** revisión estática en curso (revalidada 29 de noviembre de 2026, 12:18 America/Bogota). No se hicieron solicitudes autenticadas ni se usaron cuentas reales; ambas URLs candidatas a staging siguen respondiendo `env=production`. La parte dinámica queda pendiente de aislamiento comprobable y cuenta QA descartable.
 
 ## Revisión estática inicial
 
