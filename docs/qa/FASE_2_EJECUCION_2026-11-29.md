@@ -76,3 +76,15 @@ CI del commit `e3f22b0` completada con éxito: ejecución `46254002299`, **Analy
 Verificación de migración de identidad: `private_identity_storage_test.dart` aprobada (2 tests, incluyendo migración de cinco claves y eliminación en preferencias); `session_cleanup_ui_test.dart` y `profile_session_guard_test.dart` aprobadas (3 tests); `packages/glow_core/test/token_storage_test.dart` aprobada (3 tests). El análisis de los archivos tocados no reportó errores; `main.dart` conserva dos warnings preexistentes (import no usado y `_StubScreen` sin referencias), además de infos de estilo/deprecación preexistentes en pantallas.
 
 CI del commit `176784e` completada con éxito: ejecución `46255293725`, **Analyze & Tests** aprobada para core, prestador y cliente; builds y deploys web/Android omitidos por el workflow. [Ver ejecución](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/46255293725).
+
+## Revalidación estática del OTP en el backend
+
+Lectura del `main` de `Diegoromerov/belleza-app` (`backend/src/controllers/authController.js`, `backend/src/routes/authRoutes.js`, `backend/src/middleware/rateLimiter.js`; consulta 29-nov-2026):
+
+- `forgotPassword` responde el mismo texto genérico si no existe la cuenta, pero para una cuenta existente responde “Código de recuperación enviado a tu correo electrónico.”. La diferencia del body permite enumeración por llamada directa, aunque el cliente ahora presenta un mensaje uniforme.
+- El controlador devuelve el campo `otp` cuando `NODE_ENV !== 'production'`; en `production` el campo es `undefined` y Express lo omite al serializar JSON. Así, entornos dev/test pueden exponer el código directamente en la respuesta.
+- Se genera con `crypto.randomInt` y se guarda en Redis con TTL de 600 segundos. El guardado en Redis captura y silencia el error, por lo que la API puede responder éxito aun si el OTP no quedó almacenado.
+- `resetPassword` lee y compara el OTP, actualiza la contraseña y después elimina el código. Por inferencia de esa secuencia, dos solicitudes concurrentes pueden validar antes de la eliminación y reutilizarlo; el consumo no es atómico. No se comprobó comportamiento con concurrencia en runtime.
+- `rateLimiter.js` define `otpLimiter` (5 solicitudes por IP cada 10 minutos), pero las rutas de solicitud y restablecimiento enlazan `authLimiter` (10 solicitudes por IP cada 15 minutos). Por tanto, el límite dedicado declarado no protege esas rutas actualmente.
+
+El cliente no lee ni autocompleta el campo `otp` y muestra mensaje uniforme; eso reduce exposición accidental en la UI, pero no corrige respuestas directas, enumeración ni consumo concurrente. Acción backend pendiente: eliminar el OTP de toda respuesta no productiva, igualar mensajes/códigos de estado, aplicar el limitador dedicado, consumir el código de forma atómica y verificar la persistencia Redis antes de anunciar éxito.
