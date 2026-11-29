@@ -48,6 +48,9 @@ class AuthService {
         // Identity cache is optional; never fail authentication for its write.
       }
     }
+    try {
+      await storage.delete('activeBusinessProfileId');
+    } catch (_) {}
     await _removeLegacyIdentityCache();
   }
 

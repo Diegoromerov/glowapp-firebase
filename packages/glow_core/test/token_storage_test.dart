@@ -40,5 +40,6 @@ void main() {
     }
     expect(texto.contains('migrateLegacyIdentityCache()'), isTrue);
     expect(texto.contains('await storage.write(entry.key, value);'), isTrue);
+    expect(texto.contains("storage.delete('activeBusinessProfileId')"), isTrue);
   });
 }
