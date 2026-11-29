@@ -115,3 +115,17 @@ Lectura adicional de `authController.js` en el mismo `main`: los JWT se emiten c
 
 CI del refuerzo de login `80ce744` completada con éxito: ejecución `46256013514`, **Analyze & Tests** aprobada.
 CI del manejo de resultado logout `c2aa61a` completada con éxito: ejecución `46256791060`, **Analyze & Tests** aprobada; builds web/Android y deploys omitidos. [Ver ejecución](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/46256791060).
+
+## Extensión: persistencia local de datos privados (29-nov-2026)
+
+La inspección de `glow_core` encontró tres caches adicionales en SharedPreferences/localStorage:
+
+- `pending_booking_recovery` guardaba ID de reserva, servicio, precio y prestador por 30 minutos.
+- `pending_deep_link` podía incluir identificadores de reserva en un enlace recibido por push.
+- `pending_crash_reports_v1` guardaba hasta 50 mensajes/stack traces sin redacción y los enviaba a `/api/analytics/events`. El código los clasifica como telemetría operativa que se envía independientemente de la preferencia de telemetría del usuario; no se validó en runtime el tratamiento backend.
+
+Correcciones preparadas en cliente: recuperación de reserva y deep links se guardan/consumen desde `SecureStorageService`, retirando las claves heredadas de preferencias; la cola crash se cifra, limita diagnósticos a 8.000 caracteres, redacta emails, bearer/JWT y campos de credencial/datos de contacto reconocidos, y normaliza nombres de pantalla para descartar query strings. Los crashes heredados se sanitizan durante la carga antes de reenviarse. Se añadió llamada de migración al arranque de glow_client y test `packages/glow_core/test/services/private_cache_test.dart`.
+
+Verificación local: `flutter analyze --no-pub` de `booking_recovery_service.dart`, `crash_reporting_service.dart` y `fcm_service.dart`: sin issues; `private_cache_test.dart` y `token_storage_test.dart`: 5 tests aprobados. `git diff --check` sin errores. El test inicial falló por falta de espacio en C:, se redirigió el caché de build generado a D: mediante junction dentro del checkout; no se borraron artefactos ajenos.
+
+Limitaciones: redacción basada en patrones comunes, no garantiza detectar toda PII embebida en mensajes/stack; SecureStorageService en web cifra con WebCrypto pero comparte el contexto de seguridad del navegador. La telemetría crash todavía se envía sin depender del opt-in general; requiere decisión de privacidad/producto y confirmar política/retención backend. No hubo prueba dinámica/authenticated ni uso de cuentas. Los bloqueos F2-02 (revocación de sesiones), OTP y cambios backend siguen abiertos; las pruebas contra staging permanecen detenidas hasta confirmar entorno aislado y cuenta QA descartable.

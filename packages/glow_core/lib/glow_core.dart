@@ -13,10 +13,10 @@ export 'src/services/audio_player.dart';          // handles conditional export 
 export 'src/services/auth_service.dart';
 export 'src/services/biometric_service.dart';
 export 'src/services/biometric_login_service.dart';
-export 'src/services/booking_recovery_service.dart';
 export 'src/services/business_api_service.dart';
 export 'src/services/connectivity_service.dart';  // handles conditional import internally
 export 'src/services/crash_reporting_service.dart';
+export 'src/services/booking_recovery_service.dart';
 export 'src/services/dispute_service.dart';
 export 'src/services/fcm_service.dart';
 export 'src/services/location_service.dart';

@@ -20,6 +20,35 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_service.dart';
+import 'secure_storage_service.dart';
+
+String _redactDiagnostic(String value) {
+  var safe = value
+      .replaceAll(
+        RegExp(r'Bearer\s+[A-Za-z0-9._~+/-]+=*', caseSensitive: false),
+        'Bearer [REDACTED]',
+      )
+      .replaceAll(
+        RegExp(r'\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b'),
+        '[JWT]',
+      )
+      .replaceAll(
+        RegExp(r'\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b', caseSensitive: false),
+        '[EMAIL]',
+      )
+      .replaceAll(
+        RegExp(
+          r'(["\x27]?(?:authorization|access[_-]?token|refresh[_-]?token|token|password|passwd|otp|phone|mobile|user[_-]?id|email)["\x27]?\s*[:=]\s*["\x27]?)[^\s,;"\x27}]+',
+          caseSensitive: false,
+        ),
+        r'$1[REDACTED]',
+      );
+  if (safe.length > 8000) safe = safe.substring(0, 8000);
+  return safe;
+}
+
+String _safeScreenName(String value) =>
+    RegExp(r'^/[A-Za-z0-9_./-]{1,100}$').hasMatch(value) ? value : 'global';
 
 /// Genera un identificador UUID v4 (correlation id / session id).
 String generateCorrelationId() {
@@ -63,15 +92,15 @@ class CrashReport {
   Map<String, dynamic> toEventPayload() => <String, dynamic>{
         'session_id': sessionId,
         'event_type': eventType,
-        'screen_name': screenName,
+        'screen_name': _safeScreenName(screenName),
         'element_id': null,
         'metadata': <String, dynamic>{
           'correlation_id': correlationId,
           // Mismo id que el backend guarda como trace_id (columna metadata).
           'trace_id': correlationId,
           'session_id': sessionId,
-          'error': message,
-          'stack': stack,
+          'error': _redactDiagnostic(message),
+          'stack': _redactDiagnostic(stack),
           'platform': defaultTargetPlatform.name,
           'build_mode': kReleaseMode
               ? 'release'
@@ -85,9 +114,9 @@ class CrashReport {
         'correlation_id': correlationId,
         'session_id': sessionId,
         'type': type,
-        'message': message,
-        'stack': stack,
-        'screen_name': screenName,
+        'message': _redactDiagnostic(message),
+        'stack': _redactDiagnostic(stack),
+        'screen_name': _safeScreenName(screenName),
         'occurred_at': occurredAt.toUtc().toIso8601String(),
       };
 
@@ -95,9 +124,9 @@ class CrashReport {
         correlationId: json['correlation_id'] as String,
         sessionId: (json['session_id'] as String?) ?? 'unknown',
         type: (json['type'] as String?) ?? 'ASYNC',
-        message: (json['message'] as String?) ?? '',
-        stack: (json['stack'] as String?) ?? '',
-        screenName: (json['screen_name'] as String?) ?? 'global',
+        message: _redactDiagnostic((json['message'] as String?) ?? ''),
+        stack: _redactDiagnostic((json['stack'] as String?) ?? ''),
+        screenName: _safeScreenName((json['screen_name'] as String?) ?? 'global'),
         occurredAt:
             DateTime.tryParse((json['occurred_at'] as String?) ?? '')?.toUtc() ??
                 DateTime.now().toUtc(),
@@ -110,7 +139,7 @@ abstract class CrashReportStore {
   Future<void> save(List<CrashReport> reports);
 }
 
-/// Store por defecto: SharedPreferences, con cola acotada.
+/// Store por defecto cifrado, con migración y cola acotada.
 class SharedPreferencesCrashReportStore implements CrashReportStore {
   static const String _key = 'pending_crash_reports_v1';
   static const int _maxReports = 50;
@@ -118,16 +147,40 @@ class SharedPreferencesCrashReportStore implements CrashReportStore {
   @override
   Future<List<CrashReport>> load() async {
     try {
+      final secure = SecureStorageService();
+      var raw = await secure.read(_key);
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_key);
-      if (raw == null || raw.isEmpty) return <CrashReport>[];
+      final legacy = prefs.getString(_key);
+      var migratedLegacy = false;
+      if ((raw == null || raw.isEmpty) && legacy != null && legacy.isNotEmpty) {
+        raw = legacy;
+        migratedLegacy = true;
+      }
+      if (raw == null || raw.isEmpty) {
+        await prefs.remove(_key);
+        return <CrashReport>[];
+      }
       final decoded = json.decode(raw) as List<dynamic>;
-      return decoded
+      final reports = decoded
           .whereType<Map<dynamic, dynamic>>()
           .map((item) => CrashReport.fromJson(Map<String, dynamic>.from(item)))
           .toList();
+      if (migratedLegacy) {
+        try {
+          await secure.write(
+            _key,
+            json.encode(reports.map((report) => report.toJson()).toList()),
+          );
+        } catch (_) {}
+      }
+      await prefs.remove(_key);
+      return reports;
     } catch (_) {
       // Un store corrupto nunca debe tirar la app.
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_key);
+      } catch (_) {}
       return <CrashReport>[];
     }
   }
@@ -135,16 +188,22 @@ class SharedPreferencesCrashReportStore implements CrashReportStore {
   @override
   Future<void> save(List<CrashReport> reports) async {
     try {
-      final prefs = await SharedPreferences.getInstance();
+      final secure = SecureStorageService();
       final capped = reports.length > _maxReports
           ? reports.sublist(reports.length - _maxReports)
           : reports;
-      await prefs.setString(
+      await secure.write(
         _key,
         json.encode(capped.map((report) => report.toJson()).toList()),
       );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_key);
     } catch (_) {
       // Idem: la persistencia no puede romper el reporte en curso.
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_key);
+      } catch (_) {}
     }
   }
 }

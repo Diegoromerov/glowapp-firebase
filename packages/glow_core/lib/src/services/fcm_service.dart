@@ -65,20 +65,25 @@ class FcmService {
 
   /// Almacena un deep-link para que se consuma al siguiente arranque (app terminada)
   static Future<void> storePendingDeepLink(String deepLink) async {
+    await SecureStorageService().write(_pendingDeepLinkKey, deepLink);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_pendingDeepLinkKey, deepLink);
+    await prefs.remove(_pendingDeepLinkKey);
     debugPrint('FCM: deep-link pendiente guardado');
   }
 
   /// Consume y limpia el deep-link pendiente (se llama al arrancar la app)
   static Future<String?> consumePendingDeepLink() async {
+    final secureStorage = SecureStorageService();
+    var link = await secureStorage.read(_pendingDeepLinkKey);
     final prefs = await SharedPreferences.getInstance();
-    final link = prefs.getString(_pendingDeepLinkKey);
+    link ??= prefs.getString(_pendingDeepLinkKey);
     if (link != null && link.isNotEmpty) {
+      await secureStorage.delete(_pendingDeepLinkKey);
       await prefs.remove(_pendingDeepLinkKey);
       debugPrint('FCM: deep-link pendiente consumido');
       return link;
     }
+    await prefs.remove(_pendingDeepLinkKey);
     return null;
   }
 

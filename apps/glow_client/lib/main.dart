@@ -122,6 +122,7 @@ void main() async {
   // en memoria, las puertas de acción no dependen de una lectura lenta en web.
   await AuthService.hidratarSesion();
   await AuthService.migrateLegacyIdentityCache();
+  await BookingRecoveryService.migrateLegacyPendingBooking();
 
   // Push (FCM, gratuito): si ya hay sesión se registra el dispositivo. Es
   // best-effort: sin permiso o sin red la app arranca igual.
