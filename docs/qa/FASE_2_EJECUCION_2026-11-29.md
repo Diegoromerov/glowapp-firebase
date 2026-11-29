@@ -53,3 +53,7 @@ Revalidación pública el 29 de noviembre de 2026: `GET /api/health` a `glowapp-
 5. Definir contrato backend para `GET /api/auth/session` (identidad mínima, validación de JWT/usuario activo y respuesta ante token revocado) y cubrir restauración biométrica; no sustituirlo por una ruta de consentimiento.
 6. Confirmar en el backend que respuestas de recuperación no incluyan OTP en ningún entorno; la eliminación del autocompletado cliente no reemplaza ese control de servidor.
 7. Verificar en backend TTL, uso único y límite de intentos de OTP; en el cliente, los seis dígitos son solo validación de formato.
+
+| Ruta directa al perfil y PII cacheada | `/#/profile` podía cargar nombre/correo de `SharedPreferences` sin validar token; si preferencias sobrevivían a logout, el perfil podía mostrar identidad sin sesión. | CORRECCIÓN cliente: antes de leer o renderizar datos, comprueba presencia y `exp` del JWT; token ausente, malformado, vencido o lectura con error muestra pantalla de acceso y elimina claves locales de identidad. Esto es un control local de expiración, no valida firma ni revocación backend. `profile_session_guard_test.dart` aprobado. |
+
+Verificación del perfil: `flutter test --no-pub --reporter expanded test/profile_session_guard_test.dart` aprobada (1 test); `flutter analyze --no-pub lib/screens/user_profile.dart test/profile_session_guard_test.dart` sin issues. Se retiró un import obsoleto y se corrigió un aviso de formato preexistentes en el archivo. No se ejecutaron pruebas dinámicas: staging verificado aún reporta `env=production`.

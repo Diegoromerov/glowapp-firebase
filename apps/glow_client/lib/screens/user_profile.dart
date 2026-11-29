@@ -10,7 +10,6 @@ import 'settings_screen.dart';
 import 'biometric_history_screen.dart';
 import 'account_deletion_screen.dart';
 import 'glowstore_orders_screen.dart';
-import 'rewards_xp_screen.dart';
 import 'niveles_screen.dart';
 import 'habeas_data_screen.dart';
 import 'faq_screen.dart';
@@ -33,13 +32,62 @@ class UserProfileScreen extends StatefulWidget {
 class _UserProfileScreenState extends State<UserProfileScreen> {
   late String _userName;
   late String _userEmail;
+  bool _sessionCheckComplete = false;
+  bool _hasValidSession = false;
 
   @override
   void initState() {
     super.initState();
     _userName = widget.userName;
     _userEmail = widget.userEmail;
-    _loadPersistedUserData();
+    _validateSessionBeforeLoadingProfile();
+  }
+
+  Future<void> _validateSessionBeforeLoadingProfile() async {
+    var valid = false;
+    try {
+      final token = await AuthService.getToken().timeout(
+        const Duration(seconds: 4),
+      );
+      if (token != null) {
+        final parts = token.split('.');
+        if (parts.length == 3) {
+          final payload = utf8.decode(
+            base64Url.decode(base64Url.normalize(parts[1])),
+          );
+          final claims = json.decode(payload);
+          final expiresAt = claims is Map ? claims['exp'] : null;
+          valid = expiresAt is num &&
+              expiresAt.toInt() >
+                  DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        }
+      }
+    } catch (_) {
+      valid = false;
+    }
+
+    AuthService.marcarSesion(valid);
+    if (valid) {
+      await _loadPersistedUserData();
+    } else {
+      await _clearCachedIdentity();
+    }
+    if (mounted) {
+      setState(() {
+        _hasValidSession = valid;
+        _sessionCheckComplete = true;
+      });
+    }
+  }
+
+  Future<void> _clearCachedIdentity() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('userName');
+      await prefs.remove('userEmail');
+      await prefs.remove('userId');
+      await prefs.remove('userRole');
+    } catch (_) {}
   }
 
   Future<void> _loadPersistedUserData() async {
@@ -78,6 +126,38 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_sessionCheckComplete) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (!_hasValidSession) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFFAF8F5),
+        appBar: AppBar(title: const Text('Mi perfil')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Inicia sesión para consultar tu perfil.'),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () => Navigator.pushNamedAndRemoveUntil(
+                    context,
+                    '/auth/login',
+                    (_) => false,
+                  ),
+                  child: const Text('Iniciar sesión'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: const Color(0xFFFAF8F5),
       appBar: AppBar(
