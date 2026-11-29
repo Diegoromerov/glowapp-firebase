@@ -240,6 +240,13 @@ class AuthService {
   static Future<void> logout() async {
     // La sesión deja de existir en la app aunque el aviso al backend falle.
     marcarSesion(false);
+
+    // Desregistrar FCM mientras el JWT todavía es válido. El backend puede
+    // rechazar el token después de que /logout lo agregue a la blacklist.
+    try {
+      await FcmService.instance.clearTokenOnLogout();
+    } catch (_) {}
+
     try {
       final baseUrl = await getBaseUrl();
       final token = await getToken();
@@ -254,14 +261,26 @@ class AuthService {
       }
     } catch (_) {}
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
-    // 🛡️ PARCHE DE SEGURIDAD (GLOW-SEC-02): Limpiar almacenamiento cifrado
-    await SecureStorageService().clearAll();
+    // Limpiar primero el almacén del JWT. Un fallo al limpiar preferencias
+    // nunca debe saltarse este intento.
+    Object? cleanupError;
+    try {
+      await SecureStorageService().clearAll();
+    } catch (error) {
+      cleanupError = error;
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+    } catch (error) {
+      cleanupError ??= error;
+    }
     ApiService.resetCachedBaseUrl();
 
-    // 🔔 Limpiar token FCM en logout
-    await FcmService.instance.clearTokenOnLogout();
+    if (cleanupError != null) {
+      throw StateError('No se pudo completar la limpieza local de sesión.');
+    }
   }
 
   static Future<Map<String, dynamic>> forgotPassword(String email) async {

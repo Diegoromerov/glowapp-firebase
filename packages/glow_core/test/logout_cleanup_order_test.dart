@@ -1,0 +1,28 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('logout orders remote FCM cleanup and always attempts secure cleanup', () {
+    final source = File('lib/src/services/auth_service.dart').readAsStringSync();
+    final start = source.indexOf('static Future<void> logout()');
+    final end = source.indexOf(
+      'static Future<Map<String, dynamic>> forgotPassword',
+      start,
+    );
+    expect(start, greaterThanOrEqualTo(0));
+    expect(end, greaterThan(start));
+    final logout = source.substring(start, end);
+
+    final fcmCleanup = logout.indexOf('clearTokenOnLogout');
+    final serverLogout = logout.indexOf('/api/auth/logout');
+    final secureCleanup = logout.indexOf('SecureStorageService().clearAll()');
+    final preferencesCleanup = logout.indexOf('prefs.clear()');
+
+    expect(fcmCleanup, greaterThanOrEqualTo(0));
+    expect(serverLogout, greaterThan(fcmCleanup));
+    expect(secureCleanup, greaterThan(serverLogout));
+    expect(preferencesCleanup, greaterThan(secureCleanup));
+    expect(logout, contains('cleanupError ??= error'));
+  });
+}
