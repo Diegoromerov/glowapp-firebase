@@ -195,16 +195,16 @@ Se preparó un checkout sparse limpio del baseline `7b807585206f5c87b8ab19258d9a
 
 ## Resultado de Fase 1 — 29 de noviembre de 2026
 
-Bootstrap de Cliente + Core completado; analyzer exit 0 con tolerancia configurada y 477 findings reportados; 145 pruebas Cliente y 10 Core aprobadas; web release generado (50.35 MB). APK release y manifiesto fusionado bloqueados por falta de `GOOGLE_SERVICES_JSON`; primer intento también se quedó sin espacio en C:, por lo que los temporales se movieron bajo `work/` a través de un junction. No hubo deploy. Detalle en `docs/qa/FASE_1_EJECUCION_2026-11-29.md`.
+Bootstrap de Cliente + Core completado; analyzer exit 0 con tolerancia configurada y 477 findings; 145 pruebas Cliente y 10 Core aprobadas; bundle web release completo generado (50.35 MB), con bootstrap y entrypoint presentes, y endpoint staging-staging incorporado. Las dos URLs de health consultadas responden 200 pero reportan `env=production`, por lo que no se ejecutaron flujos con datos. APK release y manifiesto fusionado bloqueados por falta de `GOOGLE_SERVICES_JSON`; temporales movidos a `work/` tras falta de espacio en C:. No hubo deploy. Detalle en `docs/qa/FASE_1_EJECUCION_2026-11-29.md`.
 
-**Gate restante:** configuración Firebase Android válida para build de QA; después repetir APK y revisar manifiesto fusionado, permisos, links, firma y tamaño. Cualquier CI manual deberá confirmar app=cliente, staging, `deploy=false`.
+**Gate restante:** configuración Firebase Android válida para build de QA y aclaración verificable del entorno staging/API (las URLs de health devuelven `env=production`); después repetir APK y revisar manifiesto fusionado, permisos, links, firma y tamaño. Cualquier CI manual deberá confirmar app=cliente, staging, `deploy=false`.
 
 ## Tablero inicial del plan
 
 | Fase | Estado | Evidencia de entrada |
 |---|---|---|
 | 0. Preparación | COMPLETADA | Checkout limpio recongelado desde `main` en `57c22ef`; espacio recuperado, Git/Flutter/Dart coinciden y Melos 6.2.0 se ejecutó desde paquete local aislado. Detalle en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`. |
-| 1. Build y reproducibilidad | PARCIAL | Bootstrap, analyze tolerante, tests Cliente/Core y build web pasan. APK y manifiesto fusionado bloqueados por falta de `GOOGLE_SERVICES_JSON`; reporte de Fase 1 disponible. |
+| 1. Build y reproducibilidad | PARCIAL | Bootstrap, analyzer tolerante (477 findings), tests Cliente/Core y bundle web completo pasan. APK/manifiesto bloqueados por falta de `GOOGLE_SERVICES_JSON`; entorno staging/API requiere aclaración por respuesta `env=production`. Reporte de Fase 1 disponible. |
 | 2. Cuenta y privacidad | PARCIAL | Eliminación de cuenta revisada estáticamente y acceso duplicado corregido; falta E2/E3. |
 | 3. Navegación y permisos | PARCIAL | Código y pruebas existentes revisados estáticamente; recorrido de plataforma pendiente. |
 | 4. Transacciones | PENDIENTE | Ningún flujo transaccional probado en este corte. |
