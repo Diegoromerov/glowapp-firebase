@@ -1,0 +1,41 @@
+# Ejecución de Fase 1 — reproducibilidad y builds Cliente
+
+**Fecha:** 29 de noviembre de 2026 (America/Bogota)  
+**Repositorio:** `Diegoromerov/glowapp-firebase`  
+**SHA evaluado:** `57c22ef3e8d8819be59700047a02c4bc57930909` (`main` al inicio de la ejecución)  
+**Alcance:** `apps/glow_client` y dependencia `packages/glow_core`  
+**Estado:** parcial; bootstrap, análisis y tests completados; build web exitoso; APK bloqueado por falta de configuración Firebase Android. No se desplegó.
+
+## Entorno
+
+- Git 2.55.0.windows.2; Flutter stable 3.47.9; Dart 3.13.7.
+- Melos 6.2.0 (igual a CI), ejecutado desde un paquete local aislado porque el lanzador global del entorno reportaba 6.3.3.
+- Checkout sparse, limpio, detached en `57c22ef`. Artefactos y temporales están bajo `work/`; el directorio `apps/glow_client/build` apunta a esos temporales mediante junction para no llenar C:.
+- Comandos de Flutter se ejecutaron con `--no-pub` luego de bootstrap y con `APP_AUDIENCE=client`.
+
+## Resultados
+
+| Control | Resultado | Evidencia |
+|---|---|---|
+| Bootstrap | PASA | Melos bootstrap `--scope=glow_client --include-dependencies`: `glow_core` y `glow_client` resueltos; 2 paquetes. |
+| Analyze | PASA con deuda | `flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings` en ambos paquetes: exit 0; reportó 477 issues agregados, principalmente deprecaciones y warnings por imports no usados. El comando tolera warnings/infos, por lo que no se considera analyzer limpio. |
+| Tests | PASA | `flutter test --no-pub` en ambos paquetes: 145 pruebas Cliente + 10 Core, todas aprobadas. No se usaron servicios externos; logs muestran fallback configurado a staging. |
+| Web release | PASA | `flutter build web --release --dart-define=APP_AUDIENCE=client --no-pub`; 102 s; bundle en `apps/glow_client/build/web`, 50,353,911 bytes (50.35 MB). |
+| APK release | BLOQUEADO | Primer intento falló en NDK/LLVM al escribir símbolos por falta de espacio. Se movieron los temporales generados a D: y se reintentó; Gradle llegó a `processReleaseGoogleServices` y falló porque falta `apps/glow_client/android/app/google-services.json`. CI confirma que el APK solo se construye si existe el secreto `GOOGLE_SERVICES_JSON`. No se creó un JSON ficticio. |
+| Manifiesto Android fusionado | N/V | El build se detuvo antes de empaquetar APK; no hay manifiesto release final para inspeccionar. El manifiesto fuente sigue pendiente de cotejo binario. |
+| Publicación | NO EJECUTADA | Solo builds locales. No se inició workflow ni despliegue. |
+
+## Hallazgos de build y configuración
+
+1. **APK condicionado a secreto Firebase ausente (bloqueo P2, E1/E2).** El plugin Google Services exige un archivo por variante. El workflow genera `google-services.json` desde el secreto `GOOGLE_SERVICES_JSON` y omite el paso de APK cuando no existe. Este entorno no tiene ese archivo ni acceso a los valores secretos. Requisito para continuar: proporcionar configuración Firebase Android no secreta/permitida para build QA o ejecutar APK mediante CI con secreto presente y `deploy=false`.
+2. **Deuda de análisis (P2, E2).** 477 findings en cliente + core, incluidos imports no usados (warnings) y APIs deprecadas (infos). No se aplicó autofix masivo: requiere separar cambios sin relación y priorizar antes de corregir. Analyze termina con código cero porque el comando CI local usa `--no-fatal-infos --no-fatal-warnings`.
+3. **Dependencias web con incompatibilidad WASM (P3, E2).** El dry-run de Flutter menciona `flutter_secure_storage_web` por imports de `dart:html`/`dart:js_util`, y casts/checks JS en `rive_common`. El bundle web estándar sí se generó; no se evaluó build WASM.
+4. **Migración Kotlin futura (P3, E2).** Flutter avisa que `mobile_scanner`, `rive_common` y `share_plus` aplican Kotlin Gradle Plugin y podrían bloquear builds en futuras versiones de Flutter. El aviso no bloqueó este intento hasta el error de Google Services.
+
+## Espacio y artefactos
+
+La primera compilación consumió el espacio libre de C:; el error de LLVM fue confirmado como `No space left on device` durante `mergeReleaseNativeDebugMetadata`. Los temporales de `apps/glow_client/build` (aprox. 1.8 GB tras el intento) se movieron a `work/client-build-tmp` en C: dentro del espacio de trabajo enlazado al build; D: conserva unos 6.5 GB libres. Al cierre, C: volvió a mostrar unos 203 MB libres. Build web preservado. No se encontró APK en `build/app/outputs`.
+
+## Decisión y siguiente paso
+
+La Fase 1 local queda **parcial**: el cliente analiza bajo tolerancia configurada, tests y web release pasan; APK y manifiesto fusionado no verificables por falta de `GOOGLE_SERVICES_JSON`. Obtener la configuración Firebase Android requerida y reintentar APK en el mismo checkout; luego inspeccionar manifiesto fusionado, permisos, deep links, firma, configuración y tamaño. Mantener cualquier ejecución de Actions en app=cliente, canal=staging, `deploy=false`. Ninguna corrección funcional se consideró confirmada en esta fase.

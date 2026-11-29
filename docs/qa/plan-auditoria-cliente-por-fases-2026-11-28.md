@@ -193,12 +193,18 @@ Se preparó un checkout sparse limpio del baseline `7b807585206f5c87b8ab19258d9a
 
 **Gate para Fase 1:** recongelar el checkout desde el main actual; verificar ejecutable Melos 6.2.0; confirmar scope Cliente + Core. Ejecutar localmente con deploy cero. Las pruebas dinámicas posteriores requieren accesos QA y staging/sandbox.
 
+## Resultado de Fase 1 — 29 de noviembre de 2026
+
+Bootstrap de Cliente + Core completado; analyzer exit 0 con tolerancia configurada y 477 findings reportados; 145 pruebas Cliente y 10 Core aprobadas; web release generado (50.35 MB). APK release y manifiesto fusionado bloqueados por falta de `GOOGLE_SERVICES_JSON`; primer intento también se quedó sin espacio en C:, por lo que los temporales se movieron bajo `work/` a través de un junction. No hubo deploy. Detalle en `docs/qa/FASE_1_EJECUCION_2026-11-29.md`.
+
+**Gate restante:** configuración Firebase Android válida para build de QA; después repetir APK y revisar manifiesto fusionado, permisos, links, firma y tamaño. Cualquier CI manual deberá confirmar app=cliente, staging, `deploy=false`.
+
 ## Tablero inicial del plan
 
 | Fase | Estado | Evidencia de entrada |
 |---|---|---|
 | 0. Preparación | COMPLETADA; gate Fase 1 pendiente | Checkout local limpio del baseline `7b80758`; espacio disponible y herramientas Flutter/Dart coincidentes. Melos local devuelve 6.3.3 frente a 6.2.0 fijado. Detalle en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`. Recongelar desde main y resolver Melos antes de Fase 1. |
-| 1. Build y reproducibilidad | PENDIENTE | Analyze/tests del CI aprobados; aún faltan builds release. |
+| 1. Build y reproducibilidad | PARCIAL | Bootstrap, analyze tolerante, tests Cliente/Core y build web pasan. APK y manifiesto fusionado bloqueados por falta de `GOOGLE_SERVICES_JSON`; reporte de Fase 1 disponible. |
 | 2. Cuenta y privacidad | PARCIAL | Eliminación de cuenta revisada estáticamente y acceso duplicado corregido; falta E2/E3. |
 | 3. Navegación y permisos | PARCIAL | Código y pruebas existentes revisados estáticamente; recorrido de plataforma pendiente. |
 | 4. Transacciones | PENDIENTE | Ningún flujo transaccional probado en este corte. |
