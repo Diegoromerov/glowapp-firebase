@@ -5,7 +5,7 @@ WORKDIR /app
 
 # Resolver las dependencias del workspace raíz, incluido Melos local.
 COPY pubspec.yaml pubspec.lock ./
-RUN dart pub get --enforce-lockfile
+RUN dart pub get
 
 # Copiar archivos de dependencias primero para cache
 COPY packages/glow_core/pubspec.yaml ./packages/glow_core/pubspec.yaml
