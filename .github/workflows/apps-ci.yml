@@ -248,28 +248,141 @@ jobs:
           melos bootstrap --scope=glow_client --include-dependencies
         working-directory: ${{ github.workspace }}
 
-      - name: Decode Keystore
+      - name: Prepare Android signing key
         id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          QA_BUILD_ONLY: ${{ !inputs.deploy && inputs.canal != 'live' }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/keystore.p12
-          echo "storeFile=keystore.p12" > android/key.properties
-          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}" >> android/key.properties
-          echo "keyAlias=${{ secrets.KEY_ALIAS }}" >> android/key.properties
-          echo "keyPassword=${{ secrets.KEY_PASSWORD }}" >> android/key.properties
-          echo "storeType=PKCS12" >> android/key.properties
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/keystore.p12
+            test -s android/keystore.p12
+            {
+              echo "storeFile=keystore.p12"
+              echo "storePassword=$STORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+              echo "storeType=PKCS12"
+            } > android/key.properties
+            chmod 600 android/keystore.p12 android/key.properties
+          elif [[ "$QA_BUILD_ONLY" == "true" ]]; then
+            QA_KEY_PASSWORD="$(openssl rand -hex 24)"
+            keytool -genkeypair -noprompt -keystore android/keystore.p12 -storetype PKCS12 \
+              -storepass "$QA_KEY_PASSWORD" -keypass "$QA_KEY_PASSWORD" -alias glowapp-qa \
+              -dname "CN=GlowApp QA, OU=Build, O=GlowApp, C=CO" -validity 365 -keyalg RSA -keysize 2048
+            {
+              echo "storeFile=keystore.p12"
+              echo "storePassword=$QA_KEY_PASSWORD"
+              echo "keyAlias=glowapp-qa"
+              echo "keyPassword=$QA_KEY_PASSWORD"
+              echo "storeType=PKCS12"
+            } > android/key.properties
+            chmod 600 android/keystore.p12 android/key.properties
+            echo "::warning::APK firmado con una clave QA efímera; no sirve para publicar ni actualizar instalaciones firmadas con la clave de producción."
+          else
+            echo "::error::Falta KEYSTORE_BASE64 o sus contraseñas; una build live o con deploy requiere la clave de firma registrada."
+            exit 1
+          fi
         working-directory: ${{ github.workspace }}/apps/glow_client
 
-      - name: Write google-services.json
+      - name: Prepare Google Services configuration
         id: gs
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          FIREBASE_API_KEY: ${{ secrets.CLIENT_FIREBASE_API_KEY }}
+          FIREBASE_PROJECT_ID: ${{ secrets.CLIENT_FIREBASE_PROJECT_ID }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.CLIENT_FIREBASE_MESSAGING_SENDER_ID }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.CLIENT_FIREBASE_STORAGE_BUCKET }}
+          FIREBASE_ANDROID_APP_ID: ${{ secrets.CLIENT_FIREBASE_ANDROID_APP_ID }}
         run: |
-          if [ -z "${{ secrets.GOOGLE_SERVICES_JSON }}" ]; then
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::GOOGLE_SERVICES_JSON no existe; se omite el APK. Cargalo con: gh secret set GOOGLE_SERVICES_JSON < apps/glow_client/android/app/google-services.json"
-            exit 0
-          fi
-          echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
-          python3 -c "import json;json.load(open('android/app/google-services.json'))"             || { echo "::error::GOOGLE_SERVICES_JSON no es JSON valido"; exit 1; }
-          echo "ok=true" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          package_name = "com.glowapp.glow_client"
+          raw_config = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+          config = None
+          if raw_config:
+              try:
+                  config = json.loads(raw_config)
+              except json.JSONDecodeError:
+                  sys.exit("::error::GOOGLE_SERVICES_JSON no contiene JSON válido.")
+          else:
+              required = {
+                  "FIREBASE_API_KEY": os.environ.get("FIREBASE_API_KEY", "").strip(),
+                  "FIREBASE_PROJECT_ID": os.environ.get("FIREBASE_PROJECT_ID", "").strip(),
+                  "FIREBASE_MESSAGING_SENDER_ID": os.environ.get("FIREBASE_MESSAGING_SENDER_ID", "").strip(),
+                  "FIREBASE_ANDROID_APP_ID": os.environ.get("FIREBASE_ANDROID_APP_ID", "").strip(),
+              }
+              missing = [name for name, value in required.items() if not value]
+              if missing:
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                      output.write("ok=false\n")
+                  print("::warning::Falta configuración Firebase Cliente (" + ", ".join(missing) + "); se omite el APK.")
+                  sys.exit(0)
+              sender_id = required["FIREBASE_MESSAGING_SENDER_ID"]
+              app_id = required["FIREBASE_ANDROID_APP_ID"]
+              if not app_id.startswith(f"1:{sender_id}:android:"):
+                  sys.exit("::error::FIREBASE_ANDROID_APP_ID no corresponde al sender ID configurado.")
+              project_info = {
+                  "project_number": sender_id,
+                  "project_id": required["FIREBASE_PROJECT_ID"],
+              }
+              bucket = os.environ.get("FIREBASE_STORAGE_BUCKET", "").strip()
+              if bucket:
+                  project_info["storage_bucket"] = bucket
+              config = {
+                  "project_info": project_info,
+                  "client": [{
+                      "client_info": {
+                          "mobilesdk_app_id": app_id,
+                          "android_client_info": {"package_name": package_name},
+                      },
+                      "api_key": [{"current_key": required["FIREBASE_API_KEY"]}],
+                      "services": {"appinvite_service": {"other_platform_oauth_client": []}},
+                  }],
+                  "configuration_version": "1",
+              }
+
+          clients = config.get("client", []) if isinstance(config, dict) else []
+          client = next((
+              item for item in clients
+              if item.get("client_info", {}).get("android_client_info", {}).get("package_name") == package_name
+          ), None)
+          if client is None:
+              sys.exit("::error::La configuración Firebase no contiene el paquete Android del Cliente.")
+          firebase_config = {
+              "project_id": os.environ.get("FIREBASE_PROJECT_ID", "").strip(),
+              "app_id": os.environ.get("FIREBASE_ANDROID_APP_ID", "").strip(),
+              "api_key": os.environ.get("FIREBASE_API_KEY", "").strip(),
+              "sender_id": os.environ.get("FIREBASE_MESSAGING_SENDER_ID", "").strip(),
+          }
+          project_info = config.get("project_info", {})
+          actual_app_id = client.get("client_info", {}).get("mobilesdk_app_id", "")
+          actual_keys = [item.get("current_key", "") for item in client.get("api_key", [])]
+          checks = {
+              "project_id": project_info.get("project_id", ""),
+              "app_id": actual_app_id,
+              "api_key": actual_keys,
+              "sender_id": project_info.get("project_number", ""),
+          }
+          for name, expected in firebase_config.items():
+              if expected and (expected not in checks[name] if isinstance(checks[name], list) else expected != checks[name]):
+                  sys.exit(f"::error::GOOGLE_SERVICES_JSON no coincide con la variable Firebase Cliente {name}.")
+
+          output_path = Path("android/app/google-services.json")
+          output_path.write_text(json.dumps(config, separators=(",", ":")), encoding="utf-8")
+          output_path.chmod(0o600)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("ok=true\n")
+          print("Configuración Google Services preparada y validada para el paquete Cliente.")
+          PY
         working-directory: ${{ github.workspace }}/apps/glow_client
 
       - name: Build Android APK (Release)
