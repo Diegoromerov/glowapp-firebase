@@ -9,7 +9,7 @@
 
 | Flujo/control | Evidencia | Estado |
 |---|---|---|
-| Registro/login local | La casilla de aceptación bloquea el registro; `AuthService.register` envía nombre, correo, contraseña, teléfono, rol e invitación. Tras 201 el cliente intenta login y navega a `/home`. No se observó un paso de verificación por correo para clientes. | PARCIAL: falta confirmar si correo verificado es un requisito del servicio. |
+| Registro/login local | La casilla de aceptación bloquea el registro; `AuthService.register` envía nombre, correo, contraseña, teléfono, rol e invitación. Tras 201 el cliente intenta login y navega a `/home`. Las rutas auth backend revisadas no exponen envío/confirmación de correo; la pantalla `verification_pending` corresponde a aprobación documental del prestador. | HALLAZGO F2-03 / P2 por confirmar: no hay verificación de correo de cliente en el flujo revisado. Definir si el producto la exige antes de implementar. |
 | Evidencia de aceptación legal | `RegisterScreen` exige una aceptación conjunta de términos y política, pero el request no envía la aceptación ni versión/fecha. El controlador backend revisado inserta el usuario y no registra ese consentimiento. | HALLAZGO F2-01 / P2: no queda evidencia verificable de aceptación por cuenta. Requiere contrato/cambio coordinado con backend; no alterar otro repositorio en este alcance. |
 | Sesión local | El JWT se guarda en `SecureStorageService`; el perfil cachea nombre/correo/rol en `SharedPreferences`. `logout()` marca sesión inactiva, intenta invalidar el token actual en backend, limpia preferencias y almacenamiento seguro y elimina el token FCM. | PASA estático; el comportamiento con expiración, offline y fallos de almacenamiento requiere ejecución. |
 | Borrado de cuenta y correo | El endpoint anonimiza el correo original a un valor `deleted_…@glowapp.deleted`, limpia hash/phone/FCM y marca `is_active=false`; por tanto, el correo original queda disponible para un registro nuevo. Se corrigió el texto que afirmaba que no podría volver a usarse. | CORRECCIÓN cliente: texto ahora dice que la cuenta eliminada no se recupera y que para volver se crea una cuenta nueva. Falta validar en QA. |
@@ -26,6 +26,8 @@ En `apps/glow_client/lib/screens/account_deletion_screen.dart` se sustituyó “
 ## Verificación local
 
 `flutter test --no-pub test/auth_gate_test.dart test/login_build_test.dart test/session_cache_test.dart test/mutaciones_con_auth_test.dart` en `apps/glow_client`: **16 tests aprobados**. El primer intento terminó por falta de espacio en el temporal C:; el reintento con `TEMP`/`TMP` redirigidos a D: pasó. Son pruebas unitarias/widget existentes; no prueban APIs, persistencia remota ni revocación multi-dispositivo.
+
+El push `a054cde` quedó aprobado en la CI automática `46245650969` (Analyze & Tests; jobs de build y deploy omitidos por tratarse de push).
 
 ## Gate de ejecución dinámica
 
