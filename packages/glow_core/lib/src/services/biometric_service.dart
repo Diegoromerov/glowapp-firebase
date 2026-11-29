@@ -6,12 +6,12 @@ import 'biometric_export_stub.dart'
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:image/image.dart' as img;
 
 import 'api_service.dart';
 import 'auth_service.dart';
 import 'location_service.dart';
+import 'secure_storage_service.dart';
 import '../models/biometric_result.dart';
 
 /// Y-F2: el backend rechazó la foto por calidad (HTTP 422). Los motivos vienen
@@ -301,8 +301,7 @@ class BiometricService {
   }) async {
     final baseUrl = await getBaseUrl();
     final token = await AuthService.getToken();
-    final prefs = await SharedPreferences.getInstance();
-    final userId = prefs.getString('userId') ?? 'user';
+    final userId = await SecureStorageService().read('userId') ?? 'user';
     final idempotencyKey =
         'biometric_${userId}_${DateTime.now().microsecondsSinceEpoch}';
     final compressionResults = await Future.wait([
@@ -535,8 +534,7 @@ class BiometricService {
     try {
       final baseUrl = await getBaseUrl();
       final token = await AuthService.getToken();
-      final prefs = await SharedPreferences.getInstance();
-      final userId = prefs.getString('userId') ?? 'test-user';
+      final userId = await SecureStorageService().read('userId') ?? 'test-user';
 
       final response = await http.get(
         Uri.parse('$baseUrl/api/biometric/recommended/$userId'),
@@ -566,8 +564,7 @@ class BiometricService {
   static Future<ProductDetail?> checkProduct(String barcode) async {
     final baseUrl = await getBaseUrl();
     final token = await AuthService.getToken();
-    final prefs = await SharedPreferences.getInstance();
-    final userId = prefs.getString('userId') ?? 'test-user';
+    final userId = await SecureStorageService().read('userId') ?? 'test-user';
 
     final response = await http.post(
       Uri.parse('$baseUrl/api/biometric/check'),

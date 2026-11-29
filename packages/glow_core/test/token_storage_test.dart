@@ -1,10 +1,7 @@
 // Invariante de seguridad: el token de sesión vive en el almacenamiento seguro.
 //
-// Comprobado al auditar: `auth_service` guarda el token con
-// `SecureStorageService().write('token', …)` y en SharedPreferences solo deja
-// metadatos (userId, userName, userRole, activeBusinessProfileId). Esta prueba
-// existe para que nadie lo degrade sin darse cuenta: en Android/iOS las prefs van
-// en texto plano y entran en la copia de seguridad del dispositivo.
+// El token y la identidad de cuenta se guardan en SecureStorageService. Las
+// claves heredadas en SharedPreferences/localStorage se migran y eliminan.
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,5 +24,21 @@ void main() {
   test('el token se escribe en el almacenamiento seguro', () {
     final texto = File('lib/src/services/auth_service.dart').readAsStringSync();
     expect(texto.contains("SecureStorageService().write('token'"), isTrue);
+  });
+
+  test('la identidad no se escribe en SharedPreferences', () {
+    final texto = File('lib/src/services/auth_service.dart').readAsStringSync();
+    final clavesPrivadas = [
+      'userId',
+      'userName',
+      'userEmail',
+      'userRole',
+      'activeBusinessProfileId',
+    ];
+    for (final clave in clavesPrivadas) {
+      expect(texto.contains("prefs.setString('$clave'"), isFalse);
+    }
+    expect(texto.contains('migrateLegacyIdentityCache()'), isTrue);
+    expect(texto.contains('await storage.write(entry.key, value);'), isTrue);
   });
 }

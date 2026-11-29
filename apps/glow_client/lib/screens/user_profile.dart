@@ -82,6 +82,12 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   }
 
   Future<void> _clearCachedIdentity() async {
+    final storage = SecureStorageService();
+    for (final key in ['userName', 'userEmail', 'userId', 'userRole']) {
+      try {
+        await storage.delete(key);
+      } catch (_) {}
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('userName');
@@ -93,9 +99,9 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
 
   Future<void> _loadPersistedUserData() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final name = prefs.getString('userName');
-      var email = prefs.getString('userEmail');
+      final storage = SecureStorageService();
+      final name = await storage.read('userName');
+      var email = await storage.read('userEmail');
       if (mounted) {
         // Las sesiones abiertas antes de guardar el correo no lo tienen en
         // preferencias: el token lo lleva dentro, así que se lee de ahí.

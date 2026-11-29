@@ -20,6 +20,74 @@ class AuthService {
   /// Marca el estado en memoria (login, logout, o comprobación definitiva).
   static void marcarSesion(bool activa) => _sesionActiva = activa;
 
+  static const _identityKeys = [
+    'userId',
+    'userName',
+    'userEmail',
+    'userRole',
+    'activeBusinessProfileId',
+  ];
+
+  static Future<void> _persistUserIdentity(dynamic user) async {
+    final values = <String, String?>{
+      'userId': user is Map && user['id'] != null ? user['id'].toString() : null,
+      'userName': user is Map ? user['full_name']?.toString() : null,
+      'userEmail': user is Map ? user['email']?.toString() : null,
+      'userRole': user is Map ? user['role']?.toString() : null,
+    };
+    final storage = SecureStorageService();
+    for (final entry in values.entries) {
+      try {
+        final value = entry.value?.trim();
+        if (value == null || value.isEmpty) {
+          await storage.delete(entry.key);
+        } else {
+          await storage.write(entry.key, value);
+        }
+      } catch (_) {
+        // Identity cache is optional; never fail authentication for its write.
+      }
+    }
+    await _removeLegacyIdentityCache();
+  }
+
+  /// Migrates and removes legacy PII stored in SharedPreferences/localStorage.
+  static Future<void> migrateLegacyIdentityCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final storage = SecureStorageService();
+      for (final key in _identityKeys) {
+        final legacyValue = prefs.getString(key);
+        if (legacyValue != null && legacyValue.trim().isNotEmpty) {
+          try {
+            final existing = await storage.read(key);
+            if (existing == null || existing.isEmpty) {
+              await storage.write(key, legacyValue);
+            }
+          } catch (_) {
+            // Prefer dropping the plaintext copy to retaining PII in localStorage.
+          }
+        }
+        try {
+          await prefs.remove(key);
+        } catch (_) {}
+      }
+    } catch (_) {
+      // Migration/cleanup must not prevent the app from starting.
+    }
+  }
+
+  static Future<void> _removeLegacyIdentityCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in _identityKeys) {
+        try {
+          await prefs.remove(key);
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
   /// Hidrata el cache leyendo el token UNA vez. Si el almacén no responde a
   /// tiempo, no se cachea nada: la próxima comprobación vuelve a intentar.
   static Future<bool> hidratarSesion({Duration timeout = const Duration(seconds: 4)}) async {
@@ -82,25 +150,13 @@ class AuthService {
         .timeout(const Duration(seconds: 25));
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
-      final prefs = await SharedPreferences.getInstance();
-
       // 🛡️ FIX-FLUTTER-03: el JWT vive ÚNICAMENTE en almacenamiento cifrado.
       // Antes se duplicaba en SharedPreferences (localStorage en web, texto
       // plano) y cualquier XSS podía exfiltrarlo. Se eliminó esa copia.
       await SecureStorageService().write('token', data['token']);
       marcarSesion(true);
 
-      await prefs.setString('userId', data['user']['id'].toString());
-      await prefs.setString('userName', data['user']['full_name']);
-      // El perfil lo lee de aquí: antes no se guardaba y la pantalla
-      // mostraba un correo de ejemplo escrito en el código.
-      final correo = data['user']['email']?.toString();
-      if (correo != null && correo.trim().isNotEmpty) {
-        await prefs.setString('userEmail', correo.trim());
-      }
-      if (data['user']['role'] != null) {
-        await prefs.setString('userRole', data['user']['role']);
-      }
+      await _persistUserIdentity(data['user']);
 
       // 🔔 Registrar token FCM tras login exitoso
       await FcmService.instance.registerToken();
@@ -128,13 +184,13 @@ class AuthService {
 
     final decoded = json.decode(response.body) as Map<String, dynamic>;
     final serverUser = Map<String, dynamic>.from(decoded['user'] as Map);
-    final prefs = await SharedPreferences.getInstance();
+    final storage = SecureStorageService();
     return {
       'token': token,
       'user': {
         ...serverUser,
-        'full_name': prefs.getString('userName') ?? '',
-        'email': serverUser['email'] ?? prefs.getString('userEmail') ?? '',
+        'full_name': await storage.read('userName') ?? '',
+        'email': serverUser['email'] ?? await storage.read('userEmail') ?? '',
       },
     };
   }
@@ -160,23 +216,11 @@ class AuthService {
     );
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
-      final prefs = await SharedPreferences.getInstance();
-
       // 🛡️ PARCHE DE SEGURIDAD (GLOW-SEC-02): Guardar el token en almacenamiento cifrado
       await SecureStorageService().write('token', data['token']);
       marcarSesion(true);
 
-      await prefs.setString('userId', data['user']['id'].toString());
-      await prefs.setString('userName', data['user']['full_name']);
-      // El perfil lo lee de aquí: antes no se guardaba y la pantalla
-      // mostraba un correo de ejemplo escrito en el código.
-      final correo = data['user']['email']?.toString();
-      if (correo != null && correo.trim().isNotEmpty) {
-        await prefs.setString('userEmail', correo.trim());
-      }
-      if (data['user']['role'] != null) {
-        await prefs.setString('userRole', data['user']['role']);
-      }
+      await _persistUserIdentity(data['user']);
 
       // 🔔 Registrar token FCM tras login OAuth exitoso
       await FcmService.instance.registerToken();
@@ -214,9 +258,13 @@ class AuthService {
     );
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
-      final prefs = await SharedPreferences.getInstance();
       if (data['user'] != null && data['user']['role'] != null) {
-        await prefs.setString('userRole', data['user']['role']);
+        try {
+          await SecureStorageService().write(
+            'userRole',
+            data['user']['role'].toString(),
+          );
+        } catch (_) {}
       }
       return data;
     }
@@ -359,23 +407,12 @@ class AuthService {
     try {
       final data = json.decode(response.body);
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
-        final prefs = await SharedPreferences.getInstance();
         if (data['token'] != null) {
           await SecureStorageService().write('token', data['token']);
       marcarSesion(true);
         }
         if (data['user'] != null) {
-          await prefs.setString('userId', data['user']['id'].toString());
-          await prefs.setString('userName', data['user']['full_name']);
-          // El perfil lo lee de aquí: antes no se guardaba y la pantalla
-          // mostraba un correo de ejemplo escrito en el código.
-          final correo = data['user']['email']?.toString();
-          if (correo != null && correo.trim().isNotEmpty) {
-            await prefs.setString('userEmail', correo.trim());
-          }
-          if (data['user']['role'] != null) {
-            await prefs.setString('userRole', data['user']['role']);
-          }
+          await _persistUserIdentity(data['user']);
         }
 
         // 🔔 Registrar token FCM tras login con Google exitoso
@@ -411,23 +448,12 @@ class AuthService {
     try {
       final data = json.decode(response.body);
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
-        final prefs = await SharedPreferences.getInstance();
         if (data['token'] != null) {
           await SecureStorageService().write('token', data['token']);
       marcarSesion(true);
         }
         if (data['user'] != null) {
-          await prefs.setString('userId', data['user']['id'].toString());
-          await prefs.setString('userName', data['user']['full_name']);
-          // El perfil lo lee de aquí: antes no se guardaba y la pantalla
-          // mostraba un correo de ejemplo escrito en el código.
-          final correo = data['user']['email']?.toString();
-          if (correo != null && correo.trim().isNotEmpty) {
-            await prefs.setString('userEmail', correo.trim());
-          }
-          if (data['user']['role'] != null) {
-            await prefs.setString('userRole', data['user']['role']);
-          }
+          await _persistUserIdentity(data['user']);
         }
         await FcmService.instance.registerToken();
         return data;
@@ -450,23 +476,12 @@ class AuthService {
     try {
       final data = json.decode(response.body);
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
-        final prefs = await SharedPreferences.getInstance();
         if (data['token'] != null) {
           await SecureStorageService().write('token', data['token']);
       marcarSesion(true);
         }
         if (data['user'] != null) {
-          await prefs.setString('userId', data['user']['id'].toString());
-          await prefs.setString('userName', data['user']['full_name']);
-          // El perfil lo lee de aquí: antes no se guardaba y la pantalla
-          // mostraba un correo de ejemplo escrito en el código.
-          final correo = data['user']['email']?.toString();
-          if (correo != null && correo.trim().isNotEmpty) {
-            await prefs.setString('userEmail', correo.trim());
-          }
-          if (data['user']['role'] != null) {
-            await prefs.setString('userRole', data['user']['role']);
-          }
+          await _persistUserIdentity(data['user']);
         }
 
         // 🔔 Registrar token FCM tras login con Google (access token) exitoso
@@ -560,8 +575,12 @@ class AuthService {
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
       if (data['user'] != null && data['user']['role'] != null) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('userRole', data['user']['role']);
+        try {
+          await SecureStorageService().write(
+            'userRole',
+            data['user']['role'].toString(),
+          );
+        } catch (_) {}
       }
       return true;
     }
@@ -731,11 +750,18 @@ class AuthService {
         }
 
         if (data['active_context'] != null) {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('activeBusinessProfileId', businessProfileId);
+          try {
+            await SecureStorageService()
+                .write('activeBusinessProfileId', businessProfileId);
+          } catch (_) {}
           final activeContext = data['active_context'] as Map<String, dynamic>;
           if (activeContext['role'] != null) {
-            await prefs.setString('userRole', activeContext['role']);
+            try {
+              await SecureStorageService().write(
+                'userRole',
+                activeContext['role'].toString(),
+              );
+            } catch (_) {}
           }
         }
         return data;

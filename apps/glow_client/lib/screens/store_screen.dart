@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:glow_core/glow_core.dart';
 import 'package:http/http.dart' as http;
 import 'package:shimmer/shimmer.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../widgets/auth_gate.dart';
 
 class StoreScreen extends StatefulWidget {
@@ -257,8 +256,7 @@ class _StoreScreenState extends State<StoreScreen> {
     Future<void> prefillCheckoutData() async {
       // 1. Nombre: misma fuente que "Mi Perfil Concierge" (se guarda al iniciar sesión)
       try {
-        final prefs = await SharedPreferences.getInstance();
-        final savedName = prefs.getString('userName');
+        final savedName = await SecureStorageService().read('userName');
         if (savedName != null && savedName.trim().isNotEmpty) {
           nameCtrl.text = savedName.trim();
         }

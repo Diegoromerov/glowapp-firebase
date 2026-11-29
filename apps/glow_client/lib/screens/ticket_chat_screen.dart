@@ -1,8 +1,7 @@
-import 'package:glow_core/glow_core.dart';
 // frontend/lib/screens/support/ticket_chat_screen.dart
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:glow_core/glow_core.dart';
 
 class TicketChatScreen extends StatefulWidget {
   final String ticketId;
@@ -55,10 +54,10 @@ class _TicketChatScreenState extends State<TicketChatScreen> {
   }
 
   Future<void> _loadMyUserId() async {
-    final prefs = await SharedPreferences.getInstance();
+    final userId = await SecureStorageService().read('userId');
     if (!mounted) return;
     setState(() {
-      _myUserId = prefs.getString('userId');
+      _myUserId = userId;
     });
   }
 
