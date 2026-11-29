@@ -73,6 +73,8 @@ class _SalonShellState extends State<SalonShell> {
   late String _plan;
   int? _salonId;
   bool? _canShowOnMap;
+  bool? _mapLocationEnabled;
+  bool? _mapLocationPublic;
   bool _tenantReady = false;
   bool _tenantLoading = true;
   String? _tenantError;
@@ -126,7 +128,8 @@ class _SalonShellState extends State<SalonShell> {
       }
       final salonId = (salon['id'] as num?)?.toInt();
       if (salonId == null || salonId <= 0) {
-        throw StateError('No encontramos una sede válida para tu espacio SaaS.');
+        throw StateError(
+            'No encontramos una sede válida para tu espacio SaaS.');
       }
       // Las acciones de la agenda (iniciar/completar) construyen sus headers
       // desde ActiveSalonService. Fijamos la misma sede que cargó este shell
@@ -140,6 +143,9 @@ class _SalonShellState extends State<SalonShell> {
         _plan = (salon['plan_saas'] ?? 'FREEMIUM').toString();
         _salonId = salonId;
         _canShowOnMap = salon['can_show_on_map'] as bool?;
+        _mapLocationEnabled = salon['location_enabled'] as bool?;
+        _mapLocationPublic = salon['location_public'] as bool?;
+        _construidas[0] = null;
         _tenantReady = true;
         _tenantLoading = false;
         // La agenda necesita volver a pedir citas con la sede ya resuelta.
@@ -158,6 +164,46 @@ class _SalonShellState extends State<SalonShell> {
   }
 
   bool _tiene(String capacidad) => _entitlements.contains(capacidad);
+
+  Future<void> _actualizarElegibilidadMapa() async {
+    try {
+      final response = await AuthService.getMySalon();
+      final salon = response?['salon'];
+      if (salon is! Map) {
+        throw StateError(
+            'No encontramos la sede para actualizar su ubicación.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _canShowOnMap = salon['can_show_on_map'] as bool?;
+        _mapLocationEnabled = salon['location_enabled'] as bool?;
+        _mapLocationPublic = salon['location_public'] as bool?;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(
+                'No pudimos actualizar el estado del mapa: ${mensajeHumano(error)}')),
+      );
+    }
+  }
+
+  String _mensajeElegibilidadMapa() {
+    if (_canShowOnMap == true) {
+      return 'La ubicación y el plan cumplen los requisitos de mapa. La publicación también depende de los requisitos de operación y de tener servicios activos.';
+    }
+    if (!_tiene('MAP_VISIBILITY')) {
+      return 'El plan actual no incluye visibilidad en el mapa. Revisa los beneficios disponibles en Plan y facturación.';
+    }
+    if (_mapLocationEnabled != true) {
+      return 'Selecciona y guarda el punto real del salón desde su perfil para habilitar la ubicación en el mapa.';
+    }
+    if (_mapLocationPublic != true) {
+      return 'El punto está guardado, pero aún no se muestra en el mapa. Activa esa opción en el perfil del salón.';
+    }
+    return 'Ubicación y plan listos. La publicación también depende de los requisitos de operación y de tener servicios activos.';
+  }
 
   Token get _t => Token.of(context);
 
@@ -272,6 +318,8 @@ class _SalonShellState extends State<SalonShell> {
           cargar: _cargarDatos,
           salonId: _salonId,
           canShowOnMap: _canShowOnMap,
+          mapEligibilityMessage: _mensajeElegibilidadMapa(),
+          onMapEligibilityRefresh: _actualizarElegibilidadMapa,
         );
       case 1:
         if (_salonId == null) return const _CajaTab();
@@ -342,10 +390,14 @@ class _AgendaTab extends StatefulWidget {
   final bool cargar;
   final int? salonId;
   final bool? canShowOnMap;
+  final String mapEligibilityMessage;
+  final Future<void> Function() onMapEligibilityRefresh;
   const _AgendaTab({
     required this.cargar,
     required this.salonId,
     required this.canShowOnMap,
+    required this.mapEligibilityMessage,
+    required this.onMapEligibilityRefresh,
   });
 
   @override
@@ -409,6 +461,8 @@ class _AgendaTabState extends State<_AgendaTab> {
         salonId: widget.salonId,
         cargar: widget.cargar,
         canShowOnMap: widget.canShowOnMap,
+        mapEligibilityMessage: widget.mapEligibilityMessage,
+        onMapEligibilityRefresh: widget.onMapEligibilityRefresh,
       );
     }
     return ListView.separated(
@@ -461,7 +515,7 @@ class _AgendaTabState extends State<_AgendaTab> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: t.brandPrimary.withOpacity(0.10),
+                    color: t.brandPrimary.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(Radii.sm),
                   ),
                   child: Text(
@@ -485,11 +539,15 @@ class _GuiaPrimeraOperacion extends StatelessWidget {
   final int? salonId;
   final bool cargar;
   final bool? canShowOnMap;
+  final String mapEligibilityMessage;
+  final Future<void> Function() onMapEligibilityRefresh;
 
   const _GuiaPrimeraOperacion({
     required this.salonId,
     required this.cargar,
     required this.canShowOnMap,
+    required this.mapEligibilityMessage,
+    required this.onMapEligibilityRefresh,
   });
 
   @override
@@ -552,7 +610,10 @@ class _GuiaPrimeraOperacion extends StatelessWidget {
           titulo: '1. Completa la información del salón',
           detalle: 'Revisa el nombre, la ubicación y el horario comercial.',
           boton: 'Ver perfil del salón',
-          onTap: () => Navigator.pushNamed(context, '/salon/profile'),
+          onTap: () async {
+            await Navigator.pushNamed(context, '/salon/profile');
+            await onMapEligibilityRefresh();
+          },
         ),
         if (canShowOnMap != null)
           Container(
@@ -577,9 +638,7 @@ class _GuiaPrimeraOperacion extends StatelessWidget {
                 const SizedBox(width: Spacing.sm),
                 Expanded(
                   child: Text(
-                    canShowOnMap!
-                        ? 'La ubicación y el plan cumplen los requisitos de mapa. La publicación también depende de los requisitos de operación y de tener servicios activos.'
-                        : 'La ubicación aún no cumple los requisitos de mapa. Revisa que esté habilitada y pública y que tu plan incluya visibilidad. La publicación también depende de los requisitos de operación y de tener servicios activos.',
+                    mapEligibilityMessage,
                     style: TypographyTokens.bodySmall(t).copyWith(
                       color: canShowOnMap! ? t.successOn : t.warningOn,
                     ),
@@ -590,7 +649,8 @@ class _GuiaPrimeraOperacion extends StatelessWidget {
           ),
         paso(
           titulo: '2. Configura cuándo puedes atender',
-          detalle: 'Define tu disponibilidad semanal en el perfil del prestador.',
+          detalle:
+              'Define tu disponibilidad semanal en el perfil del prestador.',
           boton: 'Configurar disponibilidad',
           onTap: () => Navigator.pushNamed(context, '/provider/profile'),
         ),
