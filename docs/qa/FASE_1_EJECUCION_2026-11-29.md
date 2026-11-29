@@ -2,9 +2,9 @@
 
 **Fecha:** 29 de noviembre de 2026 (America/Bogota)  
 **Repositorio:** `Diegoromerov/glowapp-firebase`  
-**SHA de baseline local:** `57c22ef3e8d8819be59700047a02c4bc57930909`; **validación CI:** `6270b9e1f4548f840c2543085b57d63041ca0e46`; **revalidación CI final:** `46237407877` en SHA `857cf5b569a2147c5aae36df8e13577da11438e0`
+**Baseline local:** `57c22ef3e8d8819be59700047a02c4bc57930909`; **corrida QA más reciente:** `46243426037`, código `58f23a6`.
 **Alcance:** `apps/glow_client` y dependencia `packages/glow_core`  
-**Estado:** builds y pruebas CI completados; revisión binaria del manifiesto fusionado pendiente de extracción local. No se desplegó. La validación funcional queda abierta porque los endpoints examinados reportan `env=production`.
+**Estado:** CI, APK y bundle web completados; manifiesto fusionado inspeccionado desde el APK. Fase 1 cerrada para reproducibilidad y empaquetado. No se desplegó. Las pruebas funcionales de Fase 2+ quedan condicionadas a verificar staging: ambos health endpoints examinados reportaron `env=production`.
 
 ## Entorno
 
@@ -22,7 +22,7 @@
 | Tests | PASA | `flutter test --no-pub` en ambos paquetes: 145 pruebas Cliente + 10 Core, todas aprobadas. No se usaron servicios externos; logs muestran fallback configurado a staging. |
 | Web release | PASA (local + CI) | Local: compilación detallada `flutter build web --release --dart-define=APP_AUDIENCE=client --dart-define=API_URL=https://glowapp-api-staging-staging.up.railway.app --no-pub`; 92.9 s; 50,353,528 B. CI: bundle descargado del run `46232124899`, 50,352,261 B; `flutter_bootstrap.js` 14,541 B y `main.dart.js` 5,438,987 B. Ambos contienen el endpoint staging-staging y excluyen el host de producción por defecto. |
 | APK release | PASA en CI | Run `46237407877`, commit `857cf5b`; APK 126.2 MiB (aprox. 132.3 MB); ZIP `glow-client-apk` 61,560,248 B, digest SHA-256 `5dc54be736112d81ffddd5f15c8d4a84f20fdfa2813c90d212725f6416130884`, retenido por GitHub hasta 6 dic 2026. APK QA firmado con keystore efímero; no sirve para publicar ni actualizar instalación de producción. |
-| Manifiesto Android fusionado | PENDIENTE | APK fue producido; no se pudo extraer e inspeccionar el manifiesto binario localmente porque este entorno no tiene `apkanalyzer`/`aapt` instalado y la descarga del artifact no pudo recuperarse con la URL temporal del conector. El manifiesto fuente E1 está inventariado abajo; falta evidencia E2 de la fusión/plugins. |
+| APK y manifiesto Android fusionado | PASA con hallazgo residual | Run `46243426037`, código `58f23a6`; APK 126,154,806 B. Artifact ZIP 61,560,251 B, digest GitHub `sha256:56be5cebb653d23241c465b0b6df574d6c2e1bea4323108e7318c182d155f6fd`. Descargado a disco D: e inspeccionado como Android binary XML. Firmado con keystore efímero QA; no publicable. `RECORD_AUDIO` aparece en el manifiesto fusionado, aunque el cliente configura `enableAudio:false` y solo captura imágenes fijas. |
 | Publicación | NO EJECUTADA | Run manual CI `46235837835` en `main`, `app=cliente`, `canal=staging`, `deploy=false`; jobs Deploy cliente y Prestador omitidos. No hubo publicación. |
 
 ## Evidencia CI complementaria — 29 de noviembre de 2026
@@ -47,7 +47,11 @@
 
 ## Inspección Android disponible
 
-El manifiesto fuente `apps/glow_client/android/app/src/main/AndroidManifest.xml` declara INTERNET, CAMERA, ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, POST_NOTIFICATIONS y USE_BIOMETRIC; desactiva backup y expone MainActivity para launcher. Define App Link HTTPS verificado para `glowapp-client.web.app` y esquema `glowapp`. Es evidencia E1. El release APK CI ya existe, pero falta extraer su manifiesto fusionado para confirmar permisos/metadata que agregan plugins; `apkanalyzer`/`aapt` no están instalados localmente y la URL temporal devuelta para descarga del artifact expiró antes de poder obtener el ZIP.
+El APK del run `46243426037` contiene package `com.glowapp.glow_client`, version 1.0.0 (code 1), minSdk 24 y targetSdk 36. `allowBackup=false`; `debuggable` y `usesCleartextTraffic` no están explícitos (Android aplica valores por defecto). Permisos fusionados: `INTERNET`, `CAMERA`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `POST_NOTIFICATIONS`, `USE_BIOMETRIC`, `RECORD_AUDIO`, `ACCESS_NETWORK_STATE`, `USE_FINGERPRINT`, `VIBRATE`, `WAKE_LOCK`, `com.glowapp.glow_client.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, `com.google.android.c2dm.permission.RECEIVE` y `com.google.android.providers.gsf.permission.READ_GSERVICES`.
+
+MainActivity es exported para launcher, App Link HTTPS `glowapp-client.web.app` con `autoVerify=true` y esquema `glowapp`. Firebase Auth agrega `GenericIdpActivity` y `RecaptchaActivity` exportadas con esquemas restringidos `genericidp://firebase.auth/` y `recaptcha://firebase.auth/`. Las demás actividades revisadas no son exported; los receivers exported encontrados requieren permisos de sistema/Google; providers y servicios no son exported salvo `RevocationBoundService`, protegido con permiso Google de revocación. No se ejecutó recorrido en dispositivo.
+
+Hallazgo **A-01 / P2: permiso RECORD_AUDIO innecesario**. El manifiesto de `camera_android-0.10.12` lo declara. La pantalla de captura usa `CameraController(... enableAudio:false)` y `takePicture()`; no se encontró `startVideoRecording`. Se intentó excluirlo mediante manifest merger selector, pero el APK de la corrida `46243426037` conserva el permiso. Por tanto, la exclusión no está corregida; el intento de configuración se retiró del manifiesto fuente para no dejar una regla inefectiva. Investigar el mecanismo compatible con la versión concreta de AGP/plugin y volver a compilar antes de considerar resuelto.
 
 ## Espacio y artefactos
 
@@ -55,4 +59,6 @@ La primera compilación consumió el espacio libre de C:; el error de LLVM fue c
 
 ## Decisión y siguiente paso
 
-La Fase 1 deja **bootstrap, analyze, tests, web release y APK release CI aprobados**. Analyze aún reporta 477 findings tolerados por el comando. El APK está firmado con clave temporal QA, no es publicable. Queda pendiente la inspección binaria del manifiesto fusionado. Se consultó únicamente `/api/health` en `glowapp-api-staging.up.railway.app` y `glowapp-api-staging-staging.up.railway.app`; ambos respondieron HTTP 200 con `env=production`, aunque con nombres de servicio distintos. Esto deja sin confirmar el aislamiento de staging, por lo que no se ejecutaron flujos de app ni llamadas con datos. No se desplegó. Antes de avanzar a pruebas dinámicas, confirmar por evidencia que el host/ambiente es QA aislado. Mantener cualquier CI manual en `app=cliente`, `canal=staging`, `deploy=false`. Ninguna corrección funcional de producto se consideró confirmada en esta fase; sí se corrigieron el pipeline de configuración Firebase/firma y el heap para habilitar build. El informe se guardó en `main` (último commit del repositorio: `c6b58d0`); la corrida `46237407877` sobre `857cf5b` valida el mismo código y contenido funcional.
+Fase 1 queda **cerrada en reproducibilidad, analyze/tests y builds**: bootstrap, tests cliente/core, web release y APK release CI aprobados. Analyze mantiene 477 findings tolerados por el comando. APK firmado con clave QA efímera y no publicable. La inspección E2 del APK completó; `RECORD_AUDIO` queda como hallazgo residual A-01/P2. CI más reciente `46243426037` aprobó Analyze & Tests, build web y APK; no se desplegó.
+
+Los endpoints `/api/health` de `glowapp-api-staging.up.railway.app` y `glowapp-api-staging-staging.up.railway.app` respondieron HTTP 200 con `env=production`. La configuración versionada del backend `Diegoromerov/belleza-app/railway.yml` declara staging como intención y aclara que el entorno real debe existir aparte en Railway; no demuestra aislamiento de base de datos. No se ejecutaron flujos de cliente ni llamadas que lean o escriban datos. Gate para las pruebas dinámicas de Fase 2+: confirmar por configuración/operación que el endpoint y DB son QA aislado y disponer de cuenta descartable.

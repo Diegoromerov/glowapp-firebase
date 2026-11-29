@@ -195,17 +195,17 @@ Se preparó un checkout sparse limpio del baseline `7b807585206f5c87b8ab19258d9a
 
 ## Resultado de Fase 1 — 29 de noviembre de 2026
 
-Bootstrap de Cliente + Core, analyze, tests, bundle web y APK release pasan en CI. Corrida final `46237407877`, SHA `857cf5b`; `app=cliente`, `canal=staging`, `deploy=false`, sin jobs de deploy. APK 126.2 MiB (ZIP artefacto 61,560,248 B) firmado con keystore efímero QA, por lo que no es publicable. Se corrigieron el heap Gradle/R8 y las rutas de configuración y firma Android. Falta inspeccionar el manifiesto fusionado desde el binario. Ambos health endpoints responden 200 pero informan `env=production`; no se ejecutaron flujos funcionales con datos y el aislamiento de staging sigue sin confirmar. El informe se guardó en `main` (último commit del repositorio: `c6b58d0`); la corrida CI valida el mismo código funcional y los documentos QA anteriores. Evidencia detallada en `docs/qa/FASE_1_EJECUCION_2026-11-29.md`.
+Bootstrap, analyze, tests, web release y APK release quedaron aprobados en CI. Revalidación final `46243426037` sobre `58f23a6`; `app=cliente`, `canal=staging`, `deploy=false`, todos los jobs de deploy omitidos. Manifiesto fusionado inspeccionado desde el APK: incluye `RECORD_AUDIO` heredado de `camera_android` aunque la app configura audio deshabilitado; queda como hallazgo A-01/P2. Ambos health endpoints responden 200 pero informan `env=production`; el repo backend aclara que su bloque Railway staging es declarativo y el entorno real debe existir aparte. No se ejecutaron flujos funcionales con datos. Fase 1 cerrada para reproducibilidad/builds; evidencia en `docs/qa/FASE_1_EJECUCION_2026-11-29.md`.
 
-**Gate restante:** extraer e inspeccionar el manifiesto fusionado (permisos, deep links y metadata agregados); confirmar aislamiento verificable del endpoint staging antes de pruebas funcionales. El APK QA ya se produjo; futuras ejecuciones CI manuales deben mantener app=cliente, canal=staging y `deploy=false`.
+**Gate para pruebas funcionales de Fase 2+:** confirmar que el endpoint y su base de datos son QA aislado y obtener una cuenta descartable. Mantener CI manual en `app=cliente`, `canal=staging`, `deploy=false`.
 
 ## Tablero inicial del plan
 
 | Fase | Estado | Evidencia de entrada |
 |---|---|---|
 | 0. Preparación | COMPLETADA | Checkout limpio recongelado desde `main` en `57c22ef`; espacio recuperado, Git/Flutter/Dart coinciden y Melos 6.2.0 se ejecutó desde paquete local aislado. Detalle en `docs/qa/FASE_0_EJECUCION_2026-11-29.md`. |
-| 1. Build y reproducibilidad | CASI COMPLETADA | CI `46237407877` sobre SHA `857cf5b` (antes de actualización documental `86e7fe6`): analyze/tests, web release y APK release pasan; deploy omitido. Manifiesto fusionado pendiente de inspección binaria y aislamiento de staging no confirmado (`env=production`). |
-| 2. Cuenta y privacidad | PARCIAL | Eliminación de cuenta revisada estáticamente y acceso duplicado corregido; falta E2/E3. |
+| 1. Build y reproducibilidad | COMPLETADA | CI `46243426037` sobre `58f23a6`: Analyze/Tests, web release y APK release pasan; deploy omitido. Manifiesto fusionado inspeccionado; permiso `RECORD_AUDIO` residual documentado en A-01/P2. El gate de staging se reserva para las pruebas dinámicas siguientes. |
+| 2. Cuenta y privacidad | EN CURSO | Empezar con revisión estática de registro, login, sesión, consentimiento y borrado. Pruebas API/dinámicas pendientes de staging aislado y cuenta QA descartable. |
 | 3. Navegación y permisos | PARCIAL | Código y pruebas existentes revisados estáticamente; recorrido de plataforma pendiente. |
 | 4. Transacciones | PENDIENTE | Ningún flujo transaccional probado en este corte. |
 | 5. Seguridad y backend | PARCIAL | Hallazgo inicial de privacidad/cuenta corregido; auditoría backend y pruebas de tenant pendientes. |
