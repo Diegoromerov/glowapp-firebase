@@ -148,7 +148,7 @@ class AuthService {
         // Código de invitación (`?ref=`). El backend lo ignora si es inválido.
         if (ref != null && ref.trim().isNotEmpty) 'ref': ref.trim(),
       }),
-    );
+    ).timeout(const Duration(seconds: 25));
     return response.statusCode == 201;
   }
 
@@ -229,7 +229,7 @@ class AuthService {
         'auth_provider': authProvider,
         'provider_id': providerId,
       }),
-    );
+    ).timeout(const Duration(seconds: 25));
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
       // 🛡️ PARCHE DE SEGURIDAD (GLOW-SEC-02): Guardar el token en almacenamiento cifrado
@@ -429,7 +429,7 @@ class AuthService {
         // enlace. Sin esto, la cuenta nacía sin referente y el premio se perdía.
         if (_codigoInvitacionGuardado.isNotEmpty) 'ref': _codigoInvitacionGuardado,
       }),
-    );
+    ).timeout(const Duration(seconds: 25));
     try {
       final data = json.decode(response.body);
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
@@ -472,7 +472,7 @@ class AuthService {
         'accessToken': accessToken,
         if (roleIntent != null) 'role_intent': roleIntent,
       }),
-    );
+    ).timeout(const Duration(seconds: 25));
     try {
       final data = json.decode(response.body);
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
@@ -500,7 +500,7 @@ class AuthService {
       Uri.parse('$baseUrl/api/auth/google'),
       headers: _jsonHeaders,
       body: json.encode({'accessToken': accessToken}),
-    );
+    ).timeout(const Duration(seconds: 25));
     try {
       final data = json.decode(response.body);
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
