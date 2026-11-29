@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- El flujo usa cámara para fotos con enableAudio=false; el plugin declara
          RECORD_AUDIO por defecto. Eliminarlo del manifiesto fusionado. -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="removeAll" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" tools:selector="io.flutter.plugins.camera" />
 
     <application
         android:allowBackup="false"
