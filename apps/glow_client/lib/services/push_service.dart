@@ -80,8 +80,8 @@ class PushService {
           debugPrint('PushService: token sin suscripción viva, se renueva');
           try {
             await messaging.deleteToken();
-          } catch (e) {
-            debugPrint('PushService: no se pudo borrar el token: $e');
+          } catch (_) {
+            debugPrint('PushService: no se pudo borrar el token');
           }
         }
       }
@@ -97,16 +97,16 @@ class PushService {
       // El token rota: sin esto las notificaciones dejan de llegar en silencio.
       messaging.onTokenRefresh.listen(_registrar);
       FirebaseMessaging.onMessage.listen((message) => _enPrimerPlano(message, messaging));
-    } catch (e) {
-      debugPrint('PushService: $e');
+    } catch (_) {
+      debugPrint('PushService: inicialización fallida');
     }
   }
 
   static Future<void> _registrar(String token) async {
     try {
       await ApiService.registerFcmToken(token, kIsWeb ? 'web' : 'mobile');
-    } catch (e) {
-      debugPrint('PushService: no se pudo registrar el token: $e');
+    } catch (_) {
+      debugPrint('PushService: no se pudo registrar el token');
     }
   }
 

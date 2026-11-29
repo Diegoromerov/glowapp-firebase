@@ -11,6 +11,19 @@ void main() {
     expect(source.contains(r'deep-link pendiente guardado: $deepLink'), isFalse);
     expect(source.contains(r'deep-link pendiente consumido: $link'), isFalse);
     expect(source.contains(r'FCM Foreground: ${message.messageId}'), isFalse);
+    expect(source.contains(r'FCM Background tap: ${message.messageId}'), isFalse);
+    expect(source.contains(r'Error enviando FCM token al backend: $e'), isFalse);
+    expect(source.contains(r'Error obteniendo/registrando FCM token: $e'), isFalse);
+  });
+
+  test('client push and chat errors never log raw exception text', () {
+    final push = File('../../apps/glow_client/lib/services/push_service.dart')
+        .readAsStringSync();
+    final chat = File('../../apps/glow_client/lib/screens/chat_screen.dart')
+        .readAsStringSync();
+    expect(push.contains(r"debugPrint('PushService: $e')"), isFalse);
+    expect(push.contains(r'no se pudo registrar el token: $e'), isFalse);
+    expect(chat.contains(r'error leyendo el token: $e'), isFalse);
   });
 
   test('authorization headers never log JWT material', () {

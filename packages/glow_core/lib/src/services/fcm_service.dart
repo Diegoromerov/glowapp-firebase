@@ -269,7 +269,7 @@ class FcmService {
         _permissionBlocked = true;
         debugPrint('FCM: Permiso de notificaciones bloqueado por el usuario o navegador [permission-blocked].');
       } else {
-        debugPrint('Error obteniendo/registrando FCM token: $e');
+        debugPrint('Error obteniendo/registrando FCM token');
       }
       return false;
     }
@@ -288,8 +288,8 @@ class FcmService {
         'fcm_token': token,
         'device_os': kIsWeb ? 'web' : (defaultTargetPlatform.name), // android / ios / linux / macos / windows / fuchsia
       });
-    } catch (e) {
-      debugPrint('Error enviando FCM token al backend: $e');
+    } catch (_) {
+      debugPrint('Error enviando FCM token al backend');
     }
   }
 
@@ -312,7 +312,7 @@ class FcmService {
 
   /// Maneja tap en notificación (app en background/killed -> foreground)
   void _handleBackgroundTap(RemoteMessage message) {
-    debugPrint('FCM Background tap: ${message.messageId}');
+    debugPrint('FCM: se abrió una notificación recibida en segundo plano');
     _navigateFromPayload(message.data);
   }
 

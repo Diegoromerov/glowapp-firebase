@@ -135,3 +135,7 @@ Limitaciones: redacción basada en patrones comunes, no garantiza detectar toda 
 La revisión del logout encontró que `AudienceService.currentAudience` conserva estado estático en memoria después de borrar preferencias/almacenamiento; una sesión nueva podía heredar el filtro de audiencia anterior durante la vida del proceso. `AuthService.logout()` ahora restablece ese estado a `all`. Se eliminó también un log de WebSocket que imprimía el `userId` enviado por el servidor al confirmar registro.
 
 Regresión: `logout_cleanup_order_test.dart` valida el reset después de limpiar contexto; análisis dirigido de `auth_service.dart` y `audience_service.dart` sin issues, test 1/1 aprobado; los tests previos token/logout 4/4 aprobados. La prueba de identidad a nivel glow_client quedó añadida para correr en el siguiente lote CI. La CI del commit anterior `c5ce899e` aún figuraba `in_progress` al 29-nov-2026; verificación local del commit anterior había pasado 6/6 tests y análisis sin issues.
+
+## Extensión: sanitización de logs de errores de red
+
+Se retiraron los textos brutos de excepciones de registro/renovación push y lectura de token para WebSocket del cliente, y el mensaje de identificador de notificación FCM en tap de segundo plano. Los logs conservan estados genéricos sin potenciales URIs, datos de SDK o IDs del usuario. Análisis de `fcm_service.dart` limpio y regresiones `fcm_token_log_privacy_test.dart` + `logout_cleanup_order_test.dart`: 4 tests aprobados. CI del commit `33828711` quedó en curso durante esta revisión.

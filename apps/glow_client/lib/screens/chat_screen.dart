@@ -228,8 +228,8 @@ class _ChatScreenState extends State<ChatScreen> {
     String? token;
     try {
       token = await AuthService.getToken();
-    } catch (e) {
-      debugPrint('WS chat: error leyendo el token: $e');
+    } catch (_) {
+      debugPrint('WS chat: error leyendo el token');
       token = null;
     }
     if (token == null || token.isEmpty) {
