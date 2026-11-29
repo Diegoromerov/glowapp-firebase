@@ -28,5 +28,8 @@ void main() {
     expect(logout, contains('cleanupError ??= error'));
     expect(logout, contains('response.statusCode >= 200'));
     expect(logout, contains('localCleanupSucceeded: cleanupError == null'));
+    expect(logout, contains('AudienceService.resetForLogout()'));
+    expect(logout.indexOf('AudienceService.resetForLogout()'),
+        greaterThan(logout.indexOf('ApiService.resetCachedBaseUrl()')));
   });
 }

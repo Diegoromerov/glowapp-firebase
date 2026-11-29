@@ -179,7 +179,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 // Acuse del servidor: esta conexión ya está registrada y puede recibir push.
                 _wsRegistered = true;
                 _wsAckWatchdog?.cancel();
-                debugPrint('WS chat: conexión registrada como ${data['userId']}');
+                debugPrint('WS chat: conexión registrada');
               } else if (data is Map && data['type'] == 'chat_message') {
                 // Push real: el canal funciona, se puede dejar de reconciliar.
                 _wsRegistered = true;

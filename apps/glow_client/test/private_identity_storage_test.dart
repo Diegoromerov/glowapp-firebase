@@ -46,6 +46,18 @@ void main() {
     expect(biometrics, contains("SecureStorageService().read('userId')"));
   });
 
+  test('logout resets account-scoped audience state in memory', () {
+    final auth = File('../../packages/glow_core/lib/src/services/auth_service.dart')
+        .readAsStringSync()
+        .replaceAll('\r\n', '\n');
+    final audience =
+        File('../../packages/glow_core/lib/src/services/audience_service.dart')
+            .readAsStringSync()
+            .replaceAll('\r\n', '\n');
+    expect(auth, contains('AudienceService.resetForLogout();'));
+    expect(audience, contains('currentAudience.value = AudienceMode.all;'));
+  });
+
   test('legacy plaintext identity is migrated and removed from preferences',
       () async {
     SharedPreferences.setMockInitialValues({

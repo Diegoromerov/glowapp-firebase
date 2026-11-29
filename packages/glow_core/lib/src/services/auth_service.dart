@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
 import 'secure_storage_service.dart';
 import 'fcm_service.dart';
+import 'audience_service.dart';
 
 class AuthLogoutResult {
   const AuthLogoutResult({
@@ -341,6 +342,7 @@ class AuthService {
       cleanupError ??= error;
     }
     ApiService.resetCachedBaseUrl();
+    AudienceService.resetForLogout();
 
     return AuthLogoutResult(
       logoutRequestSucceeded: logoutRequestSucceeded,

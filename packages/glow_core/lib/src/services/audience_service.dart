@@ -14,6 +14,11 @@ class AudienceService {
   static final ValueNotifier<AudienceMode> currentAudience =
       ValueNotifier<AudienceMode>(AudienceMode.all);
 
+  /// Removes account-scoped in-memory preference when a user signs out.
+  static void resetForLogout() {
+    currentAudience.value = AudienceMode.all;
+  }
+
   /// Carga la preferencia guardada
   static Future<void> init() async {
     try {
@@ -55,7 +60,6 @@ class AudienceService {
       case AudienceMode.women:
         return 'female';
       case AudienceMode.all:
-      default:
         return 'all';
     }
   }
