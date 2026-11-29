@@ -426,6 +426,8 @@ class AuthService {
     try {
       final data = json.decode(response.body);
       if (response.statusCode == 200 && data is Map<String, dynamic>) {
+        // El código ya se envió al backend; no debe asociarse a otra sesión.
+        await prefs.remove('codigoInvitacionPendiente');
         if (data['token'] != null) {
           await SecureStorageService().write('token', data['token']);
       marcarSesion(true);

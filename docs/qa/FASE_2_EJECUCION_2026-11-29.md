@@ -139,3 +139,7 @@ Regresión: `logout_cleanup_order_test.dart` valida el reset después de limpiar
 ## Extensión: sanitización de logs de errores de red
 
 Se retiraron los textos brutos de excepciones de registro/renovación push y lectura de token para WebSocket del cliente, y el mensaje de identificador de notificación FCM en tap de segundo plano. Los logs conservan estados genéricos sin potenciales URIs, datos de SDK o IDs del usuario. Análisis de `fcm_service.dart` limpio y regresiones `fcm_token_log_privacy_test.dart` + `logout_cleanup_order_test.dart`: 4 tests aprobados. CI del commit `a93e3605` terminó con éxito: ejecución `46258808093`, job `Analyze & Tests` aprobado (incluye glow_client); jobs de build/deploy omitidos por filtro del workflow. [Ver ejecución](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/46258808093).
+
+## Extensión: consumo de invitación al entrar con Google
+
+La revisión de persistencia entre sesiones detectó que el código `codigoInvitacionPendiente` se enviaba en el login Google, pero no se borraba al recibir éxito; podía asociarse de nuevo en una autenticación posterior. `AuthService.loginWithGoogle()` ahora consume la preferencia solo tras respuesta HTTP 200 con objeto JSON. Si la solicitud falla, conserva el código para reintento. Regresión estática `invite_code_session_isolation_test.dart` y `token_storage_test.dart`: 4 tests aprobados; análisis dirigido de `auth_service.dart` sin issues. No se probó el endpoint remoto.
