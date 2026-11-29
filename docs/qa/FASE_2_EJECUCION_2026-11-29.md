@@ -112,3 +112,6 @@ Límite backend: un 2xx no prueba por sí solo que el JWT se haya revocado, porq
 ## Sesiones después de cambiar o restablecer contraseña
 
 Lectura adicional de `authController.js` en el mismo `main`: los JWT se emiten con duración de siete días. `changePassword` actualiza `password_hash` y comenta que el token actual sigue válido hasta expirar; `resetPassword` cambia el hash, borra el OTP y tampoco revoca sesiones emitidas. Hallazgo backend pendiente: definir y aplicar revocación de tokens después de reset/cambio de contraseña, sobre todo para invalidar sesiones anteriores a un cambio por compromiso. El cliente no puede invalidar los otros JWT por sí mismo.
+
+CI del refuerzo de login `80ce744` completada con éxito: ejecución `46256013514`, **Analyze & Tests** aprobada.
+CI del manejo de resultado logout `c2aa61a` completada con éxito: ejecución `46256791060`, **Analyze & Tests** aprobada; builds web/Android y deploys omitidos. [Ver ejecución](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/46256791060).
