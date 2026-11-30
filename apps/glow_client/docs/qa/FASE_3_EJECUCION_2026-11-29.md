@@ -49,6 +49,20 @@ Revisar enlaces compartidos y rutas de autenticación, el momento en que se soli
 
 Los commits `5e1c9cb` (correcciones de fase 3), `6847642` (copiar el asset al build Flutter), `c6c63b6` (incluir dotfiles), `3028293` (exigir clave estable por canal), `edb22a0` (declarar permisos de dictado en Android/iOS), `c938348` (manejar micrófono bloqueado) y `c00adc8` (corregir CSP) están en `main`. El primero quedó desplegado en Railway QA; `c00adc8` también quedó desplegado en `qa-isolated` con resultado `SUCCESS`. El workflow `46358503871` publicó el canal temporal Firebase `staging`; su `.well-known/assetlinks.json` devolvió HTTP 200 y el contenido esperado. El workflow `46361607149` se ejecutó con `deploy=false`; Analyze & Tests, build Web y APK pasaron, sin publicar. Sin embargo, `apksigner` comprobó que ese APK usa la huella `B7:C9:…:51:62`, que no es la única huella declarada para staging (`89:3D:…:8C:BB`). El build se firmó con una clave QA generada para esa corrida y precede los cambios de voz. El workflow `46366727424` pasó análisis y pruebas después de las correcciones, pero omitió builds/deploy porque fue un evento `push`. El workflow `46367764598` también pasó análisis/pruebas; omitió el APK y deploy por ser `push`. Producción sigue respondiendo `[]`. No se desplegó live.
 
+
+
+## Revalidación de estado — 2026-11-30
+
+Ejecución de verificación posterior a las correcciones:
+
+- `main` apunta a `33a269b316e7ba6a2187d70a12fed7ef459327cd`. El workflow de calidad asociado (`46375096288`) terminó en `SUCCESS`; este evento de `push` ejecutó la puerta de calidad, no un build ni un despliegue Firebase.
+- En Railway `qa-isolated`, los servicios `glow-client-qa` y `glowapp-api-qa` tienen despliegues `SUCCESS` asociados al commit `33a269b`; el cliente está `Online`. Las solicitudes GET actuales a `/`, `/main.dart.js` y `/.well-known/assetlinks.json` responden HTTP 200. La CSP de Railway incluye `www.gstatic.com` y `fonts.gstatic.com` en `connect-src`, y `fonts.gstatic.com` en `font-src`.
+- Firebase Hosting staging responde HTTP 200 en `/` y `/.well-known/assetlinks.json`; entrega `Permissions-Policy: geolocation=(self), camera=(self), microphone=(self), payment=(self)`.
+- Firebase Hosting live responde HTTP 200 en `/`, pero su política sigue siendo `microphone=()`; `/.well-known/assetlinks.json` devuelve `[]`. No se desplegó live.
+- El asset servido por Railway QA y Firebase staging conserva la huella Android `89:3D:…:8C:BB`. No se confirmó que corresponda al certificado del APK QA actual. La huella del APK efímero anteriormente inspeccionado era distinta.
+- La lista vigente de secretos de GitHub no contiene `QA_KEYSTORE_BASE64`, `QA_KEYSTORE_PASSWORD`, `QA_KEY_ALIAS` ni `QA_KEY_PASSWORD`; tampoco contiene `KEYSTORE_BASE64` de producción. Por lo tanto, siguen pendientes el APK QA con firma persistente, la instalación y verificación Android, y App Links de live.
+- Esta sesión no pudo ejecutar pruebas interactivas con micrófono en navegador: el controlador de navegador no inicializó. Tampoco tuvo el volumen `D:` montado ni encontró `adb` en PATH, por lo que no se verificó la conexión física Android desde este entorno.
+
 ## Pendientes para cerrar fase 3
 
 1. Cargar una clave QA persistente en GitHub Actions (`QA_KEYSTORE_BASE64`, `QA_KEYSTORE_PASSWORD`, `QA_KEY_ALIAS`, `QA_KEY_PASSWORD`), generar un APK y cotejar su huella contra staging. El workflow ya rechaza builds QA con clave ausente y evita claves aleatorias.
