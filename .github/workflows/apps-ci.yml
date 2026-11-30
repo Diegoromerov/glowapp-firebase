@@ -184,6 +184,7 @@ jobs:
     needs: verificar
     if: github.event_name == 'workflow_dispatch' && (inputs.app == 'cliente' || inputs.app == 'ambas')
     runs-on: ubuntu-latest
+    environment: ${{ inputs.canal == 'live' && 'production' || 'glowapp-qa-audit / qa-isolated' }}
     env:
       BUILD_CHANNEL: ${{ inputs.canal }}
       API_URL: ${{ inputs.canal == 'live' && 'https://glowapp-api-production.up.railway.app' || 'https://glowapp-api-staging-staging.up.railway.app' }}
@@ -305,6 +306,7 @@ jobs:
     needs: verificar
     if: github.event_name == 'workflow_dispatch' && (inputs.app == 'cliente' || inputs.app == 'ambas')
     runs-on: ubuntu-latest
+    environment: ${{ inputs.canal == 'live' && 'production' || 'glowapp-qa-audit / qa-isolated' }}
     env:
       BUILD_CHANNEL: ${{ inputs.canal }}
       API_URL: ${{ inputs.canal == 'live' && 'https://glowapp-api-production.up.railway.app' || 'https://glowapp-api-staging-staging.up.railway.app' }}
@@ -558,7 +560,7 @@ jobs:
     needs: compilar-cliente
     if: ${{ inputs.deploy && (inputs.app == 'cliente' || inputs.app == 'ambas') }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.canal == 'live' && 'production' || 'staging' }}
+    environment: ${{ inputs.canal == 'live' && 'production' || 'glowapp-qa-audit / qa-isolated' }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1 }
@@ -569,13 +571,47 @@ jobs:
           name: glow-client-web
           path: apps/glow_client/build/web
 
+      - name: Validate isolated Client Firebase Hosting destination
+        if: ${{ inputs.canal != 'live' }}
+        env:
+          FIREBASE_PROJECT_ID: ${{ secrets.QA_CLIENT_FIREBASE_PROJECT_ID }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.QA_CLIENT_FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          if [[ "$FIREBASE_PROJECT_ID" != "glowapp-qa-audit" ]]; then
+            echo "::error::El preview Cliente requiere el proyecto Firebase glowapp-qa-audit."
+            exit 1
+          fi
+          if [[ -z "$FIREBASE_SERVICE_ACCOUNT" ]]; then
+            echo "::error::Falta QA_CLIENT_FIREBASE_SERVICE_ACCOUNT en el entorno QA aislado."
+            exit 1
+          fi
+          service_account_project="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["project_id"])' <<< "$FIREBASE_SERVICE_ACCOUNT")"
+          if [[ "$service_account_project" != "$FIREBASE_PROJECT_ID" ]]; then
+            echo "::error::La cuenta de servicio de Hosting no pertenece al proyecto QA configurado."
+            exit 1
+          fi
+          # El sitio Hosting por defecto de Firebase comparte el ID del proyecto.
+          # Se sustituye el sitio live del firebase.json versionado solo en este
+          # job efímero; el deploy live conserva su configuración existente.
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const path = 'apps/glow_client/firebase.json';
+          const config = JSON.parse(fs.readFileSync(path, 'utf8'));
+          if (!config.hosting || Array.isArray(config.hosting)) {
+            throw new Error('Configuración Hosting de Cliente inesperada; se cancela el deploy QA.');
+          }
+          config.hosting.site = process.env.FIREBASE_PROJECT_ID;
+          fs.writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+          NODE
+
       - name: Deploy Client preview channel
         if: ${{ inputs.canal != 'live' }}
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.CLIENT_FIREBASE_SERVICE_ACCOUNT }}
-          projectId: glowapp-client
+          firebaseServiceAccount: ${{ secrets.QA_CLIENT_FIREBASE_SERVICE_ACCOUNT }}
+          projectId: glowapp-qa-audit
           entryPoint: apps/glow_client
           channelId: ${{ inputs.canal }}
           expires: 7d
