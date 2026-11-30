@@ -55,7 +55,7 @@ Los commits `5e1c9cb` (correcciones de fase 3), `6847642` (copiar el asset al bu
 
 Ejecución de verificación posterior a las correcciones:
 
-- `main` apunta a `33a269b316e7ba6a2187d70a12fed7ef459327cd`. El workflow de calidad asociado (`46375096288`) terminó en `SUCCESS`; este evento de `push` ejecutó la puerta de calidad, no un build ni un despliegue Firebase.
+- Las mediciones HTTP de este apartado se tomaron cuando `main` estaba en `33a269b316e7ba6a2187d70a12fed7ef459327cd`, antes de guardar esta revalidación. El workflow de calidad asociado (`46375096288`) terminó en `SUCCESS`; ese `push` ejecutó la puerta de calidad, no un build ni un despliegue Firebase. Después, el commit documental `dcf7a613174075f60cc740221161ab01105fd0d1` volvió a desplegar ambos servicios QA de Railway con resultado `SUCCESS` y dejó el cliente `Online`.
 - En Railway `qa-isolated`, los servicios `glow-client-qa` y `glowapp-api-qa` tienen despliegues `SUCCESS` asociados al commit `33a269b`; el cliente está `Online`. Las solicitudes GET actuales a `/`, `/main.dart.js` y `/.well-known/assetlinks.json` responden HTTP 200. La CSP de Railway incluye `www.gstatic.com` y `fonts.gstatic.com` en `connect-src`, y `fonts.gstatic.com` en `font-src`.
 - Firebase Hosting staging responde HTTP 200 en `/` y `/.well-known/assetlinks.json`; entrega `Permissions-Policy: geolocation=(self), camera=(self), microphone=(self), payment=(self)`.
 - Firebase Hosting live responde HTTP 200 en `/`, pero su política sigue siendo `microphone=()`; `/.well-known/assetlinks.json` devuelve `[]`. No se desplegó live.
