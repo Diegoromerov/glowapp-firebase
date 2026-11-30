@@ -27,6 +27,7 @@ Revisar enlaces compartidos y rutas de autenticación, el momento en que se soli
 | Despliegue de Railway QA | Aprobado | Commit `5e1c9cb` en `main`; Railway `glow-client-qa` y `glowapp-api-qa` finalizaron en `SUCCESS` en `qa-isolated`. QA respondió HTTP 200 en `/`, `/auth/register?ref=QA-AUDIT`, `/.well-known/assetlinks.json` y `main.dart.js`; el JS incluye la ruta de recuperación de contraseña. |
 | Firebase Hosting staging | Aprobado | Workflow `46358503871`, job `Deploy glow_client` en `SUCCESS`. Preview temporal: [glowapp-client--staging-kqjhojz2.web.app](https://glowapp-client--staging-kqjhojz2.web.app). Con consulta sin caché, `/.well-known/assetlinks.json` respondió HTTP 200, 331 bytes y el JSON esperado. Expira en 7 días. |
 | Digital Asset Links API | Aprobado para dominio QA | Google devuelve una declaración `delegate_permission/common.handle_all_urls` para el dominio staging, paquete `com.glowapp.glow_client` y huella QA configurada. Esto valida la declaración pública; no sustituye la comprobación de huella del APK instalado. |
+| APK Android de QA | No generada | Workflow `46359989451`: firma QA y configuración de Google Services pasaron; `Build Android APK (Release)` permaneció activo más de 13 minutos sin logs parciales y se canceló. No hay APK ni certificado descargable para cotejo. El build web sí terminó en `SUCCESS`. |
 | App Links en producción | Pendiente | `https://glowapp-client.web.app/.well-known/assetlinks.json` todavía devuelve `[]`. No se ejecutó el canal `live`; no se afirma que esté publicado en producción. |
 | Verificación Android instalada | No verificada | No se encontró `adb` ni dispositivo/emulador. La huella QA es efímera; no se afirma que coincida con Play App Signing. |
 | Permisos dinámicos en Android/iOS | No verificados en dispositivo | Se verificó el flujo en código, pero no una matriz del SO en hardware o emuladores. |
@@ -40,5 +41,5 @@ Los commits `5e1c9cb` (correcciones de fase 3), `6847642` (copiar el asset al bu
 
 1. Confirmar la huella de firma Android de distribución (Play App Signing si aplica), actualizar el JSON con esa huella y ejecutar el workflow `live` cuando esté validada; producción actualmente devuelve `[]`.
 2. Confirmar la huella de firma de la distribución Android (Play App Signing si aplica) y alinear el archivo publicado.
-3. Ejecutar verificación de App Links y pruebas de permisos en Android real/emulador; validar iOS Universal Links si iOS entra en el alcance.
+3. Resolver la demora del job Android release, generar la APK QA y cotejar su certificado con la declaración staging; después instalarla y verificar App Links y permisos en Android real/emulador. Validar iOS Universal Links si iOS entra en el alcance.
 4. Comprobar manualmente mapa, cámara, voz y notificaciones con permisos concedidos, denegados y denegados permanentemente.
