@@ -74,6 +74,9 @@ Se corrigió el pipeline y el service worker:
 - `GOOGLE_SERVICES_JSON` también se selecciona por canal; sin JSON QA, el workflow lo arma con los datos QA verificados.
 - Flutter usa el VAPID seleccionado por canal. El service worker prefiere los parámetros de configuración de la app en su URL y usa `/__/firebase/init.js` solo como fallback.
 
+
+
+La corrida manual `46380525378` se lanzó con `app=cliente`, `canal=staging` y `deploy=false`: `Analyze & Tests` terminó en `SUCCESS`; los jobs Web y Android fallaron en `Validate Client Firebase project for selected channel` porque `FIREBASE_PROJECT_ID` QA está vacío; `Deploy glow_client` fue `skipped`. Ambos builds se detuvieron antes de compilar; no hubo artefacto ni publicación Firebase. El resultado confirma que el guard bloquea staging sin permitir fallback a `glowapp-client`.
 **Límite actual:** los secretos QA todavía no existen en GitHub Actions, así que no se ha construido ni desplegado un nuevo preview aislado. El preview existente sigue sirviendo el bundle anterior, que apunta a `glowapp-client`, y vence el 2026-12-07. Esta corrección no cambia live ni reemplaza ese canal existente.
 
 ## Revisión estática de reglas Firestore del Cliente — 2026-11-30
