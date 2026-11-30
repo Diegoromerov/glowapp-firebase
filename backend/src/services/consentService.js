@@ -357,10 +357,23 @@ async function deleteBiometricData(userId, { client: providedClient } = {}) {
     const queryable = client || pool;
     if (ownsClient) await client.query('BEGIN');
     try {
-    for (const table of tables) {
-      const result = await queryable.query(`DELETE FROM ${table} WHERE user_id = $1`, [table === 'user_biometrics' ? String(userId) : userId]);
-      recordsAffected += result.rowCount;
-    }
+      for (const table of tables) {
+        // A missing optional table contains no rows to delete. This matters for
+        // accounts whose database predates a biometric feature migration; a
+        // missing relation must not prevent deletion of the account itself.
+        // Keep the existence check on the same connection/search_path as DELETE.
+        const { rows } = await queryable.query(
+          'SELECT to_regclass($1) AS relation',
+          [table]
+        );
+        if (!rows?.[0]?.relation) continue;
+
+        const result = await queryable.query(
+          `DELETE FROM ${table} WHERE user_id = $1`,
+          [table === 'user_biometrics' ? String(userId) : userId]
+        );
+        recordsAffected += result.rowCount;
+      }
       if (ownsClient) await client.query('COMMIT');
     } catch (error) {
       if (ownsClient) await client.query('ROLLBACK');

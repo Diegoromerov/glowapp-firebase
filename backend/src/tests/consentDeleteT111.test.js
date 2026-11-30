@@ -34,6 +34,7 @@ beforeEach(() => {
   mockPool.connect.mockResolvedValue(mockClient);
   mockClient.query.mockImplementation(async (sql) => {
     mockQueries.push(sql);
+    if (sql.includes('to_regclass')) return { rows: [{ relation: 'table' }] };
     if (/^DELETE FROM/.test(sql)) return { rowCount: 2 };
     if (/INSERT INTO biometric_access_log/.test(sql)) return { rowCount: 1 };
     return { rowCount: 0 };
@@ -61,6 +62,25 @@ describe('T-111 — supresión total al cerrar la cuenta', () => {
 
     expect(tablas.indexOf('biometric_scan_comparisons'))
       .toBeLessThan(tablas.indexOf('biometric_scan_sessions'));
+  });
+
+  test('omite una tabla biométrica no instalada y continúa con las demás', async () => {
+    mockClient.query.mockImplementation(async (sql, params) => {
+      mockQueries.push(sql);
+      if (sql.includes('to_regclass')) {
+        return { rows: [{ relation: params[0] === 'biometric_scan_comparisons' ? null : 'table' }] };
+      }
+      if (/^DELETE FROM/.test(sql)) return { rowCount: 1 };
+      if (/INSERT INTO biometric_access_log/.test(sql)) return { rowCount: 1 };
+      return { rowCount: 0 };
+    });
+
+    const result = await consentService.deleteBiometricData(7);
+    const borradas = mockQueries.filter((sql) => /^DELETE FROM/.test(sql));
+
+    expect(result.deleted).toBe(true);
+    expect(borradas.some((sql) => sql.includes('biometric_scan_comparisons'))).toBe(false);
+    expect(borradas.some((sql) => sql.includes('biometric_scan_sessions'))).toBe(true);
   });
 
   test('un fallo de base no se devuelve como éxito', async () => {

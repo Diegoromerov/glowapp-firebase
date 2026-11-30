@@ -228,15 +228,23 @@ describe('consentService', () => {
 
   describe('deleteBiometricData', () => {
         test('debe eliminar datos biométricos y retornar conteo de las tablas persistidas', async () => {
-          mockPool.query
-            .mockResolvedValueOnce({ rowCount: 3 })  // biometric_scan_comparisons
-            .mockResolvedValueOnce({ rowCount: 4 })  // biometric_scan_sessions
-            .mockResolvedValueOnce({ rowCount: 2 })  // user_photos
-            .mockResolvedValueOnce({ rowCount: 7 })  // biometric_history
-            .mockResolvedValueOnce({ rowCount: 5 })  // beauty_profiles
-            .mockResolvedValueOnce({ rowCount: 1 })  // user_biometrics
-            .mockResolvedValueOnce({ rowCount: 3 })  // ai_diagnostics
-            .mockResolvedValueOnce({ rowCount: 6 }); // skin_profiles
+          const recordsByTable = new Map([
+            ['biometric_scan_comparisons', 3],
+            ['biometric_scan_sessions', 4],
+            ['user_photos', 2],
+            ['biometric_history', 7],
+            ['beauty_profiles', 5],
+            ['user_biometrics', 1],
+            ['ai_diagnostics', 3],
+            ['skin_profiles', 6],
+          ]);
+          mockPool.query.mockImplementation(async (sql, params) => {
+            if (sql.includes('to_regclass')) return { rows: [{ relation: params[0] }] };
+            if (sql.startsWith('DELETE FROM')) {
+              return { rowCount: recordsByTable.get(sql.match(/DELETE FROM (\w+)/)[1]) };
+            }
+            return { rows: [], rowCount: 0 };
+          });
       
           const result = await deleteBiometricData('user-123');
       
@@ -248,6 +256,25 @@ describe('consentService', () => {
             expect.stringContaining('DELETE FROM biometric_history'),
             ['user-123']
           );
+        });
+
+        test('omite tablas opcionales ausentes y continúa la supresión', async () => {
+          mockPool.query.mockImplementation(async (sql, params) => {
+            if (sql.includes('to_regclass')) {
+              return { rows: [{ relation: params[0] === 'biometric_scan_comparisons' ? null : params[0] }] };
+            }
+            if (sql.startsWith('DELETE FROM')) return { rowCount: 1 };
+            return { rows: [], rowCount: 0 };
+          });
+
+          const result = await deleteBiometricData('user-123');
+
+          expect(result.deleted).toBe(true);
+          expect(mockPool.query).not.toHaveBeenCalledWith(
+            expect.stringContaining('DELETE FROM biometric_scan_comparisons'),
+            expect.anything()
+          );
+          expect(result.recordsAffected).toBe(7);
         });
 
         test('debe manejar errores', async () => {
