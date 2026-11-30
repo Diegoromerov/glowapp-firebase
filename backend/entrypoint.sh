@@ -32,8 +32,12 @@ if [ -n "$DATABASE_URL" ]; then
     const fs = require('fs');
     const path = require('path');
     const sql = fs.readFileSync(path.join(__dirname, 'scripts', 'setupRlsRole.sql'), 'utf8');
+    const quote = String.fromCharCode(39);
+    const escapedPassword = String(process.env.RLS_ROLE_PASSWORD).split(quote).join(quote + quote);
+    const passwordSql = 'ALTER ROLE app_rls_user WITH LOGIN PASSWORD ' + quote + escapedPassword + quote;
     const client = new Client({ connectionString: process.env.DATABASE_URL_ADMIN });
-    client.connect().then(() => client.query(sql)).then(() => {
+    client.connect().then(() => client.query(sql)).then(() => client.query(passwordSql)).then(() => {
+      console.log('✅ RLS role password configured');
       console.log('✅ RLS roles configured');
       client.end();
     }).catch(e => {
