@@ -290,3 +290,9 @@ Corrección en `main`: el `catch` ahora registra un mensaje genérico, sin inter
 Corrección en `main`: se deniega lectura directa de esas colecciones desde SDK cliente. El flujo actual de catálogo sigue servido por la API. Firebase Emulator Suite local, proyecto demo, pasó **76 aserciones**: lecturas anónimas y autenticadas de servicios, prestadores, productos, reseñas y cursos denegadas; lecturas propias permitidas en recursos privados; escrituras en colecciones de servidor y autoasignación de rol siguen denegadas.
 
 La inspección del estado remoto no pudo realizarse: Firebase CLI respondió `Authentication Error: Your credentials are no longer valid` al intentar listar únicamente las bases de datos del proyecto QA. No se consultaron documentos ni se desplegaron reglas. Queda pendiente confirmar qué versión de reglas está activa remotamente y revisar el esquema de Firestore cuando exista acceso autorizado.
+
+## Hallazgo F2-22 / P2 — salida de errores ignoraba el opt-in de diagnóstico
+
+El handler global de `FlutterError` en `apps/glow_client/lib/main.dart` llamaba siempre a `FlutterError.presentError(details)`, que imprime la excepción y el stack en consola aun cuando la preferencia de diagnósticos de fallos está desactivada. Esa salida local no pasaba por la redacción del `CrashReportingService` ni por su consentimiento explícito.
+
+Corrección en `main`: la impresión completa se limita a builds de depuración (`kDebugMode`). El reporte al servicio conserva la política de consentimiento existente y no se envía si está apagada. Se amplió `crash_reporting_consent_test.dart`; resultado **4/4**. `flutter analyze --no-pub lib/main.dart` informó solo un warning preexistente (`_StubScreen` sin uso), sin errores. `git diff --check` pasó. No se inspeccionaron reportes de usuarios ni se hicieron solicitudes autenticadas.

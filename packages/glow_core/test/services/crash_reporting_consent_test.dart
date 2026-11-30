@@ -77,6 +77,7 @@ void main() {
         .replaceAll('\r\n', '\n');
     expect(main.indexOf('loadConsentPreference()'),
         lessThan(main.indexOf('CrashReportingService.instance.init()')));
+    expect(main, contains('if (kDebugMode) FlutterError.presentError(details);'));
   });
 
   test('revoking consent before request start cancels a pending send',

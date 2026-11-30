@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -82,7 +83,9 @@ void main() async {
   // se entera. El codigo que se muestra es el correlation id que viaja al
   // backend como X-Trace-Id.
   FlutterError.onError = (details) {
-    FlutterError.presentError(details); // sigue saliendo en la consola
+    // No imprimir excepción/stack en consola de producción: pueden contener
+    // datos de solicitudes o estado local incluso sin opt-in de diagnósticos.
+    if (kDebugMode) FlutterError.presentError(details);
     unawaited(CrashReportingService.instance.reportFlutterError(details));
   };
   // Errores asíncronos fuera del árbol de widgets (futuros sin catch, isolates):
