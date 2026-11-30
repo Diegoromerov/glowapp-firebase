@@ -30,10 +30,14 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>GlowApp usa la cámara para el análisis de cuidado personal que solicitas.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>GlowApp usa el micrófono solo cuando activas el dictado o la búsqueda por voz.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>GlowApp permite elegir fotos para completar tu perfil y compartirlas en solicitudes de soporte.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>GlowApp usa tu ubicación mientras utilizas la app para encontrar prestadores cercanos y completar direcciones.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>GlowApp convierte en texto la voz que dictas cuando activas la función de voz.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
