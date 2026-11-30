@@ -17,10 +17,6 @@ service cloud.firestore {
           hasRole('admin') || hasRole('superadmin'));
     }
 
-    function isProvider() {
-      return hasRole('provider') || isAdmin();
-    }
-
     function isSupport() {
       return hasRole('support') || isAdmin();
     }
@@ -47,6 +43,9 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
     
+    // Business records are served and mutated through the authenticated API.
+    // Client SDK writes would bypass API validation and state transitions.
+    // Admin SDK writes on the server are not governed by these client rules.
     // Bookings - users see their own, providers see theirs
     match /bookings/{bookingId} {
       allow read: if request.auth != null && (
@@ -54,117 +53,68 @@ service cloud.firestore {
         resource.data.providerId == request.auth.uid ||
         isAdmin()
       );
-      allow create: if request.auth != null && request.resource.data.clientId == request.auth.uid;
-      allow update: if request.auth != null && (
-        (resource.data.clientId == request.auth.uid &&
-          request.resource.data.clientId == resource.data.clientId &&
-          request.resource.data.providerId == resource.data.providerId) ||
-        (resource.data.providerId == request.auth.uid &&
-          request.resource.data.clientId == resource.data.clientId &&
-          request.resource.data.providerId == resource.data.providerId)
-      );
-      allow delete: if request.auth != null && 
-        isAdmin();
+      allow write: if false;
     }
     
-    // Services - public read, provider write own
+    // Catalog reads are public; catalog changes go through the API.
     match /services/{serviceId} {
       allow read: if true;
-      allow create: if request.auth != null &&
-        (isAdmin() ||
-          (isProvider() && request.resource.data.providerId == request.auth.uid));
-      allow update: if request.auth != null &&
-        (isAdmin() ||
-          (isProvider() && resource.data.providerId == request.auth.uid &&
-            request.resource.data.providerId == resource.data.providerId));
-      allow delete: if request.auth != null &&
-        (isAdmin() ||
-          (isProvider() && resource.data.providerId == request.auth.uid));
+      allow write: if false;
     }
     
-    // Providers/Business profiles - public read, owner write
+    // Provider profiles are managed by trusted server workflows.
     match /providers/{providerId} {
       allow read: if true;
-      allow create: if request.auth != null &&
-        (isAdmin() ||
-          (isProvider() && request.resource.data.ownerId == request.auth.uid));
-      allow update: if request.auth != null &&
-        (isAdmin() ||
-          (isProvider() && resource.data.ownerId == request.auth.uid &&
-            request.resource.data.ownerId == resource.data.ownerId));
-      allow delete: if request.auth != null &&
-        (isAdmin() ||
-          (isProvider() && resource.data.ownerId == request.auth.uid));
+      allow write: if false;
     }
     
-    // Products - public read, provider write own
+    // Products are managed by trusted server workflows.
     match /products/{productId} {
       allow read: if true;
-      allow create: if request.auth != null &&
-        (isAdmin() ||
-          (isProvider() && request.resource.data.providerId == request.auth.uid));
-      allow update: if request.auth != null &&
-        (isAdmin() ||
-          (isProvider() && resource.data.providerId == request.auth.uid &&
-            request.resource.data.providerId == resource.data.providerId));
-      allow delete: if request.auth != null &&
-        (isAdmin() ||
-          (isProvider() && resource.data.providerId == request.auth.uid));
+      allow write: if false;
     }
     
-    // Reviews - public read, client write own
+    // Reviews are submitted and moderated through the API.
     match /reviews/{reviewId} {
       allow read: if true;
-      allow create: if request.auth != null && request.resource.data.clientId == request.auth.uid;
-      allow update: if request.auth != null &&
-        (isAdmin() ||
-          (resource.data.clientId == request.auth.uid &&
-            request.resource.data.clientId == resource.data.clientId));
-      allow delete: if request.auth != null &&
-        (resource.data.clientId == request.auth.uid || isAdmin());
+      allow write: if false;
     }
     
-    // Chat/Conversations - participants only
+    // Chat data is read by participants and mutated through the API.
     match /conversations/{conversationId} {
       allow read: if request.auth != null && 
         request.auth.uid in resource.data.participants;
-      allow create: if request.auth != null &&
-        request.auth.uid in request.resource.data.participants;
-      allow update: if request.auth != null &&
-        request.auth.uid in resource.data.participants &&
-        request.resource.data.participants == resource.data.participants;
-      allow delete: if request.auth != null &&
-        request.auth.uid in resource.data.participants;
+      allow write: if false;
     }
     
     match /conversations/{conversationId}/messages/{messageId} {
       allow read: if request.auth != null && 
         request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
-      allow create: if request.auth != null && 
-        request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants &&
-        request.resource.data.senderId == request.auth.uid;
+      allow write: if false;
     }
     
-    // Notifications - user owns
+    // Notifications are server-originated; the owner may only read them.
     match /notifications/{notificationId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow write: if false;
     }
     
-    // Glow IA+ / AI features - user owns their data
+    // AI data is private to its owner and managed by the server.
     match /ai_sessions/{sessionId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow write: if false;
     }
     
     match /ai_diagnostics/{diagnosticId} {
-      allow read, write: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow write: if false;
     }
     
     // Academy content - public read for published, enrolled users read all
     match /academy_courses/{courseId} {
       allow read: if resource.data.published == true || 
         (request.auth != null && request.auth.uid in resource.data.enrolledUsers);
-      allow write: if request.auth != null && 
-        isAdmin();
+      allow write: if false;
     }
     
     // Wallet balances are server-managed. The client can inspect its wallet,
@@ -187,31 +137,22 @@ service cloud.firestore {
         resource.data.providerId == request.auth.uid ||
         isAdmin()
       );
-      allow create: if request.auth != null && request.resource.data.clientId == request.auth.uid;
-      allow update: if request.auth != null && (
-        isAdmin() ||
-        ((resource.data.clientId == request.auth.uid ||
-          resource.data.providerId == request.auth.uid) &&
-          request.resource.data.clientId == resource.data.clientId &&
-          request.resource.data.providerId == resource.data.providerId)
-      );
+      allow write: if false;
     }
     
     // Support tickets - user owns
     match /support_tickets/{ticketId} {
       allow read: if request.auth != null && resource.data.userId == request.auth.uid;
-      allow update: if request.auth != null &&
-        resource.data.userId == request.auth.uid &&
-        request.resource.data.userId == resource.data.userId;
       allow read: if request.auth != null && 
         isSupport();
+      allow write: if false;
     }
     
-    // Analytics events - write only (append-only)
+    // Analytics events are emitted by trusted server workflows.
     match /analytics_events/{eventId} {
-      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
       allow read: if request.auth != null && 
         isAdmin();
+      allow write: if false;
     }
     
     // ==========================================
