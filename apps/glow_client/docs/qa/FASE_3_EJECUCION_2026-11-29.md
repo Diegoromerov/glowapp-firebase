@@ -149,6 +149,12 @@ Se revisaron `apps/glow_client/lib/main.dart`, `firebase_options.dart`, `service
 
 La inspección es estática; no prueba el comportamiento del build QA ni la persistencia remota. No se cambió el contrato de autenticación ni se escribió en Firestore.
 
+## Revisión del contrato de identidad Flutter/API — 2026-11-30
+
+Se inspeccionaron `backend/src/middleware/auth.js`, `backend/src/routes/authRoutes.js`, el controlador de registro/login y las referencias a `firebase-admin` en `backend/src`. El middleware actual acepta tokens firmados con el secreto JWT de la API, comprueba su blacklist en Redis y resuelve `verified.id` en Postgres mediante `app_usuario_identidad`. Las rutas `/login`, `/register`, `/session`, `/logout` y OAuth emiten/consumen esa sesión; no existe endpoint que valide un Firebase ID token (`verifyIdToken`) ni que traduzca de forma segura `Firebase UID` a `usuarios.id`/tenant/rol. `firebase-admin` solo se usa en los servicios de notificaciones FCM, según la búsqueda de referencias actual.
+
+Por ello, el cliente no debe sustituir el JWT de API por el Firebase ID token sin implementar primero el puente servidor y la política de asociación de identidades. Los hashes locales no se pueden transferir directamente a Firebase Authentication; una migración tiene que definir vinculación de cuentas y recuperación de contraseña, además de preservar checks de cuenta activa, consentimiento, términos, invitaciones, tenant y roles. No se cambió middleware ni esquema SQL en esta fase, porque un cambio parcial podría invalidar sesiones o crear identidades sin los controles de registro vigentes.
+
 ## Validación aislada de reglas Firestore QA — 2026-11-30
 
 Se ejecutó `firestore-client-qa.rules` sin modificarlo con Firebase Emulator Suite en el proyecto demo `demo-glowapp-qa-rules`, usando un JDK Temurin 21 portable bajo `D:`. Pasaron **10 aserciones**: el propietario autenticado crea el perfil exacto con `serverTimestamp`, lo lee y actualiza `displayName`; se deniegan listados, cambio de `role`, cambio de correo, borrado, escritura en `wallets`, lectura del perfil por otro UID y lectura sin autenticar. La ejecución terminó correctamente y el emulador se apagó. El proyecto `demo-*` hace que servicios no emulados fallen en vez de acceder al backend remoto; no hubo deploy ni escrituras al Firestore real.
