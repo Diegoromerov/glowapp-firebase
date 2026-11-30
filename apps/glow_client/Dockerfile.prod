@@ -14,7 +14,9 @@ COPY apps/glow_client ./apps/glow_client
 
 # Regenerar el package config con el árbol Linux completo para que el build no
 # reutilice rutas locales obsoletas de glow_core.
-RUN cd apps/glow_client && flutter pub get
+RUN rm -rf apps/glow_client/.dart_tool packages/glow_core/.dart_tool \
+    && cd apps/glow_client \
+    && flutter pub get
 
 # Build Flutter Web con variables de entorno
 ARG FIREBASE_API_KEY
