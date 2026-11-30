@@ -73,6 +73,9 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1 }
 
+      - name: Test Android App Links certificate validator
+        run: python3 -m unittest discover -s apps/glow_client/tools -p 'test_*.py'
+
       - name: Setup Dart/Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -218,6 +221,35 @@ jobs:
           mkdir -p build/web/.well-known
           cp web/.well-known/assetlinks.json build/web/.well-known/assetlinks.json
           test -s build/web/.well-known/assetlinks.json
+        working-directory: ${{ github.workspace }}
+
+      - name: Validate live Android App Links certificate
+        if: ${{ inputs.canal == 'live' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" ]]; then
+            echo "::error::No se puede publicar App Links en live: faltan KEYSTORE_BASE64, KEYSTORE_PASSWORD o KEY_ALIAS para verificar el certificado Android de producción."
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/glow-client-live-keystore.p12"
+          certificate="$RUNNER_TEMP/glow-client-live-certificate.der"
+          trap 'rm -f "$keystore" "$certificate"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          chmod 600 "$keystore"
+          keytool -exportcert \
+            -keystore "$keystore" \
+            -storetype PKCS12 \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -alias "$KEY_ALIAS" \
+            -file "$certificate" >/dev/null
+          python3 apps/glow_client/tools/validate_assetlinks.py \
+            --assetlinks apps/glow_client/build/web/.well-known/assetlinks.json \
+            --certificate-der "$certificate" \
+            --package com.glowapp.glow_client
         working-directory: ${{ github.workspace }}
 
       - name: Upload Client Web Artifact
