@@ -24,7 +24,6 @@ class _VoiceInputState extends State<VoiceInput> {
   final stt.SpeechToText _speech = stt.SpeechToText();
   bool _isListening = false;
   bool _isError = false;
-  String _errorMessage = '';
   final double _iconSize = 24.0;
   final String _semanticLabel = 'Voice Input';
 
@@ -37,20 +36,50 @@ class _VoiceInputState extends State<VoiceInput> {
     if (!_isListening) {
       // FIX-FLUTTER-02: rationale en UI antes del prompt del SO.
       final micStatus = await Permission.microphone.status;
+      if (!mounted) return;
+      if (micStatus.isPermanentlyDenied || micStatus.isRestricted) {
+        final openSettings = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Permiso de micrófono bloqueado'),
+            content: const Text(
+              'Para usar el dictado por voz, habilita el micrófono en los '
+              'ajustes de GlowApp. También puedes continuar escribiendo.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Ahora no'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Abrir ajustes'),
+              ),
+            ],
+          ),
+        );
+        if (openSettings == true) await openAppSettings();
+        return;
+      }
       if (micStatus.isDenied) {
-        if (!mounted) return;
         final accepted = await PermissionRationaleService.showRationaleDialog(
           context,
           Permission.microphone,
         );
-        if (!accepted) return;
+        if (!mounted || !accepted) return;
       }
       bool available = await _speech.initialize();
+      if (!mounted) return;
       if (!available) {
+        const message =
+            'No se pudo iniciar la voz. Revisa los permisos de micrófono y '
+            'reconocimiento de voz en Ajustes, o continúa escribiendo.';
         setState(() {
           _isError = true;
-          _errorMessage = 'No se pudo inicializar el reconocimiento de voz.';
         });
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text(message)),
+        );
         return;
       }
 
@@ -59,6 +88,7 @@ class _VoiceInputState extends State<VoiceInput> {
       });
 
       await _speech.listen(
+        listenOptions: stt.SpeechListenOptions(localeId: 'es-ES'),
         onResult: (result) {
           if (result.finalResult) {
             setState(() {
@@ -67,7 +97,6 @@ class _VoiceInputState extends State<VoiceInput> {
             widget.onTranscript(result.recognizedWords);
           }
         },
-        localeId: 'es-ES',
       );
     }
   }
@@ -107,7 +136,8 @@ class _VoiceInputState extends State<VoiceInput> {
             border: Border.all(color: Colors.grey),
           ),
           child: _isError
-              ? GlowIconAdapter.fallback(Icons.mic_off, size: _iconSize, color: Colors.red)
+              ? GlowIconAdapter.fallback(Icons.mic_off,
+                  size: _iconSize, color: Colors.red)
               : GlowIconAdapter.fallback(
                   _isListening ? Icons.mic : Icons.mic_off,
                   size: _iconSize,
