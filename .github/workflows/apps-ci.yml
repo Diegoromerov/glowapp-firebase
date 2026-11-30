@@ -213,6 +213,11 @@ jobs:
             --dart-define=GOOGLE_WEB_CLIENT_ID=${{ secrets.GOOGLE_WEB_CLIENT_ID }} \
             --dart-define=API_URL=${{ inputs.canal == 'live' && 'https://glowapp-api-production.up.railway.app' || 'https://glowapp-api-staging-staging.up.railway.app' }} \
             --dart-define=APP_AUDIENCE=client
+          # Flutter web build no conserva siempre carpetas ocultas del source.
+          # App Links exige que este archivo llegue intacto al artefacto Hosting.
+          mkdir -p build/web/.well-known
+          cp web/.well-known/assetlinks.json build/web/.well-known/assetlinks.json
+          test -s build/web/.well-known/assetlinks.json
         working-directory: ${{ github.workspace }}
 
       - name: Upload Client Web Artifact
@@ -255,7 +260,10 @@ jobs:
           STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          QA_BUILD_ONLY: ${{ !inputs.deploy && inputs.canal != 'live' }}
+          # Todos los canales que no son live son builds QA, aunque se publique
+          # un preview/staging en Firebase. Nunca usar la clave de producción
+          # como requisito para desplegar un canal temporal.
+          QA_BUILD_ONLY: ${{ inputs.canal != 'live' }}
         run: |
           set -euo pipefail
           if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
