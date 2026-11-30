@@ -99,9 +99,10 @@ La configuración raíz `firebase.client.json` referencia estas reglas e índice
 
 ## Revalidación de estado — 2026-11-30 (actualización posterior)
 
-- Commit actual de `main`: `ae872d758634c5205043699ccb5deff198d4743e`. El workflow de GitHub Actions `46382510252` terminó en `SUCCESS`; análisis y pruebas de `glow_core`, `glow_provider` y `glow_client` pasaron. Como fue un evento `push`, no compiló ni publicó Firebase Hosting ni el APK.
-- Los checks de Railway asociados al commit están en `success`. En el entorno `qa-isolated`, el despliegue actual de `glow-client-qa` para `ae872d7` y el de `glowapp-api-qa` terminaron en `SUCCESS`; los cinco servicios del entorno están `Online` y no hay trabajo pendiente. Railway muestra tres fallos recientes históricos de `glow-client-qa`, pero no afectan al despliegue activo exitoso.
-- Esto confirma el estado de Railway QA y CI, no el aislamiento Firebase del preview ya publicado. La validación previa de `/__/firebase/init.json` encontró el proyecto live `glowapp-client`; el nuevo staging QA no se ha compilado porque faltan los secretos Firebase QA. Producción Firebase no se desplegó.
+- GitHub Actions `46382510252`, sobre `ae872d7`, terminó en `SUCCESS`: análisis y pruebas de `glow_core`, `glow_provider` y `glow_client` pasaron. Ese `push` no compiló ni publicó Firebase Hosting ni APK.
+- El informe se actualizó después en `ce4d4bc`. Railway QA terminó despliegues `SUCCESS` del Cliente y API para ese commit; el Cliente QA está Online. Railway registró tres fallos anteriores del Cliente QA, que no afectan al despliegue activo. El bundle actual de `https://glow-client-qa-qa-isolated.up.railway.app/main.dart.js` responde HTTP 200 y contiene el ID de proyecto `glowapp-qa-audit`; la raíz y `/.well-known/assetlinks.json` también responden HTTP 200.
+- Esta evidencia confirma que el **Cliente alojado en Railway QA** se compiló con el Firebase QA. No demuestra que el flujo de login use Firebase Authentication ni que el Cliente persista datos en Firestore: las búsquedas de código siguen sin imports/llamadas a esos SDK.
+- El **preview de Firebase Hosting existente** es otro despliegue: `/__/firebase/init.json` aún identifica el proyecto live `glowapp-client`. Los secretos QA para el workflow GitHub que crea un nuevo preview Firebase Hosting siguen faltando; el guard de staging impide compilar con fallback a producción. No se desplegó Firebase Hosting live.
 
 ## Pendientes para cerrar fase 3
 
@@ -111,3 +112,7 @@ La configuración raíz `firebase.client.json` referencia estas reglas e índice
 4. Configurar la firma QA persistente, reconstruir el APK con los permisos de voz actuales e instalarlo en el Android conectado. Verificar App Links y permisos del SO en estados concedido, denegado y denegado permanentemente. `adb` y el dispositivo están disponibles; hoy falta un APK QA con firma estable.
 5. Comprobar manualmente mapa, cámara, voz y notificaciones. Validar iOS Universal Links si iOS entra en el alcance y se confirma la distribución.
 6. Confirmar en consola de navegador que CanvasKit y Roboto cargan en Railway QA sin violaciones CSP; la verificación actual fue por encabezados y respuestas HTTP, sin captura de consola.
+7. Configurar en GitHub Actions los secretos Firebase QA necesarios para Hosting staging (`QA_CLIENT_FIREBASE_*`, `QA_GOOGLE_WEB_CLIENT_ID`, `QA_FCM_VAPID_KEY` y, cuando aplique, la configuración Android QA); compilar un preview aislado y comprobar que `/__/firebase/init.json` identifica `glowapp-qa-audit`. El Cliente de Railway ya compila contra ese proyecto, pero no actualiza el preview Firebase Hosting.
+8. Cerrar la brecha de autenticación solicitada: habilitar/verificar Email/Password en `glowapp-qa-audit` e integrar Firebase Auth en Cliente. La implementación actual usa Postgres/bcrypt y JWT propios; definir compatibilidad o restablecimiento antes de migrar cuentas existentes.
+9. Integrar Firestore en el modelo/flujos aprobados del Cliente, verificar reglas activas del proyecto QA y validar lecturas/escrituras con un usuario de prueba. El repositorio contiene reglas, pero no se evidenció uso de Firestore por Cliente ni despliegue de esas reglas.
+
