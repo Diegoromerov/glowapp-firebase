@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:permission_handler/permission_handler.dart';
@@ -35,16 +36,27 @@ class _VoiceInputState extends State<VoiceInput> {
   Future<void> _startListening() async {
     if (!_isListening) {
       // FIX-FLUTTER-02: rationale en UI antes del prompt del SO.
+      final isWeb = kIsWeb;
       final micStatus = await Permission.microphone.status;
       if (!mounted) return;
       if (micStatus.isPermanentlyDenied || micStatus.isRestricted) {
         final openSettings = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: const Text('Permiso de micrófono bloqueado'),
-            content: const Text(
-              'Para usar el dictado por voz, habilita el micrófono en los '
-              'ajustes de GlowApp. También puedes continuar escribiendo.',
+            title: Text(
+              isWeb
+                  ? 'Permiso de micrófono bloqueado en el navegador'
+                  : 'Permiso de micrófono bloqueado',
+            ),
+            content: Text(
+              isWeb
+                  ? 'Para usar el dictado, permite el micrófono para este '
+                      'sitio desde el menú de permisos junto a la dirección '
+                      'del navegador y vuelve a intentarlo. También puedes '
+                      'continuar escribiendo.'
+                  : 'Para usar el dictado por voz, habilita el micrófono en '
+                      'los ajustes de GlowApp. También puedes continuar '
+                      'escribiendo.',
             ),
             actions: [
               TextButton(
@@ -53,12 +65,12 @@ class _VoiceInputState extends State<VoiceInput> {
               ),
               FilledButton(
                 onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Abrir ajustes'),
+                child: Text(isWeb ? 'Entendido' : 'Abrir ajustes'),
               ),
             ],
           ),
         );
-        if (openSettings == true) await openAppSettings();
+        if (openSettings == true && !isWeb) await openAppSettings();
         return;
       }
       if (micStatus.isDenied) {
