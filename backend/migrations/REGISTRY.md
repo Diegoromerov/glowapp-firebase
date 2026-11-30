@@ -692,3 +692,9 @@ en 076).
 - Comprueba rol, tablas y función antes de cambiar la política; si falta algo, detiene el despliegue y no registra una migración incompleta.
 - Conserva alcance `SELECT` y membresía activa del perfil propio. Rollback: eliminar `salones_active_membership_read` si se revierte primero el flujo que la usa.
 
+## 210: rechazar tokens de cuentas desactivadas
+
+- Actualiza `app_usuario_identidad` para no devolver identidad cuando `usuarios.is_active` es `FALSE`; cuentas inactivas dejan de pasar `authMiddleware`, incluidos JWT aún vigentes de otras sesiones.
+- La condición `IS NOT FALSE` conserva cuentas históricas con `is_active = NULL` y rechaza las que fueron desactivadas explícitamente.
+- Es una función idempotente, sin cambios de datos. La lista de arranque la aplica después de la migración 125 en bases existentes y nuevas.
+

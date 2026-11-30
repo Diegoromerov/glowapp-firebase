@@ -90,6 +90,8 @@ const MIGRACIONES_BASE_NUEVA = [
 '123_checkout_tenant_wompi.sql',
 '120_force_rls_all_tenant_tables.sql',
 '124_auth_lookup_security_definer.sql',
+// Existing JWTs must stop authenticating immediately after account deletion.
+'210_reject_inactive_users_for_existing_tokens.sql',
 '008_social_integrations.sql',
 // 138: el CHECK de platform de social_shares_log no admitía SISTEMA (hoja del
 // sistema) y no había idempotencia por día; sin 008 la tabla no existía.
@@ -279,6 +281,7 @@ const MIGRACIONES_ARRANQUE = [
       '155_vitrina_publica_proveedor.sql',
 
       '125_usuario_lookup_sin_contexto.sql',
+      '210_reject_inactive_users_for_existing_tokens.sql',
 
     '127_review_aspectos.sql',
 
