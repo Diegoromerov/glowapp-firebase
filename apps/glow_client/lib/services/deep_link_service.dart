@@ -73,9 +73,26 @@ class DeepLinkService {
   /// sesión y hacía `pushNamedAndRemoveUntil('/auth/login')` — por eso la home
   /// nunca se veía: la app se auto-expulsaba al login en cada carga.
   static const Set<String> _rutasInternas = {
-    'home', 'chat', 'store', 'my-bookings', 'profile', 'support', 'settings',
-    'disputes', 'terms', 'privacy', 'rewards', 'my-glow', 'glowstore-orders',
-    'biometric-history', 'habeas-data', 'faq', 'delete-account', 'ideas',
+    'home',
+    'chat',
+    'store',
+    'my-bookings',
+    'profile',
+    'support',
+    'settings',
+    'disputes',
+    'terms',
+    'privacy',
+    'rewards',
+    'my-glow',
+    'glowstore-orders',
+    'biometric-history',
+    'habeas-data',
+    'faq',
+    'delete-account',
+    'ideas',
+    'invite',
+    'bienvenida-invitacion',
   };
 
   /// Devuelve el destino, o `null` si el enlace no es de esta app (se ignora).
@@ -103,8 +120,23 @@ class DeepLinkService {
     // se descartaba por «ruta interna» y el receptor aterrizaba en el mapa.
     final fragmento = uri.fragment;
     final fragmentoPrimero = _primero(fragmento);
-    final fragmentoEsRutaInterna =
-        fragmentoPrimero.isNotEmpty && _rutasInternas.contains(fragmentoPrimero);
+    final partesFragmento = fragmento
+        .split('?')
+        .first
+        .split('/')
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final fragmentoAuthInterno = partesFragmento.length > 1 &&
+        partesFragmento.first == 'auth' &&
+        const {
+          'login',
+          'register',
+          'forgot-password',
+          'verification-pending',
+        }.contains(partesFragmento[1]);
+    final fragmentoEsRutaInterna = (fragmentoPrimero.isNotEmpty &&
+            _rutasInternas.contains(fragmentoPrimero)) ||
+        fragmentoAuthInterno;
     final crudo = (fragmento.isNotEmpty && !fragmentoEsRutaInterna)
         ? fragmento
         : uri.path;
@@ -119,11 +151,14 @@ class DeepLinkService {
     if (partes.isEmpty) return null;
 
     // La ruta propia de la app no es un enlace entrante.
-    if (_rutasInternas.contains(partes.first)) return null;
+    if (_rutasInternas.contains(partes.first) && uri.scheme != esquema) {
+      return null;
+    }
 
     final query = uri.queryParameters;
     final idEnQuery =
         query['id'] ?? query['booking_id'] ?? query['provider_id'];
+    final codigoInvitacion = query['ref'] ?? query['codigo'];
 
     switch (partes.first) {
       case 'booking-tracking':
@@ -163,7 +198,46 @@ class DeepLinkService {
                 'Las invitaciones de salón se aceptan desde la app de prestadores.',
           );
         }
+        if (partes.length > 1) {
+          final rutaAuth = switch (partes[1]) {
+            'login' => '/auth/login',
+            'register' => '/auth/register',
+            'forgot-password' => '/auth/forgot-password',
+            'verification-pending' => '/auth/verification-pending',
+            _ => null,
+          };
+          if (rutaAuth != null) {
+            return DestinoEnlace(
+              rutaAuth,
+              argumentos:
+                  rutaAuth == '/auth/register' && codigoInvitacion != null
+                      ? {'ref': codigoInvitacion}
+                      : const {},
+            );
+          }
+        }
         return null;
+
+      case 'register':
+        return DestinoEnlace(
+          '/auth/register',
+          argumentos:
+              codigoInvitacion == null ? const {} : {'ref': codigoInvitacion},
+        );
+
+      case 'login':
+        return const DestinoEnlace('/auth/login');
+
+      case 'forgot-password':
+        return const DestinoEnlace('/auth/forgot-password');
+
+      case 'invite':
+        return DestinoEnlace(
+          '/bienvenida-invitacion',
+          argumentos: codigoInvitacion == null
+              ? const {}
+              : {'codigoInicial': codigoInvitacion},
+        );
 
       default:
         // Un enlace que no reconocemos se ignora. Antes devolvía `/home` con
@@ -189,7 +263,8 @@ class DeepLinkService {
     final frag = base.fragment.isEmpty
         ? ''
         : (base.fragment.startsWith('/') ? base.fragment : '/${base.fragment}');
-    final fragInterno = frag.isNotEmpty && _rutasInternas.contains(_primero(frag));
+    final fragInterno =
+        frag.isNotEmpty && _rutasInternas.contains(_primero(frag));
 
     if (base.path.isNotEmpty &&
         base.path != '/' &&
@@ -213,7 +288,14 @@ class DeepLinkService {
   /// que exigir login para ver la ficha de un prestador rompía justo el enlace
   /// que se comparte: el receptor caía en el login. Las rutas personales siguen
   /// pidiendo sesión.
-  static const Set<String> rutasPublicas = {'/provider-detail'};
+  static const Set<String> rutasPublicas = {
+    '/provider-detail',
+    '/auth/login',
+    '/auth/register',
+    '/auth/forgot-password',
+    '/auth/verification-pending',
+    '/bienvenida-invitacion',
+  };
 
   static bool requiereSesion(String ruta) => !rutasPublicas.contains(ruta);
 }

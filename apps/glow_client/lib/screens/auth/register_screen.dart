@@ -12,7 +12,9 @@ import '../invite_welcome_screen.dart';
 import '../../services/push_service.dart';
 
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({super.key});
+  const RegisterScreen({super.key, this.initialReferralCode});
+
+  final String? initialReferralCode;
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -36,7 +38,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
   /// abrir el enlace `?ref=`: quien ya tenía la app instalada, o recibía el
   /// código de viva voz, no podía usarlo en ningún sitio y esa invitación se
   /// perdía para siempre.
-  final _refCtrl = TextEditingController(text: _codigoDelEnlace());
+  late final _refCtrl = TextEditingController(
+    text: normalizarCodigoInvitacion(
+      widget.initialReferralCode?.trim().isNotEmpty == true
+          ? widget.initialReferralCode
+          : _codigoDelEnlace(),
+    ),
+  );
 
   /// Código guardado en la bienvenida de la invitación. Se carga al abrir.
   bool _codigoDeLaBienvenidaCargado = false;
@@ -234,8 +242,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Widget _buildFormCard(BuildContext context) {
-      final t = context.glowTokens;
-      final l10n = glow_l10n.AppLocalizations.of(context)!;
+    final t = context.glowTokens;
+    final l10n = glow_l10n.AppLocalizations.of(context)!;
 
     return Container(
       width: double.infinity,
@@ -296,9 +304,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 color: t.brandPrimary,
                 size: 20,
               ),
-              validator: (v) => v!.isEmpty
-                  ? l10n.registerFullNameError
-                  : null,
+              validator: (v) => v!.isEmpty ? l10n.registerFullNameError : null,
               style: context.bodyContext,
             ),
 
@@ -314,9 +320,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 color: t.brandPrimary,
                 size: 20,
               ),
-              validator: (v) => v!.isEmpty
-                  ? l10n.registerEmailError
-                  : null,
+              validator: (v) => v!.isEmpty ? l10n.registerEmailError : null,
               style: context.bodyContext,
             ),
 
@@ -345,9 +349,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   () => _obscurePassword = !_obscurePassword,
                 ),
               ),
-              validator: (v) => v!.length < 6
-                  ? l10n.registerPasswordError
-                  : null,
+              validator: (v) =>
+                  v!.length < 6 ? l10n.registerPasswordError : null,
               style: context.bodyContext,
             ),
 
@@ -415,8 +418,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text('Acepto los ',
-                            style: context.bodyContext
-                                .copyWith(fontSize: 12.5)),
+                            style:
+                                context.bodyContext.copyWith(fontSize: 12.5)),
                         GestureDetector(
                           onTap: () => launchUrl(
                               Uri.parse('https://glowapp-client.web.app/terms'),
@@ -429,11 +432,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   decoration: TextDecoration.underline)),
                         ),
                         Text(' y la ',
-                            style: context.bodyContext
-                                .copyWith(fontSize: 12.5)),
+                            style:
+                                context.bodyContext.copyWith(fontSize: 12.5)),
                         GestureDetector(
                           onTap: () => launchUrl(
-                              Uri.parse('https://glowapp-client.web.app/privacy'),
+                              Uri.parse(
+                                  'https://glowapp-client.web.app/privacy'),
                               mode: LaunchMode.externalApplication),
                           child: Text('política de privacidad',
                               style: context.bodyContext.copyWith(
@@ -542,7 +546,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 SliverToBoxAdapter(
                   child: _buildHero(context),
                 ),
-
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
                   sliver: SliverToBoxAdapter(

@@ -11,14 +11,11 @@ class LocationService {
       }
 
       LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) {
-          return null;
-        }
-      }
-
-      if (permission == LocationPermission.deniedForever) {
+      // Esta API la usan pasos opcionales (análisis biométrico y UV), no una
+      // acción explícita de ubicación. Nunca abrir aquí el diálogo del SO:
+      // pedir permiso pertenece a `solicitarUbicacion()` desde su botón.
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
         return null;
       }
 

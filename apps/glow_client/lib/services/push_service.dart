@@ -31,13 +31,16 @@ class PushService {
   static final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
 
-  /// Pide permiso, obtiene el token y lo registra en el backend.
-  /// Se llama después del login: sin usuario no hay a quién notificar.
+  /// Registra token solo si notificaciones ya están autorizadas.
+  /// La solicitud del permiso se reserva para una acción explícita del usuario.
   ///
   /// [forzar] reintenta aunque ya se haya intentado antes: lo usa el botón
   /// manual de Ajustes, porque Chrome ignora una petición de permiso que no
   /// viene de un gesto del usuario y no muestra ningún diálogo.
-  static Future<void> iniciar({bool forzar = false}) async {
+  static Future<void> iniciar({
+    bool forzar = false,
+    bool solicitarPermiso = false,
+  }) async {
     if (_listo && !forzar) return;
     if (!DefaultFirebaseOptions.estaConfigurado) {
       debugPrint('PushService: Firebase sin configurar en este build');
@@ -48,9 +51,17 @@ class PushService {
       if (kIsWeb) await _registrarServiceWorker();
 
       final messaging = FirebaseMessaging.instance;
-      final permisos = await messaging.requestPermission();
-      if (permisos.authorizationStatus == AuthorizationStatus.denied) {
-        debugPrint('PushService: permiso denegado');
+      var permisos = await messaging.getNotificationSettings();
+      if (solicitarPermiso &&
+          permisos.authorizationStatus != AuthorizationStatus.authorized &&
+          permisos.authorizationStatus != AuthorizationStatus.provisional) {
+        permisos = await messaging.requestPermission();
+      }
+      if (permisos.authorizationStatus != AuthorizationStatus.authorized &&
+          permisos.authorizationStatus != AuthorizationStatus.provisional) {
+        // No mostrar el prompt en arranque/login. El usuario puede habilitarlo
+        // desde Ajustes, donde la solicitud sí responde a una acción explícita.
+        debugPrint('PushService: permiso aún no concedido; se omite registro');
         return;
       }
 
@@ -96,7 +107,8 @@ class PushService {
 
       // El token rota: sin esto las notificaciones dejan de llegar en silencio.
       messaging.onTokenRefresh.listen(_registrar);
-      FirebaseMessaging.onMessage.listen((message) => _enPrimerPlano(message, messaging));
+      FirebaseMessaging.onMessage
+          .listen((message) => _enPrimerPlano(message, messaging));
     } catch (_) {
       debugPrint('PushService: inicialización fallida');
     }
@@ -123,7 +135,7 @@ class PushService {
 
   /// Activa las notificaciones desde un gesto del usuario (Ajustes).
   static Future<bool> activarDesdeBoton() async {
-    await iniciar(forzar: true);
+    await iniciar(forzar: true, solicitarPermiso: true);
     final estado = await estadoPermiso();
     return estado == AuthorizationStatus.authorized ||
         estado == AuthorizationStatus.provisional;

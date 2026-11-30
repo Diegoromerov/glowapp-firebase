@@ -60,12 +60,14 @@ void main() {
       expect(d.aviso, contains('prestadores'));
     });
 
-    test('enlace desconocido se ignora (antes sacaba al usuario de la app)', () {
+    test('enlace desconocido se ignora (antes sacaba al usuario de la app)',
+        () {
       // Cambió a propósito: devolver `/home` con aviso hacía que, sin sesión,
       // el host terminara en pushNamedAndRemoveUntil('/auth/login'). Un enlace
       // roto no debe expulsar a nadie.
       expect(
-        DeepLinkService.mapear(Uri.parse('https://glowapp-client.web.app/algo-raro')),
+        DeepLinkService.mapear(
+            Uri.parse('https://glowapp-client.web.app/algo-raro')),
         isNull,
       );
     });
@@ -85,8 +87,7 @@ void main() {
     // fragmento (ruta interna) tapaba el path del enlace.
     test('el path manda cuando el fragmento es una ruta interna', () {
       final d = DeepLinkService.mapear(
-        Uri.parse(
-            'https://glowapp-client.web.app/provider-detail/3#/home'),
+        Uri.parse('https://glowapp-client.web.app/provider-detail/3#/home'),
       );
       expect(d, isNotNull, reason: 'el enlace no puede perderse');
       expect(d!.ruta, '/provider-detail');
@@ -95,16 +96,47 @@ void main() {
 
     test('una ruta interna con path vacío no es un enlace', () {
       expect(
-        DeepLinkService.mapear(Uri.parse('https://glowapp-client.web.app/#/home')),
+        DeepLinkService.mapear(
+            Uri.parse('https://glowapp-client.web.app/#/home')),
         isNull,
       );
     });
 
     test('la ficha del prestador es pública; lo personal pide sesión', () {
       expect(DeepLinkService.requiereSesion('/provider-detail'), isFalse,
-          reason: 'el catálogo es público: el receptor del share no tiene cuenta');
+          reason:
+              'el catálogo es público: el receptor del share no tiene cuenta');
       expect(DeepLinkService.requiereSesion('/booking-tracking'), isTrue);
       expect(DeepLinkService.requiereSesion('/my-bookings'), isTrue);
+    });
+
+    test('los enlaces a autenticación abren la ruta pública correcta', () {
+      final register = DeepLinkService.mapear(Uri.parse(
+        'https://glowapp-client.web.app/auth/register?ref=GLOW927E',
+      ));
+      expect(register?.ruta, '/auth/register');
+      expect(register?.argumentos['ref'], 'GLOW927E');
+      expect(DeepLinkService.requiereSesion(register!.ruta), isFalse);
+
+      final login = DeepLinkService.mapear(Uri.parse('glowapp://auth/login'));
+      expect(login?.ruta, '/auth/login');
+      expect(DeepLinkService.requiereSesion(login!.ruta), isFalse);
+
+      final recovery = DeepLinkService.mapear(Uri.parse(
+        'https://glowapp-client.web.app/auth/forgot-password',
+      ));
+      expect(recovery?.ruta, '/auth/forgot-password');
+      expect(DeepLinkService.requiereSesion(recovery!.ruta), isFalse);
+    });
+
+    test('el enlace de invitación móvil conserva su código en la bienvenida',
+        () {
+      final invite = DeepLinkService.mapear(
+        Uri.parse('glowapp://invite?ref=GLOW927E'),
+      );
+      expect(invite?.ruta, '/bienvenida-invitacion');
+      expect(invite?.argumentos['codigoInicial'], 'GLOW927E');
+      expect(DeepLinkService.requiereSesion(invite!.ruta), isFalse);
     });
   });
 
@@ -116,19 +148,25 @@ void main() {
       '/#/home',
       '/#/auth/login',
       '/#/auth/register',
+      '/#/auth/forgot-password',
+      '/#/auth/verification-pending',
       '/#/chat',
       '/#/store',
       '/#/my-bookings',
       '/#/profile',
+      '/#/invite',
       '/#/ideas/welcome',
     ]) {
       test('ignora $ruta', () {
-        expect(DeepLinkService.mapear(Uri.parse('https://glowapp-client.web.app$ruta')),
+        expect(
+            DeepLinkService.mapear(
+                Uri.parse('https://glowapp-client.web.app$ruta')),
             isNull);
       });
     }
 
-    test('un enlace desconocido se ignora en vez de sacar al usuario de la app', () {
+    test('un enlace desconocido se ignora en vez de sacar al usuario de la app',
+        () {
       expect(
         DeepLinkService.mapear(
             Uri.parse('https://glowapp-client.web.app/#/no-existe')),
@@ -161,7 +199,8 @@ void main() {
       DeepLinkService.fijarUrlDeArranqueParaPruebas(
           Uri.parse('http://localhost:8099/#/home'));
       final inicial = DeepLinkService.inicialWeb();
-      expect(inicial == null || DeepLinkService.mapear(inicial) == null, isTrue);
+      expect(
+          inicial == null || DeepLinkService.mapear(inicial) == null, isTrue);
       DeepLinkService.fijarUrlDeArranqueParaPruebas(null);
     });
   });

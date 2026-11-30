@@ -105,14 +105,14 @@ void main() async {
       );
 
   // Inicializar Firebase (solo si está configurado)
-    try {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
-    } catch (e) {
-      // Log error but don't crash - PushService will handle missing config
-      debugPrint('Firebase initializeApp error (non-fatal): $e');
-    }
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (e) {
+    // Log error but don't crash - PushService will handle missing config
+    debugPrint('Firebase initializeApp error (non-fatal): $e');
+  }
 
   // Inicializar servicios core
   await AudienceService.init();
@@ -262,21 +262,22 @@ class GlowClientApp extends ConsumerWidget {
           children: [
             Column(
               children: [
-          // Ítem 21: la franja solo ocupa alto cuando de verdad no hay red.
-          const FranjaConexion(),
-          Expanded(
-            // Ítem 79: la política de versión mínima la publica /api/health y
-            // existía AppUpdateGate, pero no estaba montado en ninguna parte:
-            // el backend podía exigir una versión y la app nunca se enteraba.
-            // Es fail-open: si el chequeo falla, no bloquea el arranque.
-            child: AppUpdateGate(
-              navigatorKey: GlowGuideService.instance.navigatorKey,
-              child: DeepLinkHost(
-                child: GlowGuideHost(child: child ?? const SizedBox.shrink()),
-              ),
-            ),
-          ),
-        ],
+                // Ítem 21: la franja solo ocupa alto cuando de verdad no hay red.
+                const FranjaConexion(),
+                Expanded(
+                  // Ítem 79: la política de versión mínima la publica /api/health y
+                  // existía AppUpdateGate, pero no estaba montado en ninguna parte:
+                  // el backend podía exigir una versión y la app nunca se enteraba.
+                  // Es fail-open: si el chequeo falla, no bloquea el arranque.
+                  child: AppUpdateGate(
+                    navigatorKey: GlowGuideService.instance.navigatorKey,
+                    child: DeepLinkHost(
+                      child: GlowGuideHost(
+                          child: child ?? const SizedBox.shrink()),
+                    ),
+                  ),
+                ),
+              ],
             ),
             // Tarjeta de invitación: contenido, no overlay. Se pinta encima del
             // inicio sin Navigator ni hoja modal, que fueron las dos vías que
@@ -336,21 +337,33 @@ class GlowClientApp extends ConsumerWidget {
         // tarjetas son de marca clara, y con el tema oscuro de Hombres los campos
         // (que sí resuelven por token) quedaban negros sobre tarjeta blanca.
         '/auth/login': (_) => _authSiempreClaro(const LoginScreen()),
-        '/auth/register': (_) => _authSiempreClaro(const RegisterScreen()),
+        '/auth/register': (context) {
+          final args = ModalRoute.of(context)?.settings.arguments
+              as Map<String, dynamic>?;
+          return _authSiempreClaro(RegisterScreen(
+            initialReferralCode: args?['ref']?.toString(),
+          ));
+        },
         // Compatibilidad con enlaces antiguos: la app cliente ya no requiere
         // el onboarding de negocio y aterriza directamente en el catálogo.
         '/auth/onboarding': (_) => const ProvidersScreen(),
-        '/auth/forgot-password':
-            (_) => _authSiempreClaro(const ForgotPasswordScreen()),
-        '/auth/verification-pending':
-            (_) => _authSiempreClaro(const VerificationPendingScreen()),
+        '/auth/forgot-password': (_) =>
+            _authSiempreClaro(const ForgotPasswordScreen()),
+        '/auth/verification-pending': (_) =>
+            _authSiempreClaro(const VerificationPendingScreen()),
 
         // Home / Navegación principal
         '/home': (_) => const ProvidersScreen() as Widget,
 
         // Bienvenida de una invitación: se ve ANTES del inicio, con el código
         // ya puesto. Al continuar guarda el código y sigue al inicio normal.
-        '/bienvenida-invitacion': (_) => const InviteWelcomeScreen(),
+        '/bienvenida-invitacion': (context) {
+          final args = ModalRoute.of(context)?.settings.arguments
+              as Map<String, dynamic>?;
+          return InviteWelcomeScreen(
+            codigoInicial: args?['codigoInicial']?.toString(),
+          );
+        },
 
         // Mis Reservas
         '/my-bookings': (_) => const ClientBookingsScreen(),
@@ -400,8 +413,11 @@ class GlowClientApp extends ConsumerWidget {
         final nombre = (settings.name ?? '').split('?').first;
         switch (nombre) {
           case '/register':
+            final args = settings.arguments as Map<String, dynamic>?;
             return MaterialPageRoute(
-              builder: (_) => const RegisterScreen(),
+              builder: (_) => RegisterScreen(
+                initialReferralCode: args?['ref']?.toString(),
+              ),
               settings: settings,
             );
           case '/chat/detail':
@@ -507,8 +523,7 @@ class GlowClientApp extends ConsumerWidget {
           // `/api/providers/` y pantalla en blanco.
           case final String ruta when ruta.startsWith('/provider-detail'):
             final args = settings.arguments as Map<String, dynamic>?;
-            final partes =
-                ruta.split('/').where((p) => p.isNotEmpty).toList();
+            final partes = ruta.split('/').where((p) => p.isNotEmpty).toList();
             final idDeLaRuta = partes.length > 1 ? partes.last : '';
             return MaterialPageRoute(
               builder: (_) => ProviderDetailScreen(

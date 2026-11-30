@@ -4,8 +4,8 @@
     "public": "build/web",
     "ignore": [
       "firebase.json",
-      "**/.*",
-      "**/node_modules/**"
+      "**/node_modules/**",
+      "**/.last_build_id"
     ],
     "rewrites": [
       {
