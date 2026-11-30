@@ -56,27 +56,27 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Catalog reads are public; catalog changes go through the API.
+    // Catalog reads and changes go through the API, which returns public fields only.
     match /services/{serviceId} {
-      allow read: if true;
+      allow read: if false;
       allow write: if false;
     }
 
     // Provider profiles are managed by trusted server workflows.
     match /providers/{providerId} {
-      allow read: if true;
+      allow read: if false;
       allow write: if false;
     }
 
     // Products are managed by trusted server workflows.
     match /products/{productId} {
-      allow read: if true;
+      allow read: if false;
       allow write: if false;
     }
 
     // Reviews are submitted and moderated through the API.
     match /reviews/{reviewId} {
-      allow read: if true;
+      allow read: if false;
       allow write: if false;
     }
 
@@ -110,10 +110,9 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Academy content - public read for published, enrolled users read all
+    // Academy content is read through the API, which applies publication policy.
     match /academy_courses/{courseId} {
-      allow read: if resource.data.published == true ||
-        (request.auth != null && request.auth.uid in resource.data.enrolledUsers);
+      allow read: if false;
       allow write: if false;
     }
 
