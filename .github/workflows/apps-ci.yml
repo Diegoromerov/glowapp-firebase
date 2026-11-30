@@ -225,6 +225,7 @@ jobs:
         with:
           name: glow-client-web
           path: apps/glow_client/build/web/
+          include-hidden-files: true
           retention-days: 1
 
   # ───────────────────────────────────────────────────────────────────────────
