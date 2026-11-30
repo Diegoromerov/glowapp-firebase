@@ -698,3 +698,9 @@ en 076).
 - La condición `IS NOT FALSE` conserva cuentas históricas con `is_active = NULL` y rechaza las que fueron desactivadas explícitamente.
 - Es una función idempotente, sin cambios de datos. La lista de arranque la aplica después de la migración 125 en bases existentes y nuevas.
 
+## 211: evidencia de aceptación de términos del cliente
+
+- Añade versión de términos a la auditoría de usuarios y garantiza `user_consents` en bases QA nuevas y existentes.
+- La aceptación del cliente se escribe dentro de la transacción de creación de cuenta; cualquier error revierte ambas escrituras.
+- Es aditiva e idempotente; no altera registros existentes.
+

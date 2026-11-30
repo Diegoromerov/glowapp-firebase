@@ -26,6 +26,8 @@ describe('POST /api/auth/register', () => {
       .mockResolvedValueOnce({
         rows: [{ id: 10, nombre: 'Prueba', email: 'p@test.local', rol: 'CLIENTE', onboarding_completo: true }],
       })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
       .mockResolvedValue({ rows: [], rowCount: 1 });
   });
 
@@ -34,6 +36,8 @@ describe('POST /api/auth/register', () => {
       full_name: 'Prueba',
       email: 'p@test.local',
       password: 'ClaveLarga123!',
+      acepta_terminos: true,
+      version_terminos: '2026-11-29',
     });
 
     expect(res.status).toBe(201);
@@ -43,5 +47,16 @@ describe('POST /api/auth/register', () => {
     expect(sql).toMatch(/tenant_id/);
     // La misma regla que usa createOrder como respaldo: inquilino de plataforma.
     expect(sql).toMatch(/app_platform_tenant_id\(\)/);
+    expect(pool.query.mock.calls[1][0]).toMatch(/terminos_accepted_at/);
+    expect(pool.query.mock.calls[1][1]).toEqual([10, expect.any(String), '2026-11-29']);
+    expect(pool.query.mock.calls[2][0]).toMatch(/INSERT INTO user_consents/);
+  });
+
+  test('rechaza cliente que no aporta aceptación explícita', async () => {
+    const res = await request(app).post('/register').send({
+      full_name: 'Prueba', email: 'p@test.local', password: 'ClaveLarga123!',
+    });
+    expect(res.status).toBe(400);
+    expect(pool.query).not.toHaveBeenCalled();
   });
 });

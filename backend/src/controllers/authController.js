@@ -65,9 +65,14 @@ exports.register = async (req, res) => {
     const validRoles = ['CLIENTE', 'PRESTADOR', 'SALON'];
     const userRole = (role && validRoles.includes(role.toUpperCase())) ? role.toUpperCase() : 'CLIENTE';
     const onboarding = (userRole === 'CLIENTE'); // true para cliente, false para prestador/salón
+    if (userRole === 'CLIENTE' && data.acepta_terminos !== true) {
+      return res.status(400).json({ error: 'Debes aceptar los términos y condiciones.' });
+    }
+    const termsVersion = userRole === 'CLIENTE' ? '2026-11-29' : null;
+    const termsIp = req.ip || req.socket?.remoteAddress || null;
 
-    const result = await tenantRouting.runAsSystem({ pool }, (c) =>
-      c.query(
+    const result = await tenantRouting.runAsSystem({ pool }, async (c) => {
+      const created = await c.query(
         // tenant_id NO puede quedar NULL: `authMiddleware` sólo fija el contexto de
         // inquilino cuando el usuario tiene uno, y sin contexto las políticas RLS
         // de la 068 devuelven 0 filas en toda tabla con tenant_id. Un recién
@@ -91,8 +96,22 @@ exports.register = async (req, res) => {
           huellasDePeticion(req).ipHash,
           huellasDePeticion(req).deviceHash,
         ]
-      )
-    );
+      );
+      if (userRole === 'CLIENTE') {
+        await c.query(
+          `UPDATE usuarios
+           SET terminos_accepted_at = NOW(), terminos_ip = $2, terminos_version = $3
+           WHERE id = $1`,
+          [created.rows[0].id, termsIp, termsVersion],
+        );
+        await c.query(
+          `INSERT INTO user_consents (user_id, consent_type, granted, granted_at)
+           VALUES ($1, 'terms', TRUE, NOW())`,
+          [created.rows[0].id],
+        );
+      }
+      return created;
+    });
 
     const user = result.rows[0];
 
@@ -107,20 +126,6 @@ exports.register = async (req, res) => {
       } catch (e) {
         console.warn('⚠️ No se pudo atribuir el referido:', e.message);
       }
-    }
-
-    // Ítem 43: dejar constancia de la aceptación de términos en el registro.
-    // `user_consents` no tiene CHECK sobre el tipo (verificado en producción),
-    // así que 'terms' entra sin migración. Si falla no se bloquea el registro:
-    // el usuario ya existe y perderlo por una fila de auditoría sería peor.
-    try {
-      await pool.query(
-        `INSERT INTO user_consents (user_id, consent_type, granted, granted_at)
-         VALUES ($1, 'terms', $2, NOW())`,
-        [user.id, true],
-      );
-    } catch (e) {
-      console.warn('⚠️ No se pudo registrar la aceptación de términos:', e.message);
     }
 
     // El perfil SaaS nace al crear una sede. No crear aquí un perfil huérfano:

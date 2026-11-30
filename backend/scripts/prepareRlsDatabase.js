@@ -34,6 +34,7 @@ const MIGRACIONES_BASE_NUEVA = [
 '010_implement_glowstore_schema.sql',
 // Completar columnas que producción tiene y esta cadena no creaba (005/012/015/016/027/060/086/087).
 '005_add_terminos_acceptance.sql',
+'211_client_terms_acceptance_version.sql',
 '002_ai_history.sql',
 '012_skincare_planner_reengineering.sql',
 '015_colorimetria_quota_and_palette.sql',
@@ -190,6 +191,9 @@ const MIGRACIONES_BASE_NUEVA = [
 const MIGRACIONES_ARRANQUE = [
 
   'init.sql',
+
+  '005_add_terminos_acceptance.sql',
+  '211_client_terms_acceptance_version.sql',
 
   '054_create_core_tables.sql',
 

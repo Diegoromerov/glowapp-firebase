@@ -105,6 +105,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ref: normalizarCodigoInvitacion(_refCtrl.text).isEmpty
             ? _codigoDelEnlace()
             : normalizarCodigoInvitacion(_refCtrl.text),
+        aceptaTerminos: _aceptaTerminos,
+        versionTerminos: '2026-11-29',
       );
 
       if (success) {

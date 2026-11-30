@@ -48,6 +48,17 @@ describe('registerSchema', () => {
     expect(r.success).toBe(true);
     expect(r.data.email).toBe('ana@glow.app');
   });
+
+  test('acepta y valida el acuse de términos y su versión', () => {
+    expect(ok(registerSchema, {
+      full_name: 'Ana', email: 'ana@glow.app', password: 'secreta1',
+      acepta_terminos: true, version_terminos: '2026-11-29',
+    })).toBe(true);
+    expect(ok(registerSchema, {
+      full_name: 'Ana', email: 'ana@glow.app', password: 'secreta1',
+      acepta_terminos: 'true',
+    })).toBe(false);
+  });
 });
 
 describe('loginSchema', () => {

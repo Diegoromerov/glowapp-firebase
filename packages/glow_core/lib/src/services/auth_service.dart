@@ -134,7 +134,8 @@ class AuthService {
   }
 
   static Future<bool> register(String fullName, String email, String password,
-      String? phone, String role, {String? ref}) async {
+      String? phone, String role,
+      {String? ref, bool aceptaTerminos = false, String? versionTerminos}) async {
     final baseUrl = await getBaseUrl();
     final response = await http.post(
       Uri.parse('$baseUrl/api/auth/register'),
@@ -145,6 +146,8 @@ class AuthService {
         'password': password,
         'phone': phone,
         'role': role,
+        'acepta_terminos': aceptaTerminos,
+        if (versionTerminos != null) 'version_terminos': versionTerminos,
         // Código de invitación (`?ref=`). El backend lo ignora si es inválido.
         if (ref != null && ref.trim().isNotEmpty) 'ref': ref.trim(),
       }),
