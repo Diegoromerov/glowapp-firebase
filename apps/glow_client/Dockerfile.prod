@@ -3,23 +3,18 @@ FROM ghcr.io/cirruslabs/flutter:3.44.0 AS builder
 
 WORKDIR /app
 
-# Resolver las dependencias del workspace raíz, incluido Melos local.
-COPY pubspec.yaml pubspec.lock ./
-RUN dart pub get
-
-# Copiar archivos de dependencias primero para cache
+# Resolver la dependencia path antes del código para aprovechar la caché.
 COPY packages/glow_core/pubspec.yaml ./packages/glow_core/pubspec.yaml
 COPY apps/glow_client/pubspec.yaml ./apps/glow_client/pubspec.yaml
-COPY melos.yaml ./melos.yaml
-
-# Instalar melos y bootstrap
-RUN dart pub global activate melos 6.2.0
-ENV PATH="$PATH:/root/.pub-cache/bin"
-RUN melos bootstrap
+RUN cd apps/glow_client && flutter pub get
 
 # Copiar código fuente
 COPY packages/glow_core ./packages/glow_core
 COPY apps/glow_client ./apps/glow_client
+
+# Regenerar el package config con el árbol Linux completo para que el build no
+# reutilice rutas locales obsoletas de glow_core.
+RUN cd apps/glow_client && flutter pub get
 
 # Build Flutter Web con variables de entorno
 ARG FIREBASE_API_KEY
@@ -33,7 +28,7 @@ ARG FIREBASE_IOS_APP_ID
 ARG API_URL=https://qa-api-unconfigured.invalid
 ARG APP_AUDIENCE=client
 
-RUN cd apps/glow_client && flutter build web --release --no-web-resources-cdn \
+RUN cd apps/glow_client && flutter build web --release --no-pub --no-web-resources-cdn \
     --dart-define=FIREBASE_API_KEY=${FIREBASE_API_KEY} \
     --dart-define=FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID} \
     --dart-define=FIREBASE_MESSAGING_SENDER_ID=${FIREBASE_MESSAGING_SENDER_ID} \
