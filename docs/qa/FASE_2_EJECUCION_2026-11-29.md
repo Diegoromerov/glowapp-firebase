@@ -3,7 +3,7 @@
 **Fecha:** 29 de noviembre de 2026 (America/Bogota)  
 **Repositorio cliente:** `Diegoromerov/glowapp-firebase`  
 **Alcance:** `apps/glow_client` y `packages/glow_core`; contratos backend consultados en modo lectura en `Diegoromerov/belleza-app`.  
-**Estado:** revisión estática en curso (revalidada 29 de noviembre de 2026, 12:18 America/Bogota). No se hicieron solicitudes autenticadas ni se usaron cuentas reales; ambas URLs candidatas a staging siguen respondiendo `env=production`. La parte dinámica queda pendiente de aislamiento comprobable y cuenta QA descartable.
+**Estado:** auditoría de fase 2 en curso; revisión estática y ciclos dinámicos limitados de registro, sesión y privacidad en Railway `qa-isolated`, siempre con cuentas descartables. No se usaron cuentas reales. Ver las actualizaciones con fechas 29 y 30 de noviembre al final de este informe; los hallazgos y componentes ajenos al alcance probado siguen pendientes.
 
 ## Revisión estática inicial
 
