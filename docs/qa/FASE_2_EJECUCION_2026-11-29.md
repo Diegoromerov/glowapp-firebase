@@ -296,3 +296,7 @@ La inspección del estado remoto no pudo realizarse: Firebase CLI respondió `Au
 El handler global de `FlutterError` en `apps/glow_client/lib/main.dart` llamaba siempre a `FlutterError.presentError(details)`, que imprime la excepción y el stack en consola aun cuando la preferencia de diagnósticos de fallos está desactivada. Esa salida local no pasaba por la redacción del `CrashReportingService` ni por su consentimiento explícito.
 
 Corrección en `main`: la impresión completa se limita a builds de depuración (`kDebugMode`). El reporte al servicio conserva la política de consentimiento existente y no se envía si está apagada. Se amplió `crash_reporting_consent_test.dart`; resultado **4/4**. `flutter analyze --no-pub lib/main.dart` informó solo un warning preexistente (`_StubScreen` sin uso), sin errores. `git diff --check` pasó. No se inspeccionaron reportes de usuarios ni se hicieron solicitudes autenticadas.
+
+## Verificación adicional de rutas y enlaces — 29 de noviembre de 2026
+
+`flutter test --no-pub test/deep_link_service_test.dart test/routes_contract_test.dart` en `apps/glow_client` pasó **25/25**. Los casos cubren que el seguimiento y las rutas personales requieren sesión a través del procesador de deep links, que las fichas públicas siguen accesibles, que links desconocidos no expulsan de la sesión y que las rutas citadas tienen destino registrado. Son pruebas locales de parser/contrato; no demuestran autorización backend ni sustituyen pruebas dinámicas de sesión.
