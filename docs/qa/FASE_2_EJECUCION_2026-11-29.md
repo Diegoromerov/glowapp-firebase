@@ -300,3 +300,11 @@ Corrección en `main`: la impresión completa se limita a builds de depuración 
 ## Verificación adicional de rutas y enlaces — 29 de noviembre de 2026
 
 `flutter test --no-pub test/deep_link_service_test.dart test/routes_contract_test.dart` en `apps/glow_client` pasó **25/25**. Los casos cubren que el seguimiento y las rutas personales requieren sesión a través del procesador de deep links, que las fichas públicas siguen accesibles, que links desconocidos no expulsan de la sesión y que las rutas citadas tienen destino registrado. Son pruebas locales de parser/contrato; no demuestran autorización backend ni sustituyen pruebas dinámicas de sesión.
+
+## Estado de continuación — 29 de noviembre de 2026
+
+Se volvió a consultar Railway: el proyecto `glowapp-qa-audit`, entorno `qa-isolated`, tiene un único servicio (`glow-client-qa`), sin API, base de datos, volúmenes ni buckets; tampoco hay cambios pendientes en el entorno. Su último despliegue reportado es `16d47b96-9c1c-42d5-a2d2-4c36e43a10bb` (SUCCESS), asociado a la rama `qa/glow-client-audit-2026-11-29`. Esto no confirma una cuenta descartable ni un backend aislado. Las pruebas que autentiquen, escriban o borren siguen detenidas.
+
+Se comprobó en `main` la corrección local para el error de consola reportado de CanvasKit/Roboto: `flutter_bootstrap.js` carga CanvasKit y fuentes desde el propio sitio, `nginx.conf` limita fuentes/conexiones a los orígenes definidos, y la fuente Roboto se incorpora al paquete web. La corrección del cliente está presente en `main`; el despliegue actual de Railway, por su referencia de rama y commit, no prueba que esa versión corregida se esté sirviendo en QA. No se hizo despliegue adicional desde esta auditoría ni una verificación visual del navegador.
+
+El checkout de auditoría está limpio y `HEAD` coincide con `origin/main` en `d1b7adf844cb5648baa63d7e16c7a0fee73a18e1`. No surgió un nuevo hallazgo estático confirmado en esta continuación. La fase queda abierta por dependencias de entorno/backend y cuenta QA: crear y verificar API con almacenamiento QA separado, confirmar que el endpoint configurado no apunta a producción, y comprobar una identidad descartable antes de ejecutar registro/login, sesión, preferencias, exportación o borrado.
