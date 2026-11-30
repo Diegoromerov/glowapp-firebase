@@ -95,7 +95,13 @@ La configuración raíz `firebase.client.json` referencia estas reglas e índice
 - Login, registro y recuperación de contraseña pasan por `AuthService` hacia `/api/auth/*`. El controlador del backend guarda `password_hash` con bcrypt en Postgres y firma JWT propios; el middleware verifica esos JWT. El flujo no usa Email/Password de Firebase.
 - Las reglas `firestore-client.rules` existen, pero no se encontró uso directo de Firestore en Cliente ni una publicación de reglas en el workflow de Apps. La configuración activa de reglas no se verificó.
 - Esto es una brecha de implementación respecto a la solicitud previa, no evidencia de un bypass de autorización. No se sustituyó el login ni la base de datos: las cuentas actuales tienen hashes de contraseña en Postgres y una migración requiere un plan de compatibilidad/restablecimiento para no bloquear a usuarios existentes.
-- La CI de la corrida `46381062362` valida análisis y pruebas existentes, pero no prueba inicio de sesión ni persistencia contra Firebase Auth/Firestore.
+- La CI de `46382510252` valida análisis y pruebas existentes, pero no prueba inicio de sesión ni persistencia contra Firebase Auth/Firestore.
+
+## Revalidación de estado — 2026-11-30 (actualización posterior)
+
+- Commit actual de `main`: `ae872d758634c5205043699ccb5deff198d4743e`. El workflow de GitHub Actions `46382510252` terminó en `SUCCESS`; análisis y pruebas de `glow_core`, `glow_provider` y `glow_client` pasaron. Como fue un evento `push`, no compiló ni publicó Firebase Hosting ni el APK.
+- Los checks de Railway asociados al commit están en `success`. En el entorno `qa-isolated`, el despliegue actual de `glow-client-qa` para `ae872d7` y el de `glowapp-api-qa` terminaron en `SUCCESS`; los cinco servicios del entorno están `Online` y no hay trabajo pendiente. Railway muestra tres fallos recientes históricos de `glow-client-qa`, pero no afectan al despliegue activo exitoso.
+- Esto confirma el estado de Railway QA y CI, no el aislamiento Firebase del preview ya publicado. La validación previa de `/__/firebase/init.json` encontró el proyecto live `glowapp-client`; el nuevo staging QA no se ha compilado porque faltan los secretos Firebase QA. Producción Firebase no se desplegó.
 
 ## Pendientes para cerrar fase 3
 
