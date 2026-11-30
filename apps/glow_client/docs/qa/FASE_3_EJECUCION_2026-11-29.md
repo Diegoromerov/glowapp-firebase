@@ -127,3 +127,5 @@ La configuración raíz `firebase.client.json` referencia estas reglas e índice
 
 **Validación de configuración al 2026-11-30:** GitHub CLI muestra el entorno QA aislado, pero no tiene secretos configurados allí. Firebase CLI local no tiene sesión autenticada (`firebase projects:list` devuelve “Failed to authenticate”). Las comprobaciones HTTP a `glowapp-qa-audit.web.app/__/firebase/init.json` y `glowapp-client-qa.web.app/__/firebase/init.json` dieron 404; esto no demuestra por sí solo si existe un sitio sin despliegue. No se ejecutó un deploy Firebase ni se modificaron recursos remotos. Quedan por cargar en el entorno QA los secretos de configuración Firebase Cliente y la cuenta de servicio QA, confirmar/crear el sitio Hosting del proyecto y ejecutar un preview. Hasta completar esa ejecución no se declara aislado ni desplegado el nuevo Hosting QA.
 
+El cambio quedó en `main` como `9384a3b` y la ejecución de GitHub Actions `46389783245` terminó `SUCCESS`: análisis y pruebas de Cliente, Prestador y `glow_core` pasaron. Por ser un `push`, los jobs de build y deploy fueron omitidos; este resultado valida CI, no un nuevo artefacto ni un deploy Firebase.
+
