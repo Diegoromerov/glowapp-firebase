@@ -318,3 +318,9 @@ Se revalidó que el entorno ahora contiene el cliente web y esta base PostgreSQL
 ### Requisito de seguridad antes de desplegar la API QA
 
 La revisión de solo lectura de `Diegoromerov/belleza-app` encontró que `backend/entrypoint.sh` imprime el valor completo de `DATABASE_URL` al log antes de correr migraciones. Esa URL incluye credenciales PostgreSQL, por lo que desplegar el backend tal cual registraría esos secretos en los logs de Railway, visibles para usuarios con acceso al proyecto. No se desplegó ni modificó ese repositorio; el registro queda como dependencia externa que debe corregirse antes de asociar secretos a la API QA. El entrypoint también exige `RLS_ROLE_PASSWORD` y `JWT_SECRET` en el entorno; sus valores QA deben ser nuevos, generados y nunca reutilizados desde producción.
+
+## Hallazgo F2-23 / P1 — release web sin `API_URL` podía usar producción
+
+`ApiService.ensureBaseUrl()` asignaba `productionUrl` a cualquier release web servido desde un origen externo si faltaba `--dart-define=API_URL`; el getter `baseUrl` tenía el mismo fallback. Una build QA incompleta podía por ello enviar llamadas de autenticación/datos al API productivo. Los flujos actuales revisados (`scripts/desplegar-web.sh`, `.github/workflows/apps-ci.yml` y `apps/glow_client/Dockerfile.prod`) proporcionan un `API_URL`, pero esa protección implícita no cubría builds mal configuradas.
+
+Corrección en `main`: ambos caminos ahora lanzan `StateError` en release web cuando falta `API_URL`, antes de seleccionar el host productivo. El fallback previo se conserva en debug. La prueba `packages/glow_core/test/base_url_test.dart` pasó **2/2**; `git diff --check` pasó. El análisis dirigido reporta solo el info preexistente por import redundante `dart:typed_data` en `api_service.dart`. No se probó ni contactó ningún API remoto.

@@ -21,4 +21,35 @@ void main() {
     expect(antes.contains('API_URL'), isTrue,
         reason: 'el error debe decir qué falta en la build');
   });
+
+  test('una build web release sin API_URL no cae al backend productivo', () {
+    final texto = File('lib/src/services/api_service.dart').readAsStringSync();
+
+    final inicioGetter = texto.indexOf('static String get baseUrl');
+    final finGetter = texto.indexOf('static String get _baseUrl', inicioGetter);
+    final inicioEnsure = texto.indexOf('static Future<void> ensureBaseUrl');
+    final inicioSondeo =
+        texto.indexOf('for (final host in _candidateHosts)', inicioEnsure);
+
+    expect(inicioGetter, greaterThan(-1));
+    expect(finGetter, greaterThan(inicioGetter));
+    expect(inicioEnsure, greaterThan(finGetter));
+    expect(inicioSondeo, greaterThan(inicioEnsure));
+
+    final getter = texto.substring(inicioGetter, finGetter);
+    final ensure = texto.substring(inicioEnsure, inicioSondeo);
+    for (final bloque in [getter, ensure]) {
+      final guardiaRelease = bloque.indexOf('if (!kDebugMode)');
+      final fallbackProduccion = bloque.indexOf(
+        bloque == getter
+            ? 'return productionUrl'
+            : '_cachedBaseUrl = productionUrl',
+      );
+      expect(guardiaRelease, greaterThan(-1));
+      expect(fallbackProduccion, greaterThan(guardiaRelease),
+          reason: 'el release debe fallar antes del fallback productivo');
+      expect(bloque.substring(guardiaRelease, fallbackProduccion),
+          contains('throw StateError'));
+    }
+  });
 }

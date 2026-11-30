@@ -44,6 +44,12 @@ class ApiService {
       if (origin.isEmpty || origin.contains('localhost') || origin.contains('127.0.0.1')) {
         return 'http://$_host:8080';
       }
+      if (!kDebugMode) {
+        throw StateError(
+          'Falta --dart-define=API_URL en una build web de release; '
+          'se bloqueó el fallback al backend de producción.',
+        );
+      }
       // El sitio se sirve como estático y NO reescribe /api: pedir
       // https://glowapp-client.web.app/api/... devuelve el index.html con 200 y
       // cualquier respuesta muere en el json.decode. Por eso el login social
@@ -84,6 +90,12 @@ class ApiService {
     if (kIsWeb) {
       final origin = Uri.base.origin;
       if (origin.isNotEmpty && !origin.contains('localhost') && !origin.contains('127.0.0.1')) {
+        if (!kDebugMode) {
+          throw StateError(
+            'Falta --dart-define=API_URL en una build web de release: '
+            'se bloqueó el fallback al backend de producción.',
+          );
+        }
         _cachedBaseUrl = productionUrl;
         return;
       }
