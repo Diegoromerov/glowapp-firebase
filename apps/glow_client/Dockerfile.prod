@@ -15,6 +15,7 @@ COPY apps/glow_client ./apps/glow_client
 # Regenerar el package config con el árbol Linux completo para que el build no
 # reutilice rutas locales obsoletas de glow_core.
 RUN rm -rf apps/glow_client/.dart_tool packages/glow_core/.dart_tool \
+    && rm -f apps/glow_client/pubspec_overrides.yaml \
     && cd apps/glow_client \
     && flutter pub get
 
