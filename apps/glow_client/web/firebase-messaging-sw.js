@@ -36,19 +36,21 @@ const config = {
   appId: params.get('appId') || '',
 };
 
-// La configuración preferida viene de Hosting, que sirve las claves públicas
-// del proyecto en /__/firebase/init.js. Antes solo se usaban los parámetros de
-// la URL: si faltaba uno, el worker se registraba, recibía los push y se
-// quedaba mudo sin avisar.
-try {
-  importScripts('/__/firebase/init.js');
-} catch (e) {
-  console.warn('[sw] sin /__/firebase/init.js:', e && e.message);
-}
-
+// El build pasa la configuración pública del proyecto en la query del
+// service worker. Esta configuración debe ganar en canales preview, porque el
+// Hosting que sirve la página puede pertenecer a otro proyecto Firebase.
+// El init.js reservado del Hosting queda como fallback para registros sin query.
 if (!firebase.apps.length &&
     config.apiKey && config.projectId && config.messagingSenderId && config.appId) {
   firebase.initializeApp(config);
+}
+
+if (!firebase.apps.length) {
+  try {
+    importScripts('/__/firebase/init.js');
+  } catch (e) {
+    console.warn('[sw] sin /__/firebase/init.js:', e && e.message);
+  }
 }
 
 // Con la app inicializada por cualquiera de las dos vías, el manejador se

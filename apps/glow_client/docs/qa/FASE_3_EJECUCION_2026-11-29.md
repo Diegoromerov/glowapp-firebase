@@ -63,6 +63,27 @@ Ejecución de verificación posterior a las correcciones:
 - La lista vigente de secretos de GitHub no contiene `QA_KEYSTORE_BASE64`, `QA_KEYSTORE_PASSWORD`, `QA_KEY_ALIAS` ni `QA_KEY_PASSWORD`; tampoco contiene `KEYSTORE_BASE64` de producción. Por lo tanto, siguen pendientes el APK QA con firma persistente, la instalación y verificación Android, y App Links de live.
 - Esta sesión no pudo ejecutar pruebas interactivas con micrófono en navegador: el controlador de navegador no inicializó. Tampoco tuvo el volumen `D:` montado ni encontró `adb` en PATH, por lo que no se verificó la conexión física Android desde este entorno.
 
+## Aislamiento Firebase en staging — 2026-11-30
+
+La lectura directa de `/__/firebase/init.json` en el canal preview y en el dominio live de Firebase Hosting devuelve `projectId: glowapp-client` y el mismo `appId`. El workflow Cliente también inyectaba los secretos `CLIENT_FIREBASE_*` en todos los canales. Por lo tanto, antes de esta corrección la web QA se inicializaba con el proyecto Firebase live, aunque su API HTTP apuntara al backend QA. Además, el service worker importaba primero `/__/firebase/init.js` del Hosting live, lo que podía inicializar FCM con el proyecto live incluso si la app Flutter recibía configuración QA.
+
+Se corrigió el pipeline y el service worker:
+
+- `preview` y `staging` seleccionan secretos `QA_CLIENT_FIREBASE_*`, `QA_GOOGLE_WEB_CLIENT_ID` y `QA_FCM_VAPID_KEY`; `live` conserva los secretos de producción.
+- Antes de compilar web o APK, el workflow exige que el project ID sea `glowapp-qa-audit`, que existan las configuraciones Web y Android del proyecto y que sus IDs correspondan al sender ID. La compilación se detiene si falta la configuración QA o apunta a otro proyecto.
+- `GOOGLE_SERVICES_JSON` también se selecciona por canal; sin JSON QA, el workflow lo arma con los datos QA verificados.
+- Flutter usa el VAPID seleccionado por canal. El service worker prefiere los parámetros de configuración de la app en su URL y usa `/__/firebase/init.js` solo como fallback.
+
+**Límite actual:** los secretos QA todavía no existen en GitHub Actions, así que no se ha construido ni desplegado un nuevo preview aislado. El preview existente sigue sirviendo el bundle anterior, que apunta a `glowapp-client`, y vence el 2026-12-07. Esta corrección no cambia live ni reemplaza ese canal existente.
+
+## Revisión estática de reglas Firestore del Cliente — 2026-11-30
+
+**Evaluación: 4/5 (riesgo menor).** `firestore-client.rules` toma los roles privilegiados de custom claims, limita el perfil a su propietario/admin, impide cambiar el campo `roles` desde el cliente, cierra escrituras directas de reservas y demás registros de negocio, y tiene denegación por defecto. No se observó un bypass evidente de propiedad o escalamiento de roles en esta lectura estática.
+
+Hallazgo menor: la creación/actualización del perfil propio no valida esquema, tipos ni límites por campo; un usuario autenticado puede guardar contenido arbitrario dentro del límite de tamaño de Firestore. Se recomienda validar campos permitidos y límites una vez cotejados con el modelo de perfil que usa la app.
+
+La configuración raíz `firebase.client.json` referencia estas reglas e índices. El workflow de Apps solo publica Hosting; no se encontró en esa automatización un despliegue de reglas, por lo que la correspondencia entre este archivo y las reglas activas del proyecto no queda verificada. No se modificaron reglas sin evidencia de cuál esquema debe preservarse.
+
 ## Pendientes para cerrar fase 3
 
 1. Cargar una clave QA persistente en GitHub Actions (`QA_KEYSTORE_BASE64`, `QA_KEYSTORE_PASSWORD`, `QA_KEY_ALIAS`, `QA_KEY_PASSWORD`), generar un APK y cotejar su huella contra staging. El workflow ya rechaza builds QA con clave ausente y evita claves aleatorias.

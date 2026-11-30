@@ -194,6 +194,7 @@ jobs:
       FIREBASE_WEB_APP_ID: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_WEB_APP_ID || secrets.QA_CLIENT_FIREBASE_WEB_APP_ID }}
       FIREBASE_ANDROID_APP_ID: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_ANDROID_APP_ID || secrets.QA_CLIENT_FIREBASE_ANDROID_APP_ID }}
       GOOGLE_WEB_CLIENT_ID: ${{ inputs.canal == 'live' && secrets.GOOGLE_WEB_CLIENT_ID || secrets.QA_GOOGLE_WEB_CLIENT_ID }}
+      FCM_VAPID_KEY: ${{ inputs.canal == 'live' && secrets.FCM_VAPID_KEY || secrets.QA_FCM_VAPID_KEY }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1 }
@@ -224,7 +225,7 @@ jobs:
             echo "::error::El canal $BUILD_CHANNEL debe usar Firebase $expected_project; no se permite compilar con otro proyecto."
             exit 1
           fi
-          for name in FIREBASE_API_KEY FIREBASE_MESSAGING_SENDER_ID FIREBASE_WEB_APP_ID FIREBASE_ANDROID_APP_ID GOOGLE_WEB_CLIENT_ID; do
+          for name in FIREBASE_API_KEY FIREBASE_MESSAGING_SENDER_ID FIREBASE_WEB_APP_ID FIREBASE_ANDROID_APP_ID GOOGLE_WEB_CLIENT_ID FCM_VAPID_KEY; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Falta configuración Firebase Cliente para $BUILD_CHANNEL: $name."
               exit 1
@@ -344,7 +345,7 @@ jobs:
             echo "::error::El canal $BUILD_CHANNEL debe usar Firebase $expected_project; no se permite compilar con otro proyecto."
             exit 1
           fi
-          for name in FIREBASE_API_KEY FIREBASE_MESSAGING_SENDER_ID FIREBASE_WEB_APP_ID FIREBASE_ANDROID_APP_ID GOOGLE_WEB_CLIENT_ID; do
+          for name in FIREBASE_API_KEY FIREBASE_MESSAGING_SENDER_ID FIREBASE_WEB_APP_ID FIREBASE_ANDROID_APP_ID GOOGLE_WEB_CLIENT_ID FCM_VAPID_KEY; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Falta configuración Firebase Cliente para $BUILD_CHANNEL: $name."
               exit 1
@@ -412,7 +413,7 @@ jobs:
       - name: Prepare Google Services configuration
         id: gs
         env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON: ${{ inputs.canal == 'live' && secrets.GOOGLE_SERVICES_JSON || secrets.QA_GOOGLE_SERVICES_JSON }}
         run: |
           python3 - <<'PY'
           import json

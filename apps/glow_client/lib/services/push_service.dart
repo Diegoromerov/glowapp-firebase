@@ -24,8 +24,11 @@ import 'push_sw_stub.dart' if (dart.library.js_interop) 'push_sw_web.dart';
 class PushService {
   /// Clave VAPID pública del proyecto (las VAPID son públicas por diseño: el
   /// secreto es la privada, que solo tiene Firebase).
-  static const String _vapidKey =
-      'BPesRggflU9ZV1O0hRwynJoXNEvF3eXUVvhtWZDRoGUOob8dsD-4XS6oX2FIszHQOiRJN8IewGtO4syKTkd3m7s';
+  static const String _vapidKey = String.fromEnvironment(
+    'FCM_VAPID_KEY',
+    defaultValue:
+        'BPesRggflU9ZV1O0hRwynJoXNEvF3eXUVvhtWZDRoGUOob8dsD-4XS6oX2FIszHQOiRJN8IewGtO4syKTkd3m7s',
+  );
 
   static bool _listo = false;
   static final FlutterLocalNotificationsPlugin _localNotifications =
