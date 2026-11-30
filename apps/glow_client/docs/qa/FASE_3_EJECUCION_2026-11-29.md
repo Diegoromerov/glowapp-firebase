@@ -1,6 +1,6 @@
 # Auditoría QA — Fase 3: navegación, enlaces y permisos
 
-Fecha de auditoría: 2026-11-29; validación y despliegue QA: 2026-11-30
+Fecha de auditoría: 2026-11-29; validaciones QA adicionales: 2026-11-30
 Aplicación: GlowApp Cliente (`apps/glow_client`)
 Entorno de referencia: QA aislado en Railway. Este informe no declara un despliegue nuevo a producción.
 
@@ -27,19 +27,23 @@ Revisar enlaces compartidos y rutas de autenticación, el momento en que se soli
 | Despliegue de Railway QA | Aprobado | Commit `5e1c9cb` en `main`; Railway `glow-client-qa` y `glowapp-api-qa` finalizaron en `SUCCESS` en `qa-isolated`. QA respondió HTTP 200 en `/`, `/auth/register?ref=QA-AUDIT`, `/.well-known/assetlinks.json` y `main.dart.js`; el JS incluye la ruta de recuperación de contraseña. |
 | Firebase Hosting staging | Aprobado | Workflow `46358503871`, job `Deploy glow_client` en `SUCCESS`. Preview temporal: [glowapp-client--staging-kqjhojz2.web.app](https://glowapp-client--staging-kqjhojz2.web.app). Con consulta sin caché, `/.well-known/assetlinks.json` respondió HTTP 200, 331 bytes y el JSON esperado. Expira en 7 días. |
 | Digital Asset Links API | Aprobado para dominio QA | Google devuelve una declaración `delegate_permission/common.handle_all_urls` para el dominio staging, paquete `com.glowapp.glow_client` y huella QA configurada. Esto valida la declaración pública; no sustituye la comprobación de huella del APK instalado. |
-| APK Android de QA | No generada | Workflow `46359989451`: firma QA y configuración de Google Services pasaron; `Build Android APK (Release)` permaneció activo más de 13 minutos sin logs parciales y se canceló. No hay APK ni certificado descargable para cotejo. El build web sí terminó en `SUCCESS`. |
+| APK Android de QA | Build correcto; firma no alineada | Workflow `46361607149`, con `deploy=false`: Analyze & Tests, build Web y build APK finalizaron en `SUCCESS`. El artefacto `glow-client-apk` (126.368.146 bytes) se validó con `apksigner`; esquema APK v2 válido, signer `CN=GlowApp QA`. SHA-256 del certificado: `B7:C9:83:4B:EA:2D:14:B2:4F:E0:C0:E0:3D:93:BC:49:41:DC:04:79:C8:89:4A:9B:2E:75:1E:C9:F9:1B:51:62`. |
+| Coincidencia de firma y Android App Links | No aprobada | La huella del APK anterior no coincide con la única huella publicada en `assetlinks.json` (`89:3D:C1:98:B2:5F:CA:50:01:BA:16:FA:6B:D5:6E:81:64:67:60:C4:2B:25:E1:B9:1E:E8:E7:BA:89:20:8C:BB`). El workflow generaba una clave aleatoria por corrida. Por lo tanto, la declaración HTTP y Digital Asset Links API no prueban que ese APK pueda verificar App Links en Android. |
+| Firma QA persistente | Pendiente | No existen los secretos `QA_KEYSTORE_BASE64`, `QA_KEYSTORE_PASSWORD`, `QA_KEY_ALIAS` ni `QA_KEY_PASSWORD` en Actions. Se cambió el workflow para exigir una firma QA persistente en canales no live y no generar otra clave efímera. Hasta cargar esos cuatro secretos, el siguiente build APK QA debe fallar con un mensaje explícito. |
 | App Links en producción | Pendiente | `https://glowapp-client.web.app/.well-known/assetlinks.json` todavía devuelve `[]`. No se ejecutó el canal `live`; no se afirma que esté publicado en producción. |
-| Verificación Android instalada | No verificada | No se encontró `adb` ni dispositivo/emulador. La huella QA es efímera; no se afirma que coincida con Play App Signing. |
+| Firma Android live | Pendiente y bloqueante | `gh secret list` muestra `KEYSTORE_PASSWORD`, `KEY_ALIAS` y `KEY_PASSWORD`, pero no `KEYSTORE_BASE64`. No se verificó una llave de Play App Signing ni se debe usar la huella QA como firma live. |
+| Verificación Android instalada | No verificada | No se encontró `adb` ni dispositivo/emulador. El APK disponible está firmado con una clave efímera y no coincide con la declaración staging; no usarlo para certificar App Links o actualizaciones de QA. |
 | Permisos dinámicos en Android/iOS | No verificados en dispositivo | Se verificó el flujo en código, pero no una matriz del SO en hardware o emuladores. |
 | iOS Universal Links | Pendiente de alcance | No se confirmó entitlement `associated-domains`; depende de confirmar distribución iOS. |
 
 ## Estado de despliegue
 
-Los commits `5e1c9cb` (correcciones de fase 3), `6847642` (copiar el asset al build Flutter) y `c6c63b6` (incluir dotfiles en el artefacto) están en `main`. El primero quedó desplegado en Railway QA. El workflow manual publicó el canal temporal Firebase `staging`; verificación HTTP con parámetro anti-cache mostró el JSON completo. El workflow acabó como `cancelled` porque se detuvo el job de APK QA que seguía ejecutándose; los jobs de Analyze & Tests, build web y deploy staging finalizaron en `SUCCESS`. Producción sigue respondiendo `[]`. El JSON de QA usa una huella de firma QA y no prueba la huella de Play ni la verificación en una app instalada.
+Los commits `5e1c9cb` (correcciones de fase 3), `6847642` (copiar el asset al build Flutter) y `c6c63b6` (incluir dotfiles en el artefacto) están en `main`. El primero quedó desplegado en Railway QA. El workflow `46358503871` publicó el canal temporal Firebase `staging`; su `.well-known/assetlinks.json` devolvió HTTP 200 y el contenido esperado. El workflow `46361607149` se ejecutó con `deploy=false`; Analyze & Tests, build Web y APK pasaron, sin publicar. Sin embargo, `apksigner` comprobó que el APK usa la huella `B7:C9:…:51:62`, que no es la única huella declarada para staging (`89:3D:…:8C:BB`). El build se firmó con una clave QA generada para esa corrida. Producción sigue respondiendo `[]`. No se desplegó live.
 
 ## Pendientes para cerrar fase 3
 
-1. Confirmar la huella de firma Android de distribución (Play App Signing si aplica), actualizar el JSON con esa huella y ejecutar el workflow `live` cuando esté validada; producción actualmente devuelve `[]`.
-2. Confirmar la huella de firma de la distribución Android (Play App Signing si aplica) y alinear el archivo publicado.
-3. Resolver la demora del job Android release, generar la APK QA y cotejar su certificado con la declaración staging; después instalarla y verificar App Links y permisos en Android real/emulador. Validar iOS Universal Links si iOS entra en el alcance.
-4. Comprobar manualmente mapa, cámara, voz y notificaciones con permisos concedidos, denegados y denegados permanentemente.
+1. Cargar una clave QA persistente en GitHub Actions (`QA_KEYSTORE_BASE64`, `QA_KEYSTORE_PASSWORD`, `QA_KEY_ALIAS`, `QA_KEY_PASSWORD`), generar un APK y cotejar su huella contra staging. El workflow ya rechaza builds QA con clave ausente y evita claves aleatorias.
+2. Separar o seleccionar las declaraciones App Links por canal antes de incluir la huella QA en el archivo compartido: el certificado QA no debe quedar autorizado en el dominio live sin una decisión explícita. Conservar la huella actual `89:3D:…:8C:BB` hasta confirmar su dueño.
+3. Confirmar la huella Android live (Play App Signing si aplica) y configurar `KEYSTORE_BASE64` junto con sus tres credenciales. Ejecutar workflow `live` solo después; hoy producción devuelve `[]` y la firma no está lista.
+4. Instalar el APK QA con `adb` o dispositivo Android y verificar App Links y permisos del SO en estados concedido, denegado y denegado permanentemente. El entorno local de esta sesión no tiene `adb` y dispone de 0,6 GB libres en C.
+5. Comprobar manualmente mapa, cámara, voz y notificaciones. Validar iOS Universal Links si iOS entra en el alcance y se confirma la distribución.

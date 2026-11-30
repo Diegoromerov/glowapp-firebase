@@ -261,13 +261,36 @@ jobs:
           STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          # Todos los canales que no son live son builds QA, aunque se publique
-          # un preview/staging en Firebase. Nunca usar la clave de producción
-          # como requisito para desplegar un canal temporal.
+          QA_KEYSTORE_BASE64: ${{ secrets.QA_KEYSTORE_BASE64 }}
+          QA_STORE_PASSWORD: ${{ secrets.QA_KEYSTORE_PASSWORD }}
+          QA_KEY_ALIAS: ${{ secrets.QA_KEY_ALIAS }}
+          QA_KEY_PASSWORD: ${{ secrets.QA_KEY_PASSWORD }}
+          # Los canales no live requieren una clave QA estable que coincida con
+          # la huella declarada para staging. Nunca generar una clave efímera ni
+          # reutilizar la clave de producción para un build QA.
           QA_BUILD_ONLY: ${{ inputs.canal != 'live' }}
         run: |
           set -euo pipefail
-          if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+          if [[ "$QA_BUILD_ONLY" == "true" ]]; then
+            if [[ -z "$QA_KEYSTORE_BASE64" || -z "$QA_STORE_PASSWORD" || -z "$QA_KEY_ALIAS" || -z "$QA_KEY_PASSWORD" ]]; then
+              echo "::error::Falta la clave QA estable. Configure QA_KEYSTORE_BASE64, QA_KEYSTORE_PASSWORD, QA_KEY_ALIAS y QA_KEY_PASSWORD para compilar Cliente sin reutilizar la clave live."
+              exit 1
+            fi
+            printf '%s' "$QA_KEYSTORE_BASE64" | base64 --decode > android/app/keystore.p12
+            test -s android/app/keystore.p12
+            {
+              echo "storeFile=keystore.p12"
+              echo "storePassword=$QA_STORE_PASSWORD"
+              echo "keyAlias=$QA_KEY_ALIAS"
+              echo "keyPassword=$QA_KEY_PASSWORD"
+              echo "storeType=PKCS12"
+            } > android/app/key.properties
+            chmod 600 android/app/keystore.p12 android/app/key.properties
+          else
+            if [[ -z "$KEYSTORE_BASE64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+              echo "::error::Falta la clave de firma live. Configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS y KEY_PASSWORD antes de compilar o publicar live."
+              exit 1
+            fi
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/keystore.p12
             test -s android/app/keystore.p12
             {
@@ -278,23 +301,6 @@ jobs:
               echo "storeType=PKCS12"
             } > android/app/key.properties
             chmod 600 android/app/keystore.p12 android/app/key.properties
-          elif [[ "$QA_BUILD_ONLY" == "true" ]]; then
-            QA_KEY_PASSWORD="$(openssl rand -hex 24)"
-            keytool -genkeypair -noprompt -keystore android/app/keystore.p12 -storetype PKCS12 \
-              -storepass "$QA_KEY_PASSWORD" -keypass "$QA_KEY_PASSWORD" -alias glowapp-qa \
-              -dname "CN=GlowApp QA, OU=Build, O=GlowApp, C=CO" -validity 365 -keyalg RSA -keysize 2048
-            {
-              echo "storeFile=keystore.p12"
-              echo "storePassword=$QA_KEY_PASSWORD"
-              echo "keyAlias=glowapp-qa"
-              echo "keyPassword=$QA_KEY_PASSWORD"
-              echo "storeType=PKCS12"
-            } > android/app/key.properties
-            chmod 600 android/app/keystore.p12 android/app/key.properties
-            echo "::warning::APK firmado con una clave QA efímera; no sirve para publicar ni actualizar instalaciones firmadas con la clave de producción."
-          else
-            echo "::error::Falta KEYSTORE_BASE64 o sus contraseñas; una build live o con deploy requiere la clave de firma registrada."
-            exit 1
           fi
         working-directory: ${{ github.workspace }}/apps/glow_client
 
