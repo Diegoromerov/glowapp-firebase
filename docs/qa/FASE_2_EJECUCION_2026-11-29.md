@@ -276,3 +276,9 @@ Corrección en `main`: las colecciones de negocio y backend (`bookings`, `servic
 Firebase Emulator Suite local, proyecto demo, pasó **71 aserciones**: creación/actualización/borrado denegados en las 15 colecciones administradas por servidor; lectura propia y pública permitida donde corresponde; lectura privada de otro usuario denegada; rol admin no habilita escrituras desde SDK cliente; perfil propio sigue editable en campos ordinarios y no permite autoasignar admin. No se desplegaron reglas a Firebase. El backend Admin SDK no se ejercitó en este emulador, pero sus escrituras son ajenas a Firestore Security Rules por diseño.
 
 Las pruebas dinámicas de acceso y privacidad continúan detenidas: Railway `qa-isolated` contiene únicamente `glow-client-qa`, sin servicio API/base QA, y sigue pendiente confirmar una cuenta QA descartable.
+
+## Hallazgo F2-20 / P2 — excepción de parseo de caché podía filtrar fragmentos del JSON
+
+`apps/glow_client/lib/screens/providers_screen.dart` imprimía la excepción completa al fallar el parseo de `cached_providers`, guardada en almacenamiento seguro local. El modelo serializa nombre, descripción y coordenadas de prestadores; una comprobación local con Dart confirmó que `FormatException.toString()` incluye el fragmento de texto alrededor del error. En consecuencia, el log podía revelar datos del JSON cacheado en consola de dispositivo.
+
+Corrección en `main`: el `catch` ahora registra un mensaje genérico, sin interpolar la excepción ni el payload. `flutter analyze --no-pub lib/screens/providers_screen.dart` no reportó errores de análisis en esta ruta; informó 52 warnings/infos en el archivo, en líneas preexistentes ajenas a este cambio. `git diff --check` pasó. No se ejecutó una prueba dinámica de cuenta ni se accedió a datos reales.

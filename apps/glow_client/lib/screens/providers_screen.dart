@@ -580,8 +580,10 @@ class _ProvidersScreenState extends State<ProvidersScreen>
           });
         }
       }
-    } catch (e) {
-      debugPrint('Error leyendo caché seguro local: $e');
+    } catch (_) {
+      // FormatException puede incluir fragmentos del JSON cacheado (nombres y
+      // ubicación de prestadores); no enviar ese contenido a los logs.
+      debugPrint('No se pudo leer la caché local de prestadores.');
     }
 
     // 2. Realizar la petición asíncrona de red para actualizar la información (con reintentos y retroceso exponencial)
