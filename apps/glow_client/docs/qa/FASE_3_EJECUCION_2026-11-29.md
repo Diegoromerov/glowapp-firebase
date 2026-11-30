@@ -87,6 +87,16 @@ Hallazgo menor: la creación/actualización del perfil propio no valida esquema,
 
 La configuración raíz `firebase.client.json` referencia estas reglas e índices. El workflow de Apps solo publica Hosting; no se encontró en esa automatización un despliegue de reglas, por lo que la correspondencia entre este archivo y las reglas activas del proyecto no queda verificada. No se modificaron reglas sin evidencia de cuál esquema debe preservarse.
 
+## Flujo real de Auth y Firestore del Cliente — 2026-11-30
+
+**Resultado: brecha funcional frente a la instrucción de usar Firebase Authentication y Firestore.**
+
+- `apps/glow_client/pubspec.yaml` declara `firebase_auth` y `cloud_firestore`, pero una búsqueda de código en `apps/glow_client/lib` y `packages/glow_core/lib` no encontró imports ni llamadas a `FirebaseAuth`/`FirebaseFirestore`.
+- Login, registro y recuperación de contraseña pasan por `AuthService` hacia `/api/auth/*`. El controlador del backend guarda `password_hash` con bcrypt en Postgres y firma JWT propios; el middleware verifica esos JWT. El flujo no usa Email/Password de Firebase.
+- Las reglas `firestore-client.rules` existen, pero no se encontró uso directo de Firestore en Cliente ni una publicación de reglas en el workflow de Apps. La configuración activa de reglas no se verificó.
+- Esto es una brecha de implementación respecto a la solicitud previa, no evidencia de un bypass de autorización. No se sustituyó el login ni la base de datos: las cuentas actuales tienen hashes de contraseña en Postgres y una migración requiere un plan de compatibilidad/restablecimiento para no bloquear a usuarios existentes.
+- La CI de la corrida `46381062362` valida análisis y pruebas existentes, pero no prueba inicio de sesión ni persistencia contra Firebase Auth/Firestore.
+
 ## Pendientes para cerrar fase 3
 
 1. Cargar una clave QA persistente en GitHub Actions (`QA_KEYSTORE_BASE64`, `QA_KEYSTORE_PASSWORD`, `QA_KEY_ALIAS`, `QA_KEY_PASSWORD`), generar un APK y cotejar su huella contra staging. El workflow ya rechaza builds QA con clave ausente y evita claves aleatorias.
