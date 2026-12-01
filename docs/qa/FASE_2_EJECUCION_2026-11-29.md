@@ -372,8 +372,8 @@ Esta lista contiene los puntos que permanecen abiertos después de las correccio
 | F2-05 | Respuestas y límites anti enumeración en autenticación/OTP | Falta revisar y normalizar respuestas públicas de login, recuperación y OTP, y verificar límites de tasa en backend para reducir enumeración y abuso. |
 | F2-10 | Política y cobertura de autenticación demo | Staging/prod ya fallan cerrados según pruebas previas de `loginSecurityPolicy`; queda revisar todas las rutas y condiciones de aprovisionamiento demo y documentar evidencia completa antes de cerrar el hallazgo. |
 | F2-12 | Identidades inactivas fuera del flujo probado de borrado | La función de identidad ya excluye cuentas `is_active = FALSE` y el token posterior a borrar fue rechazado (401); falta revisar rutas alternativas de login, OAuth, refresh y sesiones para comprobar la misma política. |
-| F2-15 / reglas remotas | Despliegue y estado efectivo de Firebase Security Rules | La corrección de escalamiento de rol pasó revisión local/emulador, pero no se desplegó. Falta inspeccionar reglas efectivas del proyecto `glowapp-qa-audit`, desplegar solo tras validar el diff y ejecutar pruebas contra el proyecto/emulador objetivo. |
-| F2-16–21 | Matriz integral de lectura/escritura Firestore por colección y campo | Hay endurecimientos locales y pruebas de emulador documentadas, pero falta confirmar reglas activas remotas y completar validación de campos/transiciones en colecciones donde quedan permisos amplios. |
+| F2-15 / reglas remotas | Estado efectivo de Firebase Security Rules | **Verificado en consola el 1 dic 2026**: las reglas activas de `(default)` corresponden al perfil QA de solo cliente, con denegación por defecto; el simulador rechazó lectura anónima de `users/qa-audit-canary`. Falta completar pruebas autenticadas y la matriz de contratos. |
+| F2-16–21 | Matriz integral de lectura/escritura Firestore por colección y campo | Reglas remotas revisadas: solo `/users/{uid}` tiene lecturas/escrituras limitadas a propietario verificado; `list` y `delete` se deniegan y las demás rutas quedan denegadas. Solo se simuló un `get` anónimo denegado; falta matriz autenticada de create/update/lectura y compatibilidad con contrato de la app. |
 | F2-Firebase-Auth | Firebase Authentication Email/Password en la app Cliente | **No implementado**: el cliente sigue registrando y autenticando en `/api/auth/register` y `/api/auth/login`; el build QA incluye configuración Firebase, pero no usa `FirebaseAuth`. Diseñar migración coherente de UID/token con backend y ejecutar ciclo completo Auth + API antes de declararlo integrado. |
 | F2-Privacidad | Revisión final de retención, telemetría y eliminación | Falta cerrar política de retención de eventos/telemetría y demostrar exportación/eliminación de datos personales en las fuentes que el cliente realmente usa. El ciclo QA probado cubrió eliminación de usuario y datos biométricos soportados por el servicio, no todos los sistemas. |
 | F2-Visual | Verificación visual de flujos cliente | Los recursos web responden 200 y el bundle QA se construyó; eso no demuestra renderización visual ni comportamiento de formulario en navegador. Falta inspección manual/automatizada de registro, login, sesión y privacidad. |
@@ -381,3 +381,40 @@ Esta lista contiene los puntos que permanecen abiertos después de las correccio
 ## Criterio de cierre de fase
 
 La fase 2 no se marca globalmente como cerrada mientras sigan pendientes la decisión/implementación de verificación de correo, la revisión de reglas Firebase efectivas y el requisito explícito de Firebase Authentication; además, cada faltante de la tabla debe contar con decisión de producto cuando aplique y evidencia reproducible. El informe distingue los hallazgos corregidos de los controles todavía no implementados o no verificados.
+
+
+## Revalidación remota y estado QA — 1 de diciembre de 2026
+
+### Entorno Railway aislado
+
+El proyecto Railway `glowapp-qa-audit`, entorno `qa-isolated`, se reactivó usando sus despliegues existentes. Estado observado al cierre de esta comprobación:
+
+- `glowapp-api-qa`: **Online**; `GET /api/health` responde HTTP 200 con `env=staging`, `pgAvailable=true`, `dbMode=postgres`, `servingFabricatedData=false` y `memoryFallbackAllowed=false`.
+- `glow-client-qa`: **Online**, HTTP 200.
+- `Redis`: **Online**.
+- `postgres-18-ssl`: **Online**.
+- Servicio PostgreSQL adicional `Postgres`: **Offline**.
+
+El endpoint `GET /api/auth/session` devuelve 401 sin credenciales. No se registró una identidad durante esta comprobación y no se ejecutaron operaciones de registro, borrado o cambio de datos.
+
+### Firebase Authentication
+
+En Firebase Console, proyecto `glowapp-qa-audit`, se verificó que el proveedor **Correo electrónico/contraseña está habilitado**. La búsqueda estática del checkout actual confirma que la app Cliente todavía no llama a `FirebaseAuth`: registro/login continúan usando `/api/auth/register` y `/api/auth/login`. Aunque el build define `FIREBASE_EMAIL_AUTH_ENABLED`, no se encontró consumo de esa bandera en `apps/glow_client/lib` ni `packages/glow_core/lib`. Por tanto, el proveedor está habilitado en el proyecto, pero Firebase Authentication aún no está integrado en los flujos de la app ni intercambia Firebase ID tokens con el backend.
+
+### Reglas Firestore remotas y simulador
+
+En Firebase Console se comprobó la versión activa de reglas para `(default)`. La regla limita `users/{uid}` a acceso de propietario con correo verificado; exige un esquema cerrado de perfil de cliente; permite `get` propio, deniega `list` y `delete`, restringe `create/update` a los campos declarados y deniega por defecto todas las demás rutas. El simulador remoto rechazó una lectura anónima simulada de `users/qa-audit-canary`. El simulador no creó ni modificó documentos reales.
+
+Esta lectura remota cierra la verificación de que existe una versión de reglas desplegada en el proyecto QA, pero **no** completa la matriz de pruebas autenticadas o la revisión de compatibilidad de datos. La app Cliente tampoco tiene lecturas directas de Firestore identificadas; los flujos de producto continúan pasando por el backend.
+
+### Recursos web y pruebas locales
+
+La raíz web QA y el health endpoint responden HTTP 200. La CSP del cliente permite `www.gstatic.com` y `fonts.gstatic.com`; el recurso CanvasKit y Roboto responden HTTP 200, cubriendo el bloqueo CSP reportado anteriormente para esos recursos. No se declara una inspección visual completa del render ni de los formularios.
+
+La ejecución local consolidada de Jest del 1 de diciembre pasó **11 suites y 69 pruebas** de autenticación/OTP, enumeración, limitación de tasa, OAuth e identidad inactiva. El primer intento requirió configurar un `JWT_SECRET` temporal en el proceso de test; no se guardó ni desplegó. El CLI `firebase-tools` no pudo iniciarse: la instalación npm temporal quedó incompleta en D y una instalación nueva falló por espacio en C. No se volvió a intentar limpieza destructiva de cachés.
+
+### Límites y estado de cierre
+
+La dirección personal autorizada para recibir el correo de prueba no se usó para crear una cuenta. La app exige aceptación explícita de términos y política antes del registro; no se aceptaron términos en nombre del usuario. La autenticación Firebase de Cliente aún no está integrada, así que completar un alta en la pantalla actual probaría el proveedor propio del API, no el flujo Firebase solicitado.
+
+Al terminar esta revalidación, C y D informan 0 MB libres. Las modificaciones de código y pruebas enumeradas en los suplementos locales previos siguen sin publicarse; no se desplegó código a producción. La Fase 2 permanece abierta por Firebase Auth cliente/backend, matriz Firestore autenticada, revisión de privacidad integral y flujo visual completo.
