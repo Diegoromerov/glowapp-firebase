@@ -418,3 +418,14 @@ La ejecución local consolidada de Jest del 1 de diciembre pasó **11 suites y 6
 La dirección personal autorizada para recibir el correo de prueba no se usó para crear una cuenta. La app exige aceptación explícita de términos y política antes del registro; no se aceptaron términos en nombre del usuario. La autenticación Firebase de Cliente aún no está integrada, así que completar un alta en la pantalla actual probaría el proveedor propio del API, no el flujo Firebase solicitado.
 
 Al terminar esta revalidación, C y D informan 0 MB libres. Las modificaciones de código y pruebas enumeradas en los suplementos locales previos siguen sin publicarse; no se desplegó código a producción. La Fase 2 permanece abierta por Firebase Auth cliente/backend, matriz Firestore autenticada, revisión de privacidad integral y flujo visual completo.
+
+
+### Casos adicionales del simulador Firestore — 1 de diciembre de 2026
+
+Se completaron tres simulaciones de lectura `get` sobre la ruta ficticia `users/qa-audit-canary`; no se crearon ni leyeron documentos reales:
+
+- Autenticado como `qa-audit-canary`, con `email_verified=true`: **permitido**.
+- Autenticado con UID distinto (`otro-uid`) y correo verificado: **denegado**.
+- UID propietario con `email_verified=false`: **denegado**.
+
+Esto valida las guardas de propietario y correo verificado para `get`. No cubre `create/update/delete/list`, autenticación real Firebase, ni compatibilidad del contrato cliente/backend; la matriz Firestore sigue abierta.
