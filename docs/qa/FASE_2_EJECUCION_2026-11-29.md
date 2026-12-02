@@ -486,3 +486,37 @@ La diferencia tiene una explicación verificable en configuración: `firebase.cl
 La inspección de `apps/glow_client/lib` y `packages/glow_core/lib` no encontró llamadas a `FirebaseFirestore`/ `cloud_firestore`; los flujos de producto revisados usan el API. Esto reduce la dependencia actual del cliente en esas lecturas, pero no valida las reglas ni demuestra que otros consumidores no las usen. El emulador local tampoco estaba disponible: no había listener en `127.0.0.1:8080`, los discos C/D reportaban 0 GB libres y el entorno solo tenía Java 17, mientras el Firestore emulator cacheado requiere Java 21. No se afirma que la suite local de reglas se haya ejecutado.
 
 **Faltante de cierre:** decidir y versionar una única fuente de verdad para reglas del cliente QA; alinear el config/workflow para que el proyecto QA publique explícitamente esas reglas, con una verificación de que el destino sea `glowapp-qa-audit`; después ejecutar la matriz con Firebase Emulator Suite y comprobar que la versión remota corresponde al mismo commit. Mantener este despliegue separado de producción. Hasta esa reconciliación, los resultados del simulador solo describen las reglas remotas que muestra la consola y no las reglas que contiene `main`.
+
+
+### Auditoría estática red-team de `firestore-client.rules` en main — 2 de diciembre de 2026
+
+Evaluación del archivo versionado únicamente; no representa una prueba de las reglas activas remotas porque se documentó la deriva anterior.
+
+```json
+{
+  "score": 3,
+  "summary": "Las reglas verifican propietario o participantes en las lecturas de negocio y reservan privilegios admin/support a claims de Firebase Auth. El catch-all deniega rutas no declaradas y no se identificó un bypass estático de claims por escribir el perfil. Sin embargo, la edición del perfil no restringe campos ni valida tipos/tamaños; el propietario puede borrar su documento de perfil. La política del archivo tampoco coincide con la versión remota observada.",
+  "findings": [
+    {
+      "check": "The Update Bypass / Type Safety / Storage Abuse",
+      "severity": "moderate",
+      "issue": "allow update en /users/{userId} solo exige propietario y que roles no cambie. No limita affectedKeys ni valida esquema, tipo o longitud de los demás campos; un cliente puede alterar o añadir cualquier campo de su documento, incluido uid, y almacenar datos arbitrarios dentro del límite general de tamaño de Firestore.",
+      "recommendation": "Definir el contrato del perfil y validar keys().hasOnly/hasAll, tipos y límites; mantener uid y roles inmutables para el cliente y permitir cambios solo en una lista explícita de campos editables."
+    },
+    {
+      "check": "Business Logic vs. Rules / destructive profile operations",
+      "severity": "moderate",
+      "issue": "allow delete permite al propietario borrar directamente users/{userId}. Esto no borra por sí solo la identidad Firebase ni la cuenta del API; si se usa, puede dejar un perfil incompleto entre sistemas. No se encontró uso actual de Firestore SDK en glow_client/glow_core, por lo que el riesgo operativo de esta ruta no quedó reproducido.",
+      "recommendation": "Denegar borrado directo del perfil y exigir el flujo de eliminación coordinado por backend/Admin SDK, salvo que producto defina y pruebe explícitamente otro contrato."
+    },
+    {
+      "check": "Active deployment parity",
+      "severity": "moderate",
+      "issue": "El archivo versionado permite comportamientos distintos a las reglas QA observadas y el pipeline del cliente solo despliega Hosting. Una futura publicación de reglas desde este archivo podría cambiar lecturas y habilitar el borrado del perfil respecto de la política remota comprobada.",
+      "recommendation": "Resolver la fuente oficial, probarla con Emulator Suite y añadir un paso de despliegue QA con validación explícita del project ID; mantener producción fuera de ese flujo."
+    }
+  ]
+}
+```
+
+El puntaje 3 corresponde a evaluación estática del archivo versionado y a los riesgos de deriva; no significa que se haya probado una lectura cruzada en la versión remota ni una vulnerabilidad activa en producción. Los campos de ownership en reservas, conversaciones, billetera, tickets y otras colecciones se comparan contra datos del documento; su integridad depende de que los escritores Admin/backend asignen esos campos de forma confiable, ya que Admin SDK no está sujeto a estas reglas.
