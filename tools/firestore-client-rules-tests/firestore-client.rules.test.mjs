@@ -13,6 +13,8 @@ import {
   getDoc,
   getDocs,
   query,
+  serverTimestamp,
+  Timestamp,
   setDoc,
   updateDoc,
   where,
@@ -51,14 +53,24 @@ async function seed(dataByPath) {
   });
 }
 
-test('users: limita lectura a propietario/admin y protege el campo roles', async () => {
+test('users: limita lectura y solo permite cambios de perfil propios', async () => {
   await seed({
-    'users/alice': { uid: 'alice', email: 'alice@example.test', displayName: 'Alice' },
-    'users/bob': { uid: 'bob', email: 'bob@example.test', displayName: 'Bob' },
+    'users/alice': {
+      uid: 'alice', email: 'alice@example.test', displayName: 'Alice', role: 'client',
+      phone: '', createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
+    },
+    'users/bob': {
+      uid: 'bob', email: 'bob@example.test', displayName: 'Bob', role: 'client',
+      phone: '', createdAt: Timestamp.now(), updatedAt: Timestamp.now(),
+    },
   });
 
-  const aliceDb = testEnv.authenticatedContext('alice').firestore();
-  const bobDb = testEnv.authenticatedContext('bob').firestore();
+  const aliceDb = testEnv.authenticatedContext('alice', {
+    email: 'alice@example.test', email_verified: true,
+  }).firestore();
+  const bobDb = testEnv.authenticatedContext('bob', {
+    email: 'bob@example.test', email_verified: true,
+  }).firestore();
   const adminDb = testEnv.authenticatedContext('operator', { admin: true }).firestore();
   const ownProfile = doc(aliceDb, 'users/alice');
 
@@ -67,12 +79,43 @@ test('users: limita lectura a propietario/admin y protege el campo roles', async
   await assertFails(getDocs(collection(aliceDb, 'users')));
   await assertSucceeds(getDoc(doc(adminDb, 'users/bob')));
   await assertSucceeds(getDocs(collection(adminDb, 'users')));
-  await assertSucceeds(updateDoc(ownProfile, { displayName: 'Alice actualizada' }));
-  await assertFails(setDoc(doc(aliceDb, 'users/alice'), { uid: 'alice', roles: ['admin'] }));
+  await assertSucceeds(updateDoc(ownProfile, {
+    displayName: 'Alice actualizada', updatedAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(aliceDb, 'users/new'), {
+    uid: 'new', email: 'alice@example.test', displayName: 'New', role: 'admin', phone: '',
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
   await assertFails(updateDoc(doc(aliceDb, 'users/bob'), { isAdmin: true }));
-  // Rules protect roles but permit arbitrary other owner fields and profile deletion.
-  await assertSucceeds(updateDoc(ownProfile, { isAdmin: true }));
-  await assertSucceeds(deleteDoc(ownProfile));
+  await assertFails(updateDoc(ownProfile, { isAdmin: true, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(ownProfile, { role: 'admin', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(ownProfile, { roles: ['admin'], updatedAt: serverTimestamp() }));
+  await assertFails(deleteDoc(ownProfile));
+});
+
+test('users: requiere correo verificado, esquema cliente y timestamps del servidor', async () => {
+  const ownerDb = testEnv.authenticatedContext('alice', {
+    email: 'alice@example.test', email_verified: true,
+  }).firestore();
+  const unverifiedDb = testEnv.authenticatedContext('alice', {
+    email: 'alice@example.test', email_verified: false,
+  }).firestore();
+  const profile = {
+    uid: 'alice', email: 'alice@example.test', displayName: 'Alice', role: 'client', phone: '',
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  };
+
+  await assertFails(setDoc(doc(ownerDb, 'users/alice'), { ...profile, role: 'admin' }));
+  await assertFails(setDoc(doc(ownerDb, 'users/alice'), { ...profile, isAdmin: true }));
+  await assertFails(setDoc(doc(ownerDb, 'users/alice'), { ...profile, email: 'other@example.test' }));
+  await assertSucceeds(setDoc(doc(ownerDb, 'users/alice'), profile));
+  await assertFails(getDoc(doc(unverifiedDb, 'users/alice')));
+  await assertFails(setDoc(doc(unverifiedDb, 'users/unverified'), {
+    ...profile, uid: 'unverified',
+  }));
+  await assertFails(setDoc(doc(ownerDb, 'users/bad-time'), {
+    ...profile, uid: 'bad-time', createdAt: Timestamp.now(),
+  }));
 });
 
 test('bookings: solo participantes/admin leen; nadie escribe mediante el SDK cliente', async () => {

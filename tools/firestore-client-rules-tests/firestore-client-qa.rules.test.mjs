@@ -37,8 +37,11 @@ function profile(overrides = {}) {
   };
 }
 
-function dbFor(uid = USER_ID, email = USER_EMAIL) {
-  return testEnv.authenticatedContext(uid, { email }).firestore();
+function dbFor(uid = USER_ID, email = USER_EMAIL, emailVerified = true) {
+  return testEnv.authenticatedContext(uid, {
+    email,
+    email_verified: emailVerified,
+  }).firestore();
 }
 
 async function seedProfile() {
@@ -71,9 +74,12 @@ test('QA profile: owner creates with exact schema and reads only own document', 
   const ownerProfile = doc(ownerDb, 'users', USER_ID);
   const anonymousDb = testEnv.unauthenticatedContext().firestore();
   const otherDb = dbFor('another-user', USER_EMAIL);
+  const unverifiedDb = dbFor(USER_ID, USER_EMAIL, false);
 
   await assertFails(getDoc(doc(anonymousDb, 'users', USER_ID)));
   await assertFails(setDoc(doc(anonymousDb, 'users', USER_ID), profile()));
+  await assertFails(getDoc(doc(unverifiedDb, 'users', USER_ID)));
+  await assertFails(setDoc(doc(unverifiedDb, 'users', USER_ID), profile()));
   await assertSucceeds(setDoc(ownerProfile, profile()));
   await assertSucceeds(getDoc(ownerProfile));
   await assertFails(getDoc(doc(otherDb, 'users', USER_ID)));
