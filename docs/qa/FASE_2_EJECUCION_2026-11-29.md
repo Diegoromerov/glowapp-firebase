@@ -429,3 +429,22 @@ Se completaron tres simulaciones de lectura `get` sobre la ruta ficticia `users/
 - UID propietario con `email_verified=false`: **denegado**.
 
 Esto valida las guardas de propietario y correo verificado para `get`. No cubre `create/update/delete/list`, autenticación real Firebase, ni compatibilidad del contrato cliente/backend; la matriz Firestore sigue abierta.
+
+
+## Revalidación de fase 2 — 2 de diciembre de 2026
+
+### Estado de Railway QA
+
+Railway `glowapp-qa-audit/qa-isolated` mantiene sin trabajo pendiente los servicios `glowapp-api-qa`, `glow-client-qa`, Redis y `postgres-18-ssl` en línea; queda un servicio PostgreSQL adicional apagado. El health check de API respondió HTTP 200, `env=staging`, commit servido `8372f8e4bde2817d9e9b5d3bf4db284b17e029bb`, PostgreSQL disponible y sin fallback de memoria ni datos fabricados. La página web QA respondió HTTP 200.
+
+### Pruebas locales de autenticación y OTP
+
+En el checkout local se ejecutaron cinco suites dirigidas de backend: `authLoginEnumeration.test.js`, `passwordReset.flow.test.js`, `passwordResetRateLimiter.test.js`, `otpRateLimiter.test.js` y `adminAuth.test.js`. Resultado: **5 suites y 42 pruebas aprobadas**. El proceso recibió un `JWT_SECRET` sintético solo en su entorno temporal; no se guardó en archivos ni se desplegó. Estas pruebas validan el código del checkout, no el commit servido por Railway: los cambios locales relacionados siguen sin publicarse.
+
+### Bloqueo del emulador Firestore
+
+La Firebase CLI global está instalada y `firebase --version` respondió `15.34.1`. `firebase emulators:exec` no inició porque el único Java detectado es JDK 17 y esa CLI exige Java 21; invocar directamente el JAR Firestore cacheado confirmó que fue compilado para clase Java 65 (Java 21). No se descargó ni instaló otro JDK. En consecuencia, la suite `tools/firestore-client-rules-tests` no se ejecutó localmente. Los cuatro casos del simulador web de Firebase (anónimo denegado, propietario verificado permitido, UID ajeno denegado y correo no verificado denegado) siguen siendo simulaciones remotas, no pruebas del emulador ni solicitudes contra documentos reales.
+
+### Estado y alcance
+
+No se creó cuenta con el correo personal ni se aceptaron términos en nombre del usuario. Firebase Email/Password sigue habilitado en el proyecto, pero la app Cliente no utiliza `FirebaseAuth`; tampoco se ejecutó en esta revalidación el ciclo completo de registro, recuperación, sesión y privacidad en la interfaz. La fase 2 continúa abierta por la integración Auth cliente/backend, el resto de la matriz Firestore, la decisión de producto sobre verificación de correo y las comprobaciones completas de privacidad e interfaz.
