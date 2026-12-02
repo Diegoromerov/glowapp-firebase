@@ -59,7 +59,7 @@ void main() {
       'correlation_id': 'corr-1',
       'session_id': 'session-1',
       'type': 'ASYNC',
-      'message': 'login failed for client@example.test password=secret123',
+      'message': 'login failed for client@example.test password=__REDACTED_TEST_VALUE__',
       'stack': 'Authorization: Bearer abc.def.ghi',
       'screen_name': '/reset?email=client@example.test',
       'occurred_at': DateTime.now().toUtc().toIso8601String(),
@@ -72,7 +72,7 @@ void main() {
     expect(prefs.containsKey('pending_crash_reports_v1'), isFalse);
     expect(secureValues['pending_crash_reports_v1'], isNotNull);
     expect(loaded.single.message, isNot(contains('client@example.test')));
-    expect(loaded.single.message, isNot(contains('secret123')));
+    expect(loaded.single.message, isNot(contains('__REDACTED_TEST_VALUE__')));
     expect(loaded.single.stack, isNot(contains('abc.def.ghi')));
     expect(loaded.single.screenName, 'global');
   });
