@@ -762,3 +762,16 @@ Se comprobó también que `seedDemoProviders.js` rechaza el sembrado antes de co
 ### Revalidación tras endurecer secretos de CI — 2 de diciembre de 2026
 
 El commit `227e46e208c0db29acd7d203e7f162639a7e3f83` quedó desplegado en `qa-isolated`: `glowapp-api-qa` y `glow-client-qa` están `Online`, ambos deployments `SUCCESS`, sin fallos recientes ni cambios staged. El smoke posterior devolvió API health HTTP 200 con la migración 210 registrada y checksum coincidente; la raíz del cliente respondió 200; `/api/auth/session` y `/api/consent/export` devolvieron 401 sin sesión. Producción no se modificó.
+
+
+### Inventario estatico de portabilidad y supresion — 2 dic 2026
+
+El endpoint autenticado de exportacion incluye solo siete conjuntos de consentimiento/biometria: biometric_consents, beauty_profiles, ai_diagnostics, user_biometrics, biometric_history, skin_profiles y biometric_consent_audit. No exporta el conjunto general de datos del titular.
+
+El escaneo de solo lectura de las migraciones reconocio 102 relaciones distintas tabla/columna con referencia directa a usuarios.id, repartidas en 82 tablas candidatas. Incluyen perfiles y preferencias, reservas y resenas, pedidos/devoluciones/reembolsos, pagos y disputas, membresias y lealtad, direcciones, mensajes/tickets, notificaciones, academia y datos biometricos/IA. Es una busqueda estatica, no una consulta al esquema vivo ni un conteo de filas; tambien hay relaciones indirectas.
+
+Una exportacion o supresion generica basada en ON DELETE CASCADE seria incompleta y podria destruir registros comerciales conservados con restricciones o referencias historicas. Sigue pendiente definir por subsistema ownership, terceros vinculados, base/plazo de retencion, exportacion permitida y anonimizar/suprimir, y validarlo sobre identidad QA. No se consultaron filas ni se borraron datos.
+
+### Revalidacion CSP y recursos Flutter QA — 2 dic 2026
+
+El sitio respondio HTTP 200; la CSP permite www.gstatic.com en connect-src y fonts.gstatic.com en font-src. flutter_bootstrap.js, main.dart.js, CanvasKit JS y WASM respondieron HTTP 200. Esto revalida el arreglo del bloqueo reportado a nivel HTTP/CSP; no sustituye una captura visual autenticada.
