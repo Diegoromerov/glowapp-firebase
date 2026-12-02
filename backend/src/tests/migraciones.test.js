@@ -50,4 +50,17 @@ describe('estado de migraciones', () => {
     expect(sql).toMatch(/CREATE OR REPLACE FUNCTION app_usuario_identidad/i);
     expect(sql).toMatch(/u\.is_active\s+IS NOT FALSE/i);
   });
+
+  test('la migración Firebase usa una identidad externa aislada y solo expone resolución limitada', () => {
+    const filename = '212_firebase_identity_resolution.sql';
+    const filepath = path.join(__dirname, '../../migrations', filename);
+    expect(esMigracionAplicable(filename)).toBe(true);
+    const sql = fs.readFileSync(filepath, 'utf8');
+    expect(sql).toMatch(/UNIQUE\s*\(issuer,\s*subject\)/i);
+    expect(sql).toMatch(/SECURITY DEFINER/i);
+    expect(sql).toMatch(/REVOKE ALL ON TABLE public\.usuario_auth_identities FROM PUBLIC/i);
+    expect(sql).toMatch(/identity\.subject = p_subject/i);
+    expect(sql).toMatch(/u\.is_active IS NOT FALSE/i);
+    expect(sql).not.toMatch(/lower\s*\(\s*u\.email|WHERE\s+.*email\s*=/i);
+  });
 });

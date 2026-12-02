@@ -704,3 +704,10 @@ en 076).
 - La aceptación del cliente se escribe dentro de la transacción de creación de cuenta; cualquier error revierte ambas escrituras.
 - Es aditiva e idempotente; no altera registros existentes.
 
+## 212: resolución de identidad externa Firebase
+
+- Añade `usuario_auth_identities` para vincular de forma explícita el UID Firebase con `usuarios.id`, aislado por emisor/proyecto y sin usar email como clave de enlace.
+- Revoca acceso directo a la tabla para roles de aplicación; solo expone una función `SECURITY DEFINER` acotada que resuelve usuarios activos y registra último acceso.
+- Identidades revocadas, usuarios inactivos y tokens sin correo verificado no producen una identidad de negocio. No crea usuarios ni vincula por correo.
+- Aditiva; rollback después de retirar el endpoint, eliminando primero la función y tabla solo si no se necesitan las evidencias de vinculación.
+

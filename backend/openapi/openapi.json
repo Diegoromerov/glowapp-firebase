@@ -2392,6 +2392,58 @@
         "x-glowapp-documented": false
       }
     },
+    "/api/auth/firebase/exchange": {
+      "post": {
+        "operationId": "post_api_auth_firebase_exchange",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "idToken": {
+                    "maxLength": 8192,
+                    "minLength": 20,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "idToken"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sesión GlowApp emitida para una identidad previamente vinculada."
+          },
+          "400": {
+            "description": "Solicitud inválida."
+          },
+          "401": {
+            "description": "Token inválido o UID sin vinculación explícita."
+          },
+          "403": {
+            "description": "Correo Firebase no verificado o cuenta no elegible."
+          },
+          "429": {
+            "description": "Rate limit de autenticación excedido."
+          },
+          "503": {
+            "description": "Verificación Firebase o resolución de identidad no disponible."
+          }
+        },
+        "summary": "Intercambiar Firebase ID token por sesión GlowApp",
+        "tags": [
+          "auth"
+        ],
+        "x-glowapp-area": "auth",
+        "x-glowapp-critical": true,
+        "x-glowapp-documented": true
+      }
+    },
     "/api/auth/forgot-password": {
       "post": {
         "operationId": "postapi_auth_forgot_password",
@@ -5632,6 +5684,22 @@
         "x-glowapp-documented": false
       }
     },
+    "/api/integrations/v1/services": {
+      "get": {
+        "operationId": "getapi_integrations_v1_services",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Sin contrato declarado. Operación descubierta en el router; añadir contrato explícito en criticalContract.js o con anotación @swagger."
+          }
+        },
+        "summary": "GET /api/integrations/v1/services (autodescubierto, sin contrato declarado)",
+        "tags": [
+          "integrations"
+        ],
+        "x-glowapp-documented": false
+      }
+    },
     "/api/mentorship/sessions": {
       "get": {
         "operationId": "getapi_mentorship_sessions",
@@ -7133,6 +7201,22 @@
         "x-glowapp-documented": false
       }
     },
+    "/api/saas/billing/wompi/acceptance": {
+      "get": {
+        "operationId": "getapi_saas_billing_wompi_acceptance",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Sin contrato declarado. Operación descubierta en el router; añadir contrato explícito en criticalContract.js o con anotación @swagger."
+          }
+        },
+        "summary": "GET /api/saas/billing/wompi/acceptance (autodescubierto, sin contrato declarado)",
+        "tags": [
+          "saas"
+        ],
+        "x-glowapp-documented": false
+      }
+    },
     "/api/saas/bootstrap": {
       "get": {
         "description": "Devuelve el business_profile y el rol del usuario dentro del tenant.\nResponde 404 con `provisioned: false` cuando el usuario todavía no tiene\nmembership activa (caso típico: salón creado sin perfil SaaS).\n",
@@ -8554,6 +8638,54 @@
           }
         },
         "summary": "PATCH /api/salon/{salonId}/members/{memberId}/role (autodescubierto, sin contrato declarado)",
+        "tags": [
+          "salon"
+        ],
+        "x-glowapp-documented": false
+      }
+    },
+    "/api/salon/{salonId}/profile": {
+      "get": {
+        "operationId": "getapi_salon_salonId_profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "salonId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Sin contrato declarado. Operación descubierta en el router; añadir contrato explícito en criticalContract.js o con anotación @swagger."
+          }
+        },
+        "summary": "GET /api/salon/{salonId}/profile (autodescubierto, sin contrato declarado)",
+        "tags": [
+          "salon"
+        ],
+        "x-glowapp-documented": false
+      },
+      "patch": {
+        "operationId": "patchapi_salon_salonId_profile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "salonId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Sin contrato declarado. Operación descubierta en el router; añadir contrato explícito en criticalContract.js o con anotación @swagger."
+          }
+        },
+        "summary": "PATCH /api/salon/{salonId}/profile (autodescubierto, sin contrato declarado)",
         "tags": [
           "salon"
         ],
@@ -10435,6 +10567,22 @@
         "x-glowapp-documented": false
       }
     },
+    "/api/webhooks/stripe-saas": {
+      "post": {
+        "operationId": "postapi_webhooks_stripe_saas",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Sin contrato declarado. Operación descubierta en el router; añadir contrato explícito en criticalContract.js o con anotación @swagger."
+          }
+        },
+        "summary": "POST /api/webhooks/stripe-saas (autodescubierto, sin contrato declarado)",
+        "tags": [
+          "webhooks"
+        ],
+        "x-glowapp-documented": false
+      }
+    },
     "/api/xp-logs": {
       "get": {
         "operationId": "getapi_xp_logs",
@@ -10494,8 +10642,8 @@
   ],
   "x-glowapp-contract": {
     "generator": "backend/src/openapi/buildOpenApi.js",
-    "operationsDiscovered": 441,
-    "operationsDocumented": 35,
-    "routesMounted": 476
+    "operationsDiscovered": 446,
+    "operationsDocumented": 36,
+    "routesMounted": 482
   }
 }
