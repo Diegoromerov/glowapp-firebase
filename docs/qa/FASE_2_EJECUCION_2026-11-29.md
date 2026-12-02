@@ -832,3 +832,9 @@ Se publico unicamente Firestore Rules en el proyecto `glowapp-qa-audit` con `fir
 Archivo desplegado desde el commit `c4916410`; SHA-256 local: `c4bb65280c5f5606af2e519daf69ab6d7baf1ffd659df30dca14e9e82cad2045`. La lectura posterior/comparacion de las reglas activas con el archivo del repositorio sigue pendiente para la tarea 4; este registro acredita el resultado del deploy, no una comparacion de contenido activo.
 
 La tarea 3 queda **COMPLETADA**. El despliegue fue solo a QA; no se publico en produccion.
+
+### Verificacion de paridad activa Firestore - tarea 4 de la Subfase 2.1 - 2 de diciembre de 2026
+
+Se leyo la release activa por defecto del proyecto `glowapp-qa-audit`: `projects/glowapp-qa-audit/releases/cloud.firestore`, que referencia el ruleset `projects/glowapp-qa-audit/rulesets/34228bae-02d1-4df1-aa67-91a8e0e7e84f`. El contenido remoto incluye `firestore-client-qa.rules` y coincide **exactamente** con el archivo versionado local (comparacion de contenido sin normalizar saltos de linea).
+
+SHA-256 remoto: `c4bb65280c5f5606af2e519daf69ab6d7baf1ffd659df30dca14e9e82cad2045`. SHA-256 local: `c4bb65280c5f5606af2e519daf69ab6d7baf1ffd659df30dca14e9e82cad2045`. La tarea 4 queda **COMPLETADA**. La consulta fue de solo lectura y no cambio reglas ni recursos Firebase.
