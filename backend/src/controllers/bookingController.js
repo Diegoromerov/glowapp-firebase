@@ -468,7 +468,9 @@ exports.createBooking = async (req, res) => {
     // par. 3 E.T.) la tarifa es 0 y el total entero es base.
     const { subtotalBase, ivaValor } = discriminarIva(total_amount, tarifaIvaAplicada);
 
-    const pin = Math.floor(1000 + Math.random() * 9000).toString();
+    // Conserva el PIN de 4 cifras del contrato de reserva, pero no lo generes
+    // con Math.random: el valor se guarda y se devuelve al cliente.
+    const pin = crypto.randomInt(1000, 10000).toString();
 
     // Costo transaccional de Wompi — tarifa confirmada por el comercio:
     // 2,65% + $700 + IVA, con el IVA SÓLO sobre la comisión (no sobre el monto),

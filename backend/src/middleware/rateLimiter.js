@@ -1,5 +1,6 @@
 // backend/src/middleware/rateLimiter.js
 const rateLimit = require('express-rate-limit');
+const crypto = require('crypto');
 
 // 1. Limitador estricto para rutas de Autenticación (Login, Registro, Password Reset)
 const authLimiter = rateLimit({
@@ -10,14 +11,115 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// 2. Limitador ultra estricto para OTP (Generación y Validación)
-const otpLimiter = rateLimit({
+// Limitador local para OTP; solo se usa en development cuando no hay Redis.
+const otpMemoryLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, // 10 minutos
   max: (process.env.NODE_ENV === 'test') ? 1000 : 5, // 5 intentos por IP
   message: { error: 'Demasiados intentos de código OTP. Intente de nuevo en 10 minutos.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+// En staging/producción el límite debe compartirse entre réplicas. Se cuentan
+// IP y usuario autenticado en una sola operación Lua; Redis ausente/fallido
+// cierra la ruta para que escalar el API no amplíe la ventana de fuerza bruta.
+const otpLimiter = (req, res, next) => {
+  if (process.env.NODE_ENV === 'test') return next();
+
+  const redisClient = require('../config/redis');
+  if (!redisClient || !redisClient.isReady || typeof redisClient.eval !== 'function') {
+    if (process.env.NODE_ENV === 'development') return otpMemoryLimiter(req, res, next);
+    return res.status(503).json({ error: 'La verificación OTP no está disponible temporalmente.' });
+  }
+
+  const windowSeconds = 10 * 60;
+  const limit = 5;
+  const hash = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+  const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+  const userId = req.user?.id;
+  if (userId === undefined || userId === null) {
+    return res.status(401).json({ error: 'Debes iniciar sesión para solicitar o confirmar un OTP.' });
+  }
+
+  const ipKey = `beauty:rate:otp:ip:${hash(ip)}`;
+  const userKey = `beauty:rate:otp:user:${hash(userId)}`;
+  const script = `
+    local ipCount = redis.call('INCR', KEYS[1])
+    if ipCount == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+    local userCount = redis.call('INCR', KEYS[2])
+    if userCount == 1 then redis.call('EXPIRE', KEYS[2], ARGV[1]) end
+    return { ipCount, userCount }
+  `;
+
+  redisClient.eval(script, {
+    keys: [ipKey, userKey],
+    arguments: [String(windowSeconds)],
+  }).then((counts) => {
+    const ipCount = Number(counts?.[0]);
+    const userCount = Number(counts?.[1]);
+    if (!Number.isFinite(ipCount) || !Number.isFinite(userCount)) {
+      return res.status(503).json({ error: 'La verificación OTP no está disponible temporalmente.' });
+    }
+    if (ipCount > limit || userCount > limit) {
+      return res
+        .set('Retry-After', String(windowSeconds))
+        .status(429)
+        .json({ error: 'Demasiados intentos de código OTP. Intenta de nuevo en 10 minutos.' });
+    }
+    return next();
+  }).catch((error) => {
+    console.error('❌ No se pudo verificar el límite OTP:', error.message);
+    return res.status(503).json({ error: 'La verificación OTP no está disponible temporalmente.' });
+  });
+};
+
+// Password reset must share its counters across API replicas. The standard
+// express-rate-limit MemoryStore is process-local and is not a security bound
+// when Railway runs more than one replica. A single Lua script increments both
+// fixed-window counters atomically in Redis; Redis failure closes the route.
+const passwordResetLimiter = (req, res, next) => {
+  const redisClient = require('../config/redis');
+  if (!redisClient || !redisClient.isReady || typeof redisClient.eval !== 'function') {
+    return res.status(503).json({ error: 'Servicio de recuperación temporalmente no disponible.' });
+  }
+
+  const windowSeconds = 10 * 60;
+  const ipLimit = 5;
+  const accountLimit = 5;
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+  const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
+  const ipKey = `beauty:rate:password-reset:ip:${hash(ip)}`;
+  const accountKey = `beauty:rate:password-reset:account:${hash(email || 'missing-email')}`;
+  const script = `
+    local ipCount = redis.call('INCR', KEYS[1])
+    if ipCount == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+    local accountCount = redis.call('INCR', KEYS[2])
+    if accountCount == 1 then redis.call('EXPIRE', KEYS[2], ARGV[1]) end
+    return { ipCount, accountCount }
+  `;
+
+  redisClient.eval(script, {
+    keys: [ipKey, accountKey],
+    arguments: [String(windowSeconds)],
+  }).then((counts) => {
+    const ipCount = Number(counts?.[0]);
+    const accountCount = Number(counts?.[1]);
+    if (!Number.isFinite(ipCount) || !Number.isFinite(accountCount)) {
+      return res.status(503).json({ error: 'Servicio de recuperación temporalmente no disponible.' });
+    }
+    if (ipCount > ipLimit || accountCount > accountLimit) {
+      return res
+        .set('Retry-After', String(windowSeconds))
+        .status(429)
+        .json({ error: 'Demasiadas solicitudes de recuperación. Inténtalo más tarde.' });
+    }
+    return next();
+  }).catch((error) => {
+    console.error('❌ No se pudo verificar el límite de recuperación:', error.message);
+    return res.status(503).json({ error: 'Servicio de recuperación temporalmente no disponible.' });
+  });
+};
 
 // 3. Limitador para Pagos y Creación de Reservas
 const paymentLimiter = rateLimit({
@@ -107,6 +209,7 @@ const getRedisClient = async () => {
 module.exports = {
   authLimiter,
   otpLimiter,
+  passwordResetLimiter,
   paymentLimiter,
   adminLoginIpLimiter,
   adminLoginAccountLimiter,

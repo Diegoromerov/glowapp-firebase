@@ -143,6 +143,78 @@ describe('T-A1 E1: Autenticación Admin (Login, Refresh, Logout, Session, Blackl
         pool.query = originalQuery;
       }
     });
+
+    test('Rechaza login de admin inactivo cuando app_usuario_identidad devuelve cero filas', async () => {
+      const hashedPassword = await bcrypt.hash('admin123', 10);
+      const originalQuery = pool.query;
+      pool.query = jest.fn().mockImplementation((queryText) => {
+        if (queryText.includes('FROM app_usuario_para_login')) {
+          return Promise.resolve({ rows: [{ id: 10, email: 'admin@glowapp.com', nombre: 'Admin', password_hash: hashedPassword, rol: 'ADMIN', is_active: false }] });
+        }
+        if (queryText.includes('app_usuario_identidad')) return Promise.resolve({ rows: [] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      try {
+        const res = await request(app)
+          .post('/api/admin/auth/login')
+          .send({ email: 'admin@glowapp.com', password: 'admin123' });
+
+        expect(res.status).toBe(401);
+        expect(res.body.accessToken).toBeUndefined();
+        expect(res.body.refreshToken).toBeUndefined();
+      } finally {
+        pool.query = originalQuery;
+      }
+    });
+
+    test('Rechaza cuenta inactiva aunque app_usuario_identidad todavía devuelva rol ADMIN', async () => {
+      const hashedPassword = await bcrypt.hash('admin123', 10);
+      const originalQuery = pool.query;
+      pool.query = jest.fn().mockImplementation((queryText) => {
+        if (queryText.includes('FROM app_usuario_para_login')) {
+          return Promise.resolve({ rows: [{ id: 10, email: 'admin@glowapp.com', nombre: 'Admin', password_hash: hashedPassword, rol: 'ADMIN', is_active: false }] });
+        }
+        if (queryText.includes('app_usuario_identidad')) return Promise.resolve({ rows: [{ rol: 'ADMIN', tenant_id: 200 }] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      try {
+        const res = await request(app)
+          .post('/api/admin/auth/login')
+          .send({ email: 'admin@glowapp.com', password: 'admin123' });
+
+        expect(res.status).toBe(401);
+        expect(res.body.accessToken).toBeUndefined();
+        expect(res.body.refreshToken).toBeUndefined();
+      } finally {
+        pool.query = originalQuery;
+      }
+    });
+
+    test('Falla cerrada si app_usuario_identidad falla durante login admin', async () => {
+      const hashedPassword = await bcrypt.hash('admin123', 10);
+      const originalQuery = pool.query;
+      pool.query = jest.fn().mockImplementation((queryText) => {
+        if (queryText.includes('FROM app_usuario_para_login')) {
+          return Promise.resolve({ rows: [{ id: 10, email: 'admin@glowapp.com', password_hash: hashedPassword, rol: 'ADMIN', is_active: true }] });
+        }
+        if (queryText.includes('app_usuario_identidad')) return Promise.reject(new Error('identity function unavailable'));
+        return Promise.resolve({ rows: [{ rol: 'ADMIN', tenant_id: 200 }] });
+      });
+
+      try {
+        const res = await request(app)
+          .post('/api/admin/auth/login')
+          .send({ email: 'admin@glowapp.com', password: 'admin123' });
+
+        expect(res.status).toBe(503);
+        expect(res.body.accessToken).toBeUndefined();
+        expect(pool.query.mock.calls.filter(([sql]) => sql.includes('FROM usuarios'))).toHaveLength(0);
+      } finally {
+        pool.query = originalQuery;
+      }
+    });
   });
 
   describe('GET /api/admin/auth/session', () => {
@@ -220,6 +292,55 @@ describe('T-A1 E1: Autenticación Admin (Login, Refresh, Logout, Session, Blackl
       expect(res.body.error).toMatch(/límite máximo 12 horas/i);
     });
 
+    test('Falla cerrada si app_usuario_identidad falla al renovar sesión admin', async () => {
+      const refreshToken = jwt.sign(
+        { id: 10, email: 'admin@glowapp.com', rol: 'ADMIN', type: 'refresh' },
+        validSecret,
+        { expiresIn: '8h' }
+      );
+      const originalQuery = pool.query;
+      pool.query = jest.fn().mockImplementation((queryText) => {
+        if (queryText.includes('app_usuario_identidad')) return Promise.reject(new Error('identity function unavailable'));
+        if (queryText.includes('FROM usuarios')) return Promise.resolve({ rows: [{ rol: 'ADMIN', tenant_id: 200, is_active: true }] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      try {
+        const res = await request(app)
+          .post('/api/admin/auth/refresh')
+          .send({ refreshToken });
+
+        expect(res.status).toBe(503);
+        expect(res.body.accessToken).toBeUndefined();
+        expect(res.body.refreshToken).toBeUndefined();
+        expect(pool.query.mock.calls.filter(([sql]) => sql.includes('FROM usuarios'))).toHaveLength(0);
+      } finally {
+        pool.query = originalQuery;
+      }
+    });
+
+    test('Rechaza refresh de admin inactivo cuando app_usuario_identidad no devuelve identidad', async () => {
+      const refreshToken = jwt.sign(
+        { id: 10, email: 'admin@glowapp.com', rol: 'ADMIN', type: 'refresh' },
+        validSecret,
+        { expiresIn: '8h' }
+      );
+      const originalQuery = pool.query;
+      pool.query = jest.fn().mockResolvedValue({ rows: [] });
+
+      try {
+        const res = await request(app)
+          .post('/api/admin/auth/refresh')
+          .send({ refreshToken });
+
+        expect(res.status).toBe(403);
+        expect(res.body.accessToken).toBeUndefined();
+        expect(res.body.refreshToken).toBeUndefined();
+      } finally {
+        pool.query = originalQuery;
+      }
+    });
+
     test('Rechaza con 401 en authAdmin si el access token supera el tope de 12 horas', async () => {
       const pastStart = Math.floor(Date.now() / 1000) - (13 * 3600);
       const accessToken = jwt.sign(
@@ -238,6 +359,89 @@ describe('T-A1 E1: Autenticación Admin (Login, Refresh, Logout, Session, Blackl
   });
 
   describe('Redis Fail-Closed (503 Service Unavailable)', () => {
+    test('authAdmin responde 503 en staging si Redis no está listo', async () => {
+      const accessToken = jwt.sign(
+        { id: 10, email: 'admin@glowapp.com', rol: 'ADMIN', role: 'admin' },
+        validSecret,
+        { expiresIn: '15m' }
+      );
+      const originalQuery = pool.query;
+      const originalIsReady = redisClient.isReady;
+      const originalNodeEnv = process.env.NODE_ENV;
+      redisClient.isReady = false;
+      process.env.NODE_ENV = 'staging';
+      pool.query = jest.fn();
+
+      try {
+        const res = await request(app)
+          .get('/api/admin/protected-test')
+          .set('Authorization', `Bearer ${accessToken}`);
+
+        expect(res.status).toBe(503);
+        expect(pool.query).not.toHaveBeenCalled();
+      } finally {
+        pool.query = originalQuery;
+        redisClient.isReady = originalIsReady;
+        process.env.NODE_ENV = originalNodeEnv;
+      }
+    });
+
+    test('refresh responde 503 en staging si Redis no está listo', async () => {
+      const refreshToken = jwt.sign(
+        { id: 10, email: 'admin@glowapp.com', rol: 'ADMIN', type: 'refresh' },
+        validSecret,
+        { expiresIn: '8h' }
+      );
+      const originalQuery = pool.query;
+      const originalIsReady = redisClient.isReady;
+      const originalNodeEnv = process.env.NODE_ENV;
+      redisClient.isReady = false;
+      process.env.NODE_ENV = 'staging';
+      pool.query = jest.fn();
+
+      try {
+        const res = await request(app)
+          .post('/api/admin/auth/refresh')
+          .send({ refreshToken });
+
+        expect(res.status).toBe(503);
+        expect(pool.query).not.toHaveBeenCalled();
+      } finally {
+        pool.query = originalQuery;
+        redisClient.isReady = originalIsReady;
+        process.env.NODE_ENV = originalNodeEnv;
+      }
+    });
+
+    test('logout responde 503 en staging si Redis no está listo y no puede revocar', async () => {
+      const accessToken = jwt.sign(
+        { id: 10, email: 'admin@glowapp.com', rol: 'ADMIN', type: 'access' },
+        validSecret,
+        { expiresIn: '15m' }
+      );
+      const originalSetEx = redisClient.setEx;
+      const originalIsReady = redisClient.isReady;
+      const originalNodeEnv = process.env.NODE_ENV;
+      const setExMock = jest.fn();
+      redisClient.setEx = setExMock;
+      redisClient.isReady = false;
+      process.env.NODE_ENV = 'staging';
+
+      try {
+        const res = await request(app)
+          .post('/api/admin/auth/logout')
+          .set('Authorization', `Bearer ${accessToken}`)
+          .send({ refreshToken: 'opaque-refresh-token' });
+
+        expect(res.status).toBe(503);
+        expect(setExMock).not.toHaveBeenCalled();
+      } finally {
+        redisClient.setEx = originalSetEx;
+        redisClient.isReady = originalIsReady;
+        process.env.NODE_ENV = originalNodeEnv;
+      }
+    });
+
     test('authAdmin responde 503 si Redis falla durante la verificación de la lista negra', async () => {
       const accessToken = jwt.sign(
         { id: 10, email: 'admin@glowapp.com', rol: 'ADMIN', role: 'admin', type: 'access' },
@@ -285,6 +489,33 @@ describe('T-A1 E1: Autenticación Admin (Login, Refresh, Logout, Session, Blackl
       } finally {
         redisClient.get = origGet;
         redisClient.isReady = origIsReady;
+      }
+    });
+  });
+
+  describe('Identidad administrativa fail-closed', () => {
+    test('authAdmin falla cerrado si la función segura de identidad falla', async () => {
+      const accessToken = jwt.sign(
+        { id: 10, email: 'admin@glowapp.com', rol: 'ADMIN', role: 'admin' },
+        validSecret,
+        { expiresIn: '15m' }
+      );
+      const originalQuery = pool.query;
+      pool.query = jest.fn().mockImplementation((queryText) => {
+        if (queryText.includes('app_usuario_identidad')) return Promise.reject(new Error('identity function unavailable'));
+        if (queryText.includes('FROM usuarios')) return Promise.resolve({ rows: [{ rol: 'ADMIN', tenant_id: 200, is_active: true }] });
+        return Promise.resolve({ rows: [] });
+      });
+
+      try {
+        const res = await request(app)
+          .get('/api/admin/protected-test')
+          .set('Authorization', `Bearer ${accessToken}`);
+
+        expect(res.status).toBe(503);
+        expect(pool.query.mock.calls.filter(([sql]) => sql.includes('FROM usuarios'))).toHaveLength(0);
+      } finally {
+        pool.query = originalQuery;
       }
     });
   });

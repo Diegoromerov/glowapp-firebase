@@ -56,7 +56,9 @@ async function getConfig(key, defaultValue = null) {
 }
 
 async function generarOTP() {
-  const codigo = String(Math.floor(100000 + Math.random() * 900000));
+  // El OTP de confirmación de servicio autoriza una operación financiera; usa
+  // un generador criptográficamente seguro y conserva el formato de seis cifras.
+  const codigo = String(crypto.randomInt(100000, 1000000));
   const hash = await bcrypt.hash(codigo, 10);
   return { codigo, hash };
 }
@@ -536,6 +538,7 @@ router.post(
 router.post(
   '/bookings/:id/confirm-otp',
   authMiddleware,
+  otpLimiter,
   async (req, res) => {
   const { id } = req.params;
   const { codigo } = req.body;
@@ -1846,8 +1849,8 @@ const handleSaveBankAccount = async (req, res) => {
   }
 };
 
-router.post('/wallet/bank-account', authMiddleware, handleSaveBankAccount);
-router.put('/wallet/bank-account', authMiddleware, handleSaveBankAccount);
+router.post('/wallet/bank-account', authMiddleware, otpLimiter, handleSaveBankAccount);
+router.put('/wallet/bank-account', authMiddleware, otpLimiter, handleSaveBankAccount);
 
 router.post('/wallet/bank-account/cancel-change', authMiddleware, async (req, res) => {
   if (!await requirePrestador(req, res)) return;
@@ -1946,6 +1949,7 @@ router.post(
   '/wallet/withdraw',
   authMiddleware,
   exigirCapacidad(CAPACIDADES.RETIRAR),
+  otpLimiter,
   async (req, res) => {
   if (!await requirePrestador(req, res)) return;
   const { authorization_id, authorization_code } = req.body;

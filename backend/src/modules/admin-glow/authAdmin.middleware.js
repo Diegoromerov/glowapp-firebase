@@ -2,14 +2,16 @@ const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('../../config/jwt');
 const { pool } = require('../../config/db');
 const redisClient = require('../../config/redis');
+const REDIS_FAIL_OPEN_ENVS = new Set(['development', 'test']);
 
 /**
  * Middleware para proteger rutas administrativas.
  * Valida la existencia de un JWT válido y comprueba en base de datos que el rol
  * del usuario sea strictly 'ADMIN'.
  *
- * Utiliza la función RLS-safe app_usuario_identidad($1::integer) con fallback
- * a la tabla usuarios para evitar violaciones de aislamiento multi-tenant.
+ * Utiliza exclusivamente la función RLS-safe app_usuario_identidad($1::integer).
+ * Si no está disponible, falla cerrado en lugar de consultar usuarios fuera
+ * del contrato de aislamiento multi-tenant.
  */
 async function authAdmin(req, res, next) {
   try {
@@ -21,7 +23,15 @@ async function authAdmin(req, res, next) {
     const token = authHeader.split(' ')[1].trim();
 
     // Verificación de token revocado en la lista negra de Redis con Fail-Closed
-    if (redisClient && (redisClient.isReady || redisClient.isOpen)) {
+    const redisReady = Boolean(redisClient && redisClient.isReady);
+    if (!redisReady && !REDIS_FAIL_OPEN_ENVS.has(process.env.NODE_ENV)) {
+      return res.status(503).json({ error: 'Servicio de autenticación no disponible (Redis).' });
+    }
+    if (!redisReady && REDIS_FAIL_OPEN_ENVS.has(process.env.NODE_ENV)) {
+      console.warn('⚠️ Redis deshabilitado en dev/test: se omite la lista negra de tokens admin.');
+    }
+
+    if (redisReady) {
       try {
         const isBlacklisted = await redisClient.get(`beauty:token_blacklist:${token}`);
         if (isBlacklisted) {
@@ -59,12 +69,8 @@ async function authAdmin(req, res, next) {
     try {
       userRes = await pool.query('SELECT rol, tenant_id FROM app_usuario_identidad($1::integer)', [decoded.id]);
     } catch (sqlErr) {
-      try {
-        userRes = await pool.query('SELECT rol, tenant_id FROM usuarios WHERE id = $1', [decoded.id]);
-      } catch (fallbackErr) {
-        console.error('❌ Error al consultar usuario en DB (authAdmin):', fallbackErr.message);
-        return res.status(401).json({ error: 'Usuario no encontrado en el sistema.' });
-      }
+      console.error('❌ Error al consultar identidad segura en DB (authAdmin):', sqlErr.message);
+      return res.status(503).json({ error: 'Servicio de autenticación no disponible.' });
     }
 
     if (!userRes || userRes.rows.length === 0) {

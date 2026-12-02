@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const { getJwtSecret } = require('../config/jwt');
 const { pool } = require('../config/db');
 const redisClient = require('../config/redis');
+const REDIS_FAIL_OPEN_ENVS = new Set(['development', 'test']);
 
 /**
  * POST /api/admin/auth/login
@@ -42,20 +43,24 @@ exports.login = async (req, res) => {
       return res.status(401).json({ error: 'Credenciales inválidas.' });
     }
 
-    // 3. Consulta RLS-safe para verificar el rol en base de datos y obtener tenant_id
+    if (user.is_active === false) {
+      return res.status(401).json({ error: 'Credenciales inválidas.' });
+    }
+
+    // 3. Consulta RLS-safe para verificar que la cuenta sigue activa, el rol y tenant.
     let dbRole;
     let dbTenantId = null;
     try {
       const identRes = await pool.query('SELECT rol, tenant_id FROM app_usuario_identidad($1::integer)', [user.id]);
-      if (identRes && identRes.rows.length > 0) {
-        dbRole = identRes.rows[0].rol;
-        dbTenantId = identRes.rows[0].tenant_id || null;
+      if (!identRes || identRes.rows.length === 0) {
+        return res.status(401).json({ error: 'Credenciales inválidas.' });
       }
-    } catch (_) {
-      dbRole = user.rol;
+      dbRole = identRes.rows[0].rol;
+      dbTenantId = identRes.rows[0].tenant_id || null;
+    } catch (identityErr) {
+      console.error('❌ No se pudo resolver la identidad administrativa:', identityErr.message);
+      return res.status(503).json({ error: 'Servicio de autenticación no disponible.' });
     }
-
-    if (!dbRole) dbRole = user.rol;
 
     if (dbRole !== 'ADMIN') {
       return res.status(403).json({ error: 'Acceso denegado. Se requieren permisos de administrador.' });
@@ -144,8 +149,16 @@ exports.refresh = async (req, res) => {
       return res.status(401).json({ error: 'Sesión expirada (límite máximo 12 horas alcanzado).' });
     }
 
-    // 2. Verificar si el refresh token ha sido revocado en la lista negra de Redis con Fail-Closed
-    if (redisClient && (redisClient.isReady || redisClient.isOpen)) {
+    // 2. Verificar la blacklist; solo dev/test permiten omitir Redis explícitamente.
+    const redisReady = Boolean(redisClient && redisClient.isReady);
+    if (!redisReady && !REDIS_FAIL_OPEN_ENVS.has(process.env.NODE_ENV)) {
+      return res.status(503).json({ error: 'Servicio de autenticación no disponible (Redis).' });
+    }
+    if (!redisReady && REDIS_FAIL_OPEN_ENVS.has(process.env.NODE_ENV)) {
+      console.warn('⚠️ Redis deshabilitado en dev/test: no se puede hacer rotación de refresh tokens.');
+    }
+
+    if (redisReady) {
       try {
         const isBlacklisted = await redisClient.get(`beauty:token_blacklist:${refreshToken}`);
         if (isBlacklisted) {
@@ -159,7 +172,7 @@ exports.refresh = async (req, res) => {
 
     // 3. Protección contra reutilización: revocar el refresh token usado registrándolo en Redis
     const ttl = decoded.exp ? Math.max(decoded.exp - now, 60) : 8 * 3600;
-    if (redisClient && (redisClient.isReady || redisClient.isOpen)) {
+    if (redisReady) {
       try {
         await redisClient.setEx(`beauty:token_blacklist:${refreshToken}`, ttl, 'revoked');
       } catch (redisErr) {
@@ -172,12 +185,9 @@ exports.refresh = async (req, res) => {
     let userRes;
     try {
       userRes = await pool.query('SELECT rol, tenant_id FROM app_usuario_identidad($1::integer)', [decoded.id]);
-    } catch (_) {
-      try {
-        userRes = await pool.query('SELECT rol, tenant_id FROM usuarios WHERE id = $1', [decoded.id]);
-      } catch (fallbackErr) {
-        return res.status(401).json({ error: 'Usuario no encontrado.' });
-      }
+    } catch (identityErr) {
+      console.error('❌ No se pudo resolver la identidad al renovar sesión admin:', identityErr.message);
+      return res.status(503).json({ error: 'Servicio de autenticación no disponible.' });
     }
 
     if (!userRes || userRes.rows.length === 0 || userRes.rows[0].rol !== 'ADMIN') {
@@ -239,6 +249,14 @@ exports.logout = async (req, res) => {
 
     const tokensToRevoke = [accessToken, refreshToken].filter(Boolean);
 
+    const redisReady = Boolean(redisClient && redisClient.isReady);
+    if (tokensToRevoke.length > 0 && !redisReady && !REDIS_FAIL_OPEN_ENVS.has(process.env.NODE_ENV)) {
+      return res.status(503).json({ error: 'Servicio de autenticación no disponible (Redis).' });
+    }
+    if (tokensToRevoke.length > 0 && !redisReady && REDIS_FAIL_OPEN_ENVS.has(process.env.NODE_ENV)) {
+      console.warn('⚠️ Redis deshabilitado en dev/test: logout no puede revocar tokens admin en blacklist.');
+    }
+
     for (const token of tokensToRevoke) {
       let ttl = 8 * 3600; // Default 8h
       try {
@@ -249,7 +267,7 @@ exports.logout = async (req, res) => {
         }
       } catch (_) {}
 
-      if (redisClient && (redisClient.isReady || redisClient.isOpen)) {
+      if (redisReady) {
         try {
           await redisClient.setEx(`beauty:token_blacklist:${token}`, ttl, 'revoked');
         } catch (redisErr) {

@@ -109,10 +109,13 @@ class AuthService {
   static Future<bool> hidratarSesion({Duration timeout = const Duration(seconds: 4)}) async {
     if (_sesionActiva != null) return _sesionActiva!;
     try {
-      final token = await getToken().timeout(timeout);
-      _sesionActiva = token != null && token.isNotEmpty;
-      return _sesionActiva!;
+      final session = await restoreBiometricSession().timeout(timeout);
+      if (session != null) return true;
+      // A timeout or server error leaves the state unknown so a later action
+      // can retry. A definitive rejection is marked false by the restore call.
+      return _sesionActiva ?? false;
     } catch (_) {
+      _sesionActiva = null;
       return false;
     }
   }
@@ -190,7 +193,10 @@ class AuthService {
   /// expiry/revocation checks through /api/auth/session.
   static Future<Map<String, dynamic>?> restoreBiometricSession() async {
     final token = await getToken();
-    if (token == null || token.isEmpty) return null;
+    if (token == null || token.isEmpty) {
+      marcarSesion(false);
+      return null;
+    }
     final baseUrl = await getBaseUrl();
     final response = await http.get(
       Uri.parse('$baseUrl/api/auth/session'),
@@ -199,19 +205,47 @@ class AuthService {
         'Authorization': 'Bearer $token',
       },
     ).timeout(const Duration(seconds: 10));
-    if (response.statusCode != 200) return null;
+    if (response.statusCode != 200) {
+      if (const {400, 401, 403, 404}.contains(response.statusCode)) {
+        await _clearRejectedSession();
+      } else {
+        // A network/server outage is not proof that the stored session expired.
+        _sesionActiva = null;
+      }
+      return null;
+    }
 
     final decoded = json.decode(response.body) as Map<String, dynamic>;
+    if (decoded['success'] == false || decoded['user'] is! Map) {
+      _sesionActiva = null;
+      return null;
+    }
     final serverUser = Map<String, dynamic>.from(decoded['user'] as Map);
     final storage = SecureStorageService();
+    final normalizedUser = {
+      ...serverUser,
+      'full_name': await storage.read('userName') ?? '',
+      'email': serverUser['email'] ?? await storage.read('userEmail') ?? '',
+      'role': serverUser['role'] ?? serverUser['rol'],
+    };
+    await _persistUserIdentity(normalizedUser);
+    marcarSesion(true);
     return {
       'token': token,
-      'user': {
-        ...serverUser,
-        'full_name': await storage.read('userName') ?? '',
-        'email': serverUser['email'] ?? await storage.read('userEmail') ?? '',
-      },
+      'user': normalizedUser,
     };
+  }
+
+  static Future<void> _clearRejectedSession() async {
+    final storage = SecureStorageService();
+    for (final key in [..._identityKeys, 'token']) {
+      try {
+        await storage.delete(key);
+      } catch (_) {
+        // A rejected server token must never be considered active in memory.
+      }
+    }
+    marcarSesion(false);
   }
 
   static Future<Map<String, dynamic>?> loginOAuth({

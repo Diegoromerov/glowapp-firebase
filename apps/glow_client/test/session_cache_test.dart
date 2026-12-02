@@ -1,10 +1,8 @@
 // apps/glow_client/test/session_cache_test.dart
 //
-// El bug: el gate leía el almacén cifrado en cada toque con un tope de 1,5 s.
-// En web esa lectura puede tardar, y una lectura lenta se interpretaba como
-// "sin sesión": un usuario autenticado recibía la hoja de login. Ahora la
-// sesión se recuerda en memoria (hidratada al arrancar y al hacer login) y el
-// gate consulta ese flag antes de tocar el almacén.
+// La sesión confirmada se recuerda en memoria para no repetir la validación
+// remota en cada toque. Cuando el estado es desconocido, el gate consulta al API
+// antes de permitir una acción protegida.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glow_core/glow_core.dart';
 import 'package:glow_client/widgets/auth_gate.dart';
@@ -34,6 +32,12 @@ void main() {
         reason: 'el gate perdió el cache en memoria y vuelve a leer en cada toque');
     expect(src.contains('milliseconds: 1500'), isFalse,
         reason: 'volvió el tope de 1,5 s que convertía lentitud en "sin sesión"');
+  });
+
+  test('el gate valida en el API cuando todavía no hay sesión confirmada', () {
+    final src = File('lib/widgets/auth_gate.dart').readAsStringSync();
+    expect(src.contains('AuthService.restoreBiometricSession()'), isTrue,
+        reason: 'la presencia de un JWT local no confirma una sesión vigente');
   });
 
   test('Glow IA+ pide cuenta al analizar, no al abrir la pantalla', () {

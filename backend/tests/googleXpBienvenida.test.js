@@ -72,3 +72,75 @@ test('si la cuenta ya existía, no vuelve a dar la bienvenida', async () => {
   expect(xpBienvenidaService.acreditarXpBienvenida).not.toHaveBeenCalled();
   expect(res.cuerpo.es_nuevo).toBe(false);
 });
+
+test('Google no emite sesión a una identidad local desactivada', async () => {
+  pool.query.mockResolvedValue({ rows: [{
+    id: 8,
+    nombre: 'Desactivada',
+    email: 'nueva@glowapp.test',
+    rol: 'CLIENTE',
+    auth_provider: 'GOOGLE',
+    is_active: false,
+  }] });
+
+  const res = respuesta();
+  await oauthController.googleSignIn({ body: { idToken: 'token-valido' }, headers: {} }, res);
+
+  expect(res.statusCode).toBe(401);
+  expect(res.cuerpo).toEqual({ error: 'No se pudo iniciar sesión.' });
+  expect(res.cuerpo).not.toHaveProperty('token');
+  expect(pool.query).toHaveBeenCalledTimes(1);
+});
+
+test('Google no vincula identidad ni emite sesión si el lookup global encuentra cuenta inactiva', async () => {
+  const duplicateEmail = Object.assign(new Error('duplicate email'), { code: '23505' });
+  pool.query
+    .mockResolvedValueOnce({ rows: [] })
+    .mockRejectedValueOnce(duplicateEmail)
+    .mockResolvedValueOnce({ rows: [{
+      id: 8, nombre: 'Desactivada', email: 'nueva@glowapp.test', rol: 'CLIENTE', is_active: false,
+    }] });
+
+  const res = respuesta();
+  await oauthController.googleSignIn({ body: { idToken: 'token-valido' }, headers: {} }, res);
+
+  expect(res.statusCode).toBe(401);
+  expect(res.cuerpo).toEqual({ error: 'No se pudo iniciar sesión.' });
+  expect(pool.query).toHaveBeenCalledTimes(3);
+});
+
+test('Facebook no emite sesión a una identidad local desactivada', async () => {
+  pool.query.mockResolvedValue({ rows: [{
+    id: 9,
+    nombre: 'Desactivada',
+    email: 'inactive@facebook.com',
+    rol: 'CLIENTE',
+    auth_provider: 'FACEBOOK',
+    is_active: false,
+  }] });
+
+  const res = respuesta();
+  await oauthController.facebookSignIn({ body: { accessToken: 'test_facebook_token_inactive' } }, res);
+
+  expect(res.statusCode).toBe(401);
+  expect(res.cuerpo).toEqual({ error: 'No se pudo iniciar sesión.' });
+  expect(res.cuerpo).not.toHaveProperty('token');
+  expect(pool.query).toHaveBeenCalledTimes(1);
+});
+
+test('Facebook no vincula identidad ni emite sesión si el lookup global encuentra cuenta inactiva', async () => {
+  const duplicateEmail = Object.assign(new Error('duplicate email'), { code: '23505' });
+  pool.query
+    .mockResolvedValueOnce({ rows: [] })
+    .mockRejectedValueOnce(duplicateEmail)
+    .mockResolvedValueOnce({ rows: [{
+      id: 9, nombre: 'Desactivada', email: 'inactive@facebook.com', rol: 'CLIENTE', is_active: false,
+    }] });
+
+  const res = respuesta();
+  await oauthController.facebookSignIn({ body: { accessToken: 'test_facebook_token_inactive' } }, res);
+
+  expect(res.statusCode).toBe(401);
+  expect(res.cuerpo).toEqual({ error: 'No se pudo iniciar sesión.' });
+  expect(pool.query).toHaveBeenCalledTimes(3);
+});

@@ -114,6 +114,11 @@ exports.googleSignIn = async (req, res) => {
           );
           if (!found.rows.length) throw e;
           const u = found.rows[0];
+          if (u.is_active === false) {
+            const inactive = new Error('INACTIVE_USER');
+            inactive.code = 'INACTIVE_USER';
+            throw inactive;
+          }
           await tenantRouting.runAsSystem({ pool }, (c) =>
             c.query('UPDATE usuarios SET auth_provider = $1, provider_id = $2, email_verificado = email_verificado OR $4 WHERE id = $3', [
               'GOOGLE',
@@ -145,6 +150,9 @@ exports.googleSignIn = async (req, res) => {
       }
     } else {
       user = userQuery.rows[0];
+      if (user.is_active === false) {
+        return res.status(401).json({ error: 'No se pudo iniciar sesión.' });
+      }
       // Vincular/actualizar proveedor
       if (user.auth_provider !== 'GOOGLE') {
         await pool.query(
@@ -156,6 +164,10 @@ exports.googleSignIn = async (req, res) => {
       } else if (emailVerificadoGoogle && user.email_verificado !== true) {
         await pool.query('UPDATE usuarios SET email_verificado = TRUE WHERE id = $1', [user.id]);
       }
+    }
+
+    if (user.is_active === false) {
+      return res.status(401).json({ error: 'No se pudo iniciar sesión.' });
     }
 
     // Generar JWT
@@ -181,6 +193,9 @@ exports.googleSignIn = async (req, res) => {
     });
 
   } catch (error) {
+    if (error.code === 'INACTIVE_USER') {
+      return res.status(401).json({ error: 'No se pudo iniciar sesión.' });
+    }
     console.error('❌ ERROR GOOGLE SIGN-IN:', error.message);
     res.status(401).json({ 
       error: 'Autenticación de Google inválida o fallida',
@@ -298,6 +313,11 @@ exports.facebookSignIn = async (req, res) => {
           );
           if (!found.rows.length) throw e;
           const u = found.rows[0];
+          if (u.is_active === false) {
+            const inactive = new Error('INACTIVE_USER');
+            inactive.code = 'INACTIVE_USER';
+            throw inactive;
+          }
           await tenantRouting.runAsSystem({ pool }, (c) =>
             c.query('UPDATE usuarios SET auth_provider = $1, provider_id = $2 WHERE id = $3', [
               'FACEBOOK',
@@ -310,6 +330,9 @@ exports.facebookSignIn = async (req, res) => {
       user = insertQuery.rows[0];
     } else {
       user = userQuery.rows[0];
+      if (user.is_active === false) {
+        return res.status(401).json({ error: 'No se pudo iniciar sesión.' });
+      }
       if (user.auth_provider !== 'FACEBOOK') {
         await pool.query(
           'UPDATE usuarios SET auth_provider = $1, provider_id = $2 WHERE id = $3',
@@ -318,6 +341,10 @@ exports.facebookSignIn = async (req, res) => {
         user.auth_provider = 'FACEBOOK';
         user.provider_id = providerId;
       }
+    }
+
+    if (user.is_active === false) {
+      return res.status(401).json({ error: 'No se pudo iniciar sesión.' });
     }
 
     const appToken = jwt.sign(
@@ -338,6 +365,9 @@ exports.facebookSignIn = async (req, res) => {
       },
     });
   } catch (error) {
+    if (error.code === 'INACTIVE_USER') {
+      return res.status(401).json({ error: 'No se pudo iniciar sesión.' });
+    }
     console.error('❌ ERROR FACEBOOK SIGN-IN:', error.message);
     return res.status(401).json({
       error: 'Autenticación de Facebook inválida o fallida',

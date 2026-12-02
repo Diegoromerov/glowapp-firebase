@@ -99,14 +99,21 @@ describe('consentService', () => {
       test('debe retornar granted: true si consentimiento está activo', async () => {
         const grantedAt = new Date();
         mockPool.query.mockResolvedValue({ 
-          rows: [{ granted: true, granted_at: grantedAt, version_terms: '1.0', revoked_at: null }] 
+          rows: [{
+            granted: true,
+            granted_at: grantedAt,
+            version_terms: BIOMETRIC_CONSENT_VERSION,
+            revoked_at: null,
+            explicit_authorization: true,
+            document_sha256: 'a'.repeat(64),
+          }]
         });
       
         const result = await checkConsent('user-123', 'facial_analysis');
       
         expect(result.granted).toBe(true);
         expect(result.grantedAt).toEqual(grantedAt);
-        expect(result.version).toBe('1.0');
+        expect(result.version).toBe(BIOMETRIC_CONSENT_VERSION);
       });
 
       test('debe retornar false para tipo inválido', async () => {

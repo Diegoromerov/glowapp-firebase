@@ -12,26 +12,22 @@ import 'package:glow_core/glow_core.dart';
 class AuthGate {
   AuthGate._();
 
-  /// True si hay token en el almacén cifrado (misma fuente que usa la API).
+  /// True solo si el API confirma la sesión asociada al token local.
   ///
-  /// Con tope de tiempo a propósito: si el almacén cifrado no responde (web con
-  /// IndexedDB bloqueado, plugin ausente en tests) `read` puede quedarse
-  /// colgado y el usuario tocaría "Reservar" sin que pase nada. Ante duda se
-  /// trata como visitante y se le ofrece la hoja, que es recuperable.
+  /// Con tope de tiempo a propósito: si el almacén cifrado o el API no responde,
+  /// no se considera válida la sesión. El resultado negativo no se cachea cuando
+  /// la validación queda indeterminada, así la siguiente acción puede reintentar.
   static Future<bool> tieneSesion() async {
     // 1) Cache en memoria: si el login o el arranque ya confirmaron sesión, no
     //    se vuelve a leer el almacén cifrado en cada toque.
     if (AuthService.sesionActivaEnMemoria) return true;
 
     try {
-      final token = await AuthService.getToken()
+      final session = await AuthService.restoreBiometricSession()
           .timeout(const Duration(seconds: 4));
-      final activa = token != null && token.isNotEmpty;
-      AuthService.marcarSesion(activa);
-      return activa;
+      return session != null;
     } catch (_) {
-      // Almacén lento o bloqueado: NO se cachea el negativo, para no dejar al
-      // usuario fuera de su propia sesión por una lectura lenta.
+      // Almacén o API lento: NO se cachea el negativo para permitir reintento.
       return false;
     }
   }

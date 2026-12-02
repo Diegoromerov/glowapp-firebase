@@ -5,7 +5,7 @@ const { pool } = require('../config/db');
 const { register, login, logout, forgotPassword, resetPassword, oauth, onboarding, acceptBiometricsConsent, saveFcmToken, getReferralInfo, deleteAccount, changePassword, selectRole, switchContext } = require('../controllers/authController');
 const { googleSignIn, facebookSignIn } = require('../controllers/oauthController');
 const { authMiddleware } = require('../middleware/auth');
-const { authLimiter, otpLimiter } = require('../middleware/rateLimiter');
+const { authLimiter, passwordResetLimiter } = require('../middleware/rateLimiter');
 
 router.post('/register', authLimiter, register);
 router.post('/login', authLimiter, login);
@@ -22,8 +22,8 @@ router.get('/session', authMiddleware, async (req, res) => {
   }
 });
 router.post('/logout', authMiddleware, logout);
-router.post('/forgot-password', otpLimiter, forgotPassword);
-router.post('/reset-password', otpLimiter, resetPassword);
+router.post('/forgot-password', passwordResetLimiter, forgotPassword);
+router.post('/reset-password', passwordResetLimiter, resetPassword);
 router.post('/oauth', authLimiter, oauth);
 router.post('/google', authLimiter, googleSignIn);
 router.post('/facebook', authLimiter, facebookSignIn);

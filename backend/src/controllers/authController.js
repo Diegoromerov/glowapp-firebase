@@ -222,7 +222,9 @@ exports.login = async (req, res) => {
       } catch (_) {}
     } else if (user.is_active === false) {
       console.log('❌ RECHAZADO: El usuario está desactivado.');
-      return res.status(403).json({ error: 'Tu cuenta ha sido desactivada por el administrador.' });
+      // Same public status and message as an unknown email/wrong password to
+      // prevent login from revealing whether an account exists or is disabled.
+      return res.status(401).json({ error: 'Credenciales inválidas' });
     }
 
     const cleanPassword = (password || '').trim();
@@ -939,6 +941,11 @@ exports.logout = async (req, res) => {
 // 🔑 SOLICITAR RECUPERACIÓN DE CONTRASEÑA (FORGOT PASSWORD OTP)
 // ==========================================
 exports.forgotPassword = async (req, res) => {
+  const respuestaNeutra = () => ({
+    success: true,
+    message: 'Si el correo está registrado, recibirás un código OTP de recuperación.',
+  });
+
   try {
     const data = validateBody(forgotPasswordSchema, req.body, res);
     if (!data) return;
@@ -956,11 +963,7 @@ exports.forgotPassword = async (req, res) => {
     );
 
     if (userRes.rows.length === 0) {
-      // Retornar mensaje genérico por seguridad
-      return res.json({
-        success: true,
-        message: 'Si el correo está registrado, recibirás un código OTP de recuperación.'
-      });
+      return res.json(respuestaNeutra());
     }
 
     // Generar código OTP de 6 dígitos aleatorio con PRNG criptográfico seguro
@@ -972,13 +975,20 @@ exports.forgotPassword = async (req, res) => {
     // code and be unable to complete the reset.
     const otpKey = `beauty:otp:${cleanEmail}`;
     try {
-      const stored = await redisClient.setEx(otpKey, 600, otp);
-      if ((stored !== 'OK' && stored !== true) || (redisClient.isReady === false && redisClient.isOpen === false)) {
+      const stored = await redisClient.eval(
+        `-- STORE_PASSWORD_RESET_OTP
+         redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+         redis.call('DEL', KEYS[2])
+         return 1`,
+        { keys: [otpKey, `${otpKey}:lock`], arguments: [otp, '600'] }
+      );
+      if (Number(stored) !== 1 || (redisClient.isReady === false && redisClient.isOpen === false)) {
         throw new Error('Redis no confirmó el almacenamiento del OTP');
       }
     } catch (redisErr) {
       console.error('❌ No se pudo guardar OTP de recuperación:', redisErr.message);
-      return res.status(503).json({ error: 'El servicio de recuperación no está disponible temporalmente. Inténtalo más tarde.' });
+      // No distinguir públicamente una cuenta válida cuando Redis está caído.
+      return res.json(respuestaNeutra());
     }
 
     console.log(`🔑 [PASSWORD RESET] Solicitud OTP procesada exitosamente para ${maskEmail(cleanEmail)}`);
@@ -993,17 +1003,21 @@ exports.forgotPassword = async (req, res) => {
     } catch (emailErr) {
       console.error('❌ Error al enviar correo OTP:', emailErr.message);
       try { await redisClient.del(`beauty:otp:${cleanEmail}`); } catch (_) {}
-      return res.status(503).json({ error: 'No pudimos enviar el código. Revisa tu correo e inténtalo nuevamente.' });
+      // La misma respuesta evita que la disponibilidad del proveedor revele si
+      // la dirección existe. El usuario puede volver a solicitar el correo.
+      return res.json(respuestaNeutra());
     }
 
-    res.json({
-      success: true,
-      message: 'Código de recuperación enviado a tu correo electrónico.',
-      otp: process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' ? otp : undefined
-    });
+    const response = respuestaNeutra();
+    // La exposición de OTP en desarrollo/pruebas debe ser opt-in explícito.
+    if (process.env.EXPOSE_DEV_OTP === 'true'
+      && (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test')) {
+      response.otp = otp;
+    }
+    return res.json(response);
   } catch (error) {
     console.error('❌ ERROR FORGOT PASSWORD:', error.message);
-    res.status(500).json({ error: 'Error al solicitar recuperación de contraseña' });
+    return res.json(respuestaNeutra());
   }
 };
 
@@ -1019,19 +1033,29 @@ exports.resetPassword = async (req, res) => {
 
     const cleanEmail = email.trim().toLowerCase();
 
-    // Validar OTP desde Redis
+    // Verificar y consumir el OTP en una sola operación Redis. GET seguido de
+    // DEL permite que dos solicitudes concurrentes usen el mismo código.
     if (!redisClient.isReady) {
       return res.status(503).json({ error: 'El servicio de recuperación no está disponible temporalmente. Inténtalo más tarde.' });
     }
-    let storedOtp = null;
+    const otpKey = `beauty:otp:${cleanEmail}`;
+    let consumed;
     try {
-      storedOtp = await redisClient.get(`beauty:otp:${cleanEmail}`);
+      consumed = await redisClient.eval(
+        `-- CONSUME_PASSWORD_RESET_OTP
+         local stored = redis.call('GET', KEYS[1])
+         if stored and stored == ARGV[1] then
+           return redis.call('DEL', KEYS[1])
+         end
+         return 0`,
+        { keys: [otpKey], arguments: [otp.toString().trim()] }
+      );
     } catch (redisErr) {
-      console.error('❌ Error leyendo OTP de Redis:', redisErr.message);
+      console.error('❌ Error verificando OTP en Redis:', redisErr.message);
       return res.status(503).json({ error: 'El servicio de recuperación no está disponible temporalmente. Inténtalo más tarde.' });
     }
 
-    if (!storedOtp || storedOtp !== otp.toString().trim()) {
+    if (Number(consumed) !== 1) {
       return res.status(400).json({ error: 'Código OTP inválido o expirado. Por favor solicita uno nuevo.' });
     }
 
@@ -1047,12 +1071,7 @@ exports.resetPassword = async (req, res) => {
       return res.status(400).json({ error: 'No se pudo restablecer la contraseña para esta cuenta.' });
     }
 
-    // Eliminar el OTP usado de Redis
-    try {
-      await redisClient.del(`beauty:otp:${cleanEmail}`);
-    } catch (_) {}
-
-    console.log(`✅ [PASSWORD RESET] Contraseña restablecida con éxito para ${cleanEmail}`);
+    console.log(`✅ [PASSWORD RESET] Contraseña restablecida con éxito para ${maskEmail(cleanEmail)}`);
 
     res.json({
       success: true,
