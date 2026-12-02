@@ -786,7 +786,7 @@ Esta subfase organiza, en orden ejecutable, el trabajo restante para cerrar la F
 | 2 | Revisar las reglas Firestore del cliente contra el modelo y los permisos previstos; corregir localmente si procede. | Matriz local aprobada; revision de paridad remota pendiente. | Revision de reglas y suite local completa con resultados y commit identificados. |
 | 3 | Publicar unicamente `firestore:rules` del cliente en el proyecto QA. | Pendiente de tarea 1. | Despliegue Firebase CLI dirigido a `glowapp-qa-audit`, con salida de exito; verificar que el destino no sea produccion. |
 | 4 | Leer la configuracion activa y comparar su contenido con las reglas versionadas. | Pendiente. | Comparacion de hash/contenido que confirme paridad, con evidencia del proyecto y fecha. |
-| 5 | Ejecutar matriz remota de permisos Firestore con identidades QA: propietario verificado, UID ajeno, anonimo y correo sin verificar. | Solo emulador local aprobado; remota pendiente. | Casos positivos/negativos esperados, sin datos reales; registrar resultados y limpiar unicamente fixtures de prueba. |
+| 5 | Ejecutar matriz remota de permisos Firestore con identidades QA: propietario verificado, UID ajeno, anonimo y correo sin verificar. | **COMPLETADA 2 dic 2026** para `get` simulado; operaciones CRUD quedan fuera del alcance de esta matriz de identidad. | Cuatro casos de identidad registrados con resultado simulado; sin datos reales ni fixtures persistentes. |
 | 6 | Definir el contrato de identidad Firebase con identidad de negocio Postgres (UID, `usuarios.id`, tenant, alta, vinculacion y conflictos). | Pendiente de diseno. | Decision documentada, revision de seguridad y compatibilidad hacia atras; sin vincular cuentas personales. |
 | 7 | Implementar verificacion de Firebase ID token en API y resolucion segura de identidad/tenant. | Pendiente; API usa JWT propio. | Codigo, pruebas unitarias negativas/positivas y despliegue exclusivo a QA; tokens invalidos o de otro proyecto rechazados. |
 | 8 | Integrar Flutter con Firebase Email/Password: alta, inicio/cierre de sesion y verificacion de correo. | Pendiente; cliente continua usando rutas propias de auth. | Recorrido funcional punta a punta con cuenta descartable QA; estados verificado/no verificado y errores cubiertos. |
@@ -838,3 +838,15 @@ La tarea 3 queda **COMPLETADA**. El despliegue fue solo a QA; no se publico en p
 Se leyo la release activa por defecto del proyecto `glowapp-qa-audit`: `projects/glowapp-qa-audit/releases/cloud.firestore`, que referencia el ruleset `projects/glowapp-qa-audit/rulesets/34228bae-02d1-4df1-aa67-91a8e0e7e84f`. El contenido remoto incluye `firestore-client-qa.rules` y coincide **exactamente** con el archivo versionado local (comparacion de contenido sin normalizar saltos de linea).
 
 SHA-256 remoto: `c4bb65280c5f5606af2e519daf69ab6d7baf1ffd659df30dca14e9e82cad2045`. SHA-256 local: `c4bb65280c5f5606af2e519daf69ab6d7baf1ffd659df30dca14e9e82cad2045`. La tarea 4 queda **COMPLETADA**. La consulta fue de solo lectura y no cambio reglas ni recursos Firebase.
+### Verificacion de matriz remota de identidad Firestore - tarea 5 - 2 de diciembre de 2026
+
+Se revalido primero por Firebase Rules API que la release activa `projects/glowapp-qa-audit/releases/cloud.firestore` referencia el ruleset `34228bae-02d1-4df1-aa67-91a8e0e7e84f` y que su SHA-256 (`c4bb65280c5f5606af2e519daf69ab6d7baf1ffd659df30dca14e9e82cad2045`) coincide byte por byte con `firestore-client-qa.rules` del checkout. La prueba siguiente se hizo en la Zona de pruebas de reglas de Firebase Console, sobre la ruta ficticia `users/qa-audit-canary`; el simulador evalua reglas y no crea ni consulta documentos persistentes.
+
+| Operacion | Identidad simulada | Resultado | Esperado |
+|---|---|---|---|
+| `get` | Anonima | Denegada | Denegar |
+| `get` | UID `qa-audit-canary`, correo verificado | Permitida | Permitir |
+| `get` | UID `qa-other-user`, correo verificado, ruta del canary | Denegada | Denegar |
+| `get` | UID `qa-audit-canary`, correo no verificado | Denegada | Denegar |
+
+Resultado: **4/4 casos de identidad conformes**. La tarea 5 queda **COMPLETADA** con el alcance definido: matriz de acceso de lectura por identidad. No se usaron identidades reales ni se leyo el contenido de documentos; el correo del claim era ficticio `qa-owner@example.test`. `create/update/delete` son una matriz distinta de validacion de operaciones; el Console Simulator no ofrece `list`. Los resultados anteriores registrados para `delete` rechazado y `create` malformado siguen siendo simulaciones negativas, y no se presentan como cobertura de todas las operaciones. El emulador local, no esta ejecucion remota, conserva las pruebas de contrato de creacion/actualizacion y esquema. Ningun dato Firebase fue cambiado.
