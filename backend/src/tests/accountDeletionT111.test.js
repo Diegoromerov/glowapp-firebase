@@ -7,8 +7,12 @@
 // la base. Peor: si el borrado fallaba, se seguía afirmando lo mismo.
 
 const mockPoolQuery = jest.fn();
+const mockPoolConnect = jest.fn();
 jest.mock('../config/db', () => ({
-  pool: { query: (...args) => mockPoolQuery(...args) },
+  pool: {
+    query: (...args) => mockPoolQuery(...args),
+    connect: (...args) => mockPoolConnect(...args),
+  },
 }));
 
 const mockDeleteBiometricData = jest.fn();
@@ -27,8 +31,13 @@ const respuesta = () => {
 
 beforeEach(() => {
   mockPoolQuery.mockReset();
+  mockPoolConnect.mockReset();
   mockDeleteBiometricData.mockReset();
   mockPoolQuery.mockResolvedValue({ rowCount: 1 });
+  mockPoolConnect.mockResolvedValue({
+    query: (...args) => mockPoolQuery(...args),
+    release: jest.fn(),
+  });
 });
 
 describe('T-111 — cierre de cuenta', () => {
