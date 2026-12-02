@@ -8,6 +8,8 @@ const {
   obtenerEstadoMigraciones,
   esMigracionAplicable,
 } = require('../config/migrationRunner');
+const fs = require('fs');
+const path = require('path');
 
 describe('estado de migraciones', () => {
   test('expone los contadores y la marca de tiempo', () => {
@@ -38,5 +40,14 @@ describe('estado de migraciones', () => {
     expect(esMigracionAplicable('035_algo.sql')).toBe(true);
     expect(esMigracionAplicable('035_algo.down.sql')).toBe(false);
     expect(esMigracionAplicable('notas.txt')).toBe(false);
+  });
+
+  test('la migración que rechaza sesiones de usuarios inactivos forma parte del arranque', () => {
+    const filename = '210_reject_inactive_users_for_existing_tokens.sql';
+    const filepath = path.join(__dirname, '../../migrations', filename);
+    expect(esMigracionAplicable(filename)).toBe(true);
+    const sql = fs.readFileSync(filepath, 'utf8');
+    expect(sql).toMatch(/CREATE OR REPLACE FUNCTION app_usuario_identidad/i);
+    expect(sql).toMatch(/u\.is_active\s+IS NOT FALSE/i);
   });
 });
