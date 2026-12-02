@@ -118,6 +118,11 @@ void main() async {
   // Inicializar servicios core
   await AudienceService.init();
 
+  // La API exige esta cabecera incluso en la consulta de sesión. Configurarla
+  // antes de hidratar evita que un JWT válido se borre por un 400 al arrancar.
+  ApiService.appAudience =
+      const String.fromEnvironment('APP_AUDIENCE', defaultValue: 'client');
+
   // Una sola lectura del almacén cifrado para saber si hay sesión. Con el cache
   // en memoria, las puertas de acción no dependen de una lectura lenta en web.
   await AuthService.hidratarSesion();
@@ -135,12 +140,6 @@ void main() async {
   if (await AuthService.getToken() != null) {
     unawaited(PushService.iniciar());
   }
-
-  // Configurar audiencia de la app para backend (Fase 4).
-  // Explicito: el backend exige X-App-Audience en todo /api y AuthService
-  // toma el valor de aqui. Antes dependia del default 'client' de ApiService.
-  ApiService.appAudience =
-      const String.fromEnvironment('APP_AUDIENCE', defaultValue: 'client');
 
   // GlowGuide: un solo engine para toda la app, con su propio navigatorKey.
   // Los pasos ejecutan `navigate(route:)` y el presenter se pinta encima del

@@ -24,6 +24,7 @@ abstract interface class FirebaseEmailAuthGateway {
   Future<String?> idToken({required bool forceRefresh});
   Future<void> updateDisplayName(String value);
   Future<void> sendVerificationEmail();
+  Future<void> sendPasswordResetEmail(String email);
   Future<void> signOut();
 }
 
@@ -270,6 +271,15 @@ class FirebaseEmailAuthService {
     }
   }
 
+  /// Sends Firebase's secure password-reset link for Firebase accounts.
+  Future<void> sendPasswordResetEmail(String email) async {
+    try {
+      await _gateway.sendPasswordResetEmail(email.trim());
+    } catch (error) {
+      throw _asFlowException(error);
+    }
+  }
+
   /// Reloads Firebase's verified flag before asking the API for a session.
   /// Returns null while the email is still unverified.
   Future<Map<String, dynamic>?> refreshVerificationAndExchange() async {
@@ -504,6 +514,11 @@ class FirebaseSdkEmailAuthGateway implements FirebaseEmailAuthGateway {
     final user = _auth.currentUser;
     if (user == null) throw FirebaseAuthException(code: 'user-not-found');
     await user.sendEmailVerification();
+  }
+
+  @override
+  Future<void> sendPasswordResetEmail(String email) async {
+    await _auth.sendPasswordResetEmail(email: email);
   }
 
   @override

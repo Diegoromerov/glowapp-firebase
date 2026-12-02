@@ -9,6 +9,7 @@ class _FakeGateway implements FirebaseEmailAuthGateway {
   bool failSignOut = false;
   int verificationEmails = 0;
   int signOutCalls = 0;
+  int passwordResetEmails = 0;
 
   _FakeGateway(this.user);
 
@@ -33,6 +34,12 @@ class _FakeGateway implements FirebaseEmailAuthGateway {
   @override
   Future<void> sendVerificationEmail() async {
     verificationEmails++;
+  }
+
+  @override
+  Future<void> sendPasswordResetEmail(String email) async {
+    passwordResetEmails++;
+    expect(email, user.email);
   }
 
   @override
@@ -117,6 +124,13 @@ void main() {
     expect(exchanges, 0);
     expect(pending.value?['uid'], unverified.uid);
     expect(pending.value?['full_name'], 'QA User');
+  });
+
+  test('sends Firebase password reset to the trimmed address', () async {
+    final gateway = _FakeGateway(verified);
+    final service = FirebaseEmailAuthService(gateway: gateway);
+    await service.sendPasswordResetEmail(' ${verified.email} ');
+    expect(gateway.passwordResetEmails, 1);
   });
 
   test('does not exchange a session for an unverified login', () async {
