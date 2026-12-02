@@ -814,3 +814,13 @@ La CLI Firebase 15.34.1 en Node v24.19.0 inicialmente rechazaba los certificados
 La consulta `firebase use` desde la raiz no aplica porque el checkout no contiene `firebase.json` ni `.firebaserc`; no hay alias predeterminado en esa ubicacion. No se creo uno para evitar seleccionar un proyecto equivocado. En las operaciones de auditoria se debe establecer `NODE_USE_SYSTEM_CA=1` en la sesion de terminal y pasar explicitamente `--config firebase.client.qa.json --project glowapp-qa-audit`.
 
 La tarea 1 queda **COMPLETADA**: el proyecto QA es accesible desde Firebase CLI. No se desplegaron reglas ni se modifico Firebase remoto.
+
+### Verificacion y cierre de la tarea 2 de la Subfase 2.1 - 2 de diciembre de 2026
+
+Revision estatica de `firestore-client-qa.rules`: solo permite a una identidad Firebase autenticada y con correo verificado leer su perfil `users/{uid}`, crearlo con UID/correo propios y rol `client`, o actualizar nombre/telefono con `updatedAt` de servidor. Restringe el esquema a campos esperados, exige marca de tiempo de servidor, impide cambiar UID/correo/rol/fecha de creacion, deniega list/delete y cierra por defecto las colecciones de negocio y rutas no declaradas. No se detecto una autorizacion excesiva ni se amplio el acceso.
+
+Comparacion con el cliente actual: `apps/glow_client` declara `cloud_firestore`, pero no se encontraron llamadas directas a Firestore ni a `FirebaseFirestore` en `apps/glow_client/lib` o `packages/glow_core/lib`. Los flujos de cuenta y negocio revisados usan el API. Por ello, la regla de perfil define un contrato QA minimo que aun no ejerce el cliente; no debe presentarse como una integracion Firestore funcional.
+
+Se ampliaron las pruebas QA locales para cubrir campos obligatorios, tipos y limites (UID 128, correo 254, nombre 80, telefono 30), rechazo de timestamps falsificados en creacion/actualizacion y limites tambien en edicion. Ejecucion: `firebase emulators:exec --config firebase.client.qa.json --project demo-glowapp-qa-rules --only firestore "npm --prefix tools/firestore-client-rules-tests test"`. Resultado: **19 pruebas aprobadas, 0 fallidas**; incluye la suite QA y la suite general de reglas. El emulador uso el proyecto demo `demo-glowapp-qa-rules`, no el proyecto Firebase remoto.
+
+La tarea 2 queda **COMPLETADA**: revision local de reglas y regresion completa aprobadas. No se modificaron las reglas, no se publicaron y no se verifico aun la paridad remota; eso corresponde a las tareas 3-5.
