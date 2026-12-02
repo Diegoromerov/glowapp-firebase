@@ -714,3 +714,8 @@ Esto valida disponibilidad y guardas anónimas de QA, no autenticación Firebase n
 Se repitieron las cinco suites backend de autenticación/enumeración, política de login, sesión administrativa, limitación OTP y recuperación de contraseña. La primera invocación no arrancó porque faltaba `JWT_SECRET` local. Se ejecutó de nuevo con un secreto aleatorio de 32 bytes generado en memoria y limitado al proceso de test (`NODE_ENV=test`); resultado: **5 suites, 39/39 pruebas aprobadas**. No se leyó ni reutilizó ningún secreto de Railway. Las suites usan mocks: no verifican Redis remoto ni Firebase Auth remoto.
 
 Se repitieron también seis suites Flutter del cliente con temporales en `D:\qa-flutter-temp`; resultado: **20/20 pruebas aprobadas**. Cubren OTP, navegación/puertas autenticadas, mutaciones, caducidad de sesión y limpieza de identidad en interfaz. La suite no prueba registro, inicio de sesión ni navegación con una identidad Firebase enlazada al API. No hubo cambios de código por esta corrida.
+### Smoke remoto de exportación y borrado sin sesión — continuación QA
+
+En `qa-isolated`, `GET /api/consent/export`, `GET /api/auth/session` y `GET /api/auth/referral-info` devolvieron HTTP **401** sin token. `DELETE /api/auth/delete-account` también devolvió **401** sin token. Son controles anónimos esperados; no se enviaron credenciales ni se consultó, creó o eliminó información de usuario.
+
+La ruta `/api/consent/export` está autenticada, pero su controlador exporta datos de consentimiento y biometría; no es un paquete general de los datos personales del titular. El smoke acredita la barrera de sesión, no exportación ni supresión completa. La exportación/supresión integral sigue pendiente de inventario de datos y contrato por subsistema.
