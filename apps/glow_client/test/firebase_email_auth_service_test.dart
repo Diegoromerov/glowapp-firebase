@@ -7,6 +7,7 @@ class _FakeGateway implements FirebaseEmailAuthGateway {
   FirebaseEmailUser user;
   bool failCreateAsExisting = false;
   bool failSignOut = false;
+  bool failSignIn = false;
   int verificationEmails = 0;
   int signOutCalls = 0;
   int passwordResetEmails = 0;
@@ -43,7 +44,12 @@ class _FakeGateway implements FirebaseEmailAuthGateway {
   }
 
   @override
-  Future<FirebaseEmailUser> signIn(String email, String password) async => user;
+  Future<FirebaseEmailUser> signIn(String email, String password) async {
+    if (failSignIn) {
+      throw FirebaseAuthException(code: 'wrong-password');
+    }
+    return user;
+  }
 
   @override
   Future<void> signOut() async {
@@ -156,6 +162,52 @@ void main() {
     expect(exchanges, 0);
   });
 
+  test('does not exchange a session when verification refresh is still pending',
+      () async {
+    final gateway = _FakeGateway(unverified);
+    var exchanges = 0;
+    final service = FirebaseEmailAuthService(
+      gateway: gateway,
+      exchangeToken: (_) async {
+        exchanges++;
+        return {'token': 'api-token'};
+      },
+    );
+
+    expect(await service.refreshVerificationAndExchange(), isNull);
+    expect(exchanges, 0);
+  });
+
+  test('requires terms before creating a Firebase identity', () async {
+    final gateway = _FakeGateway(unverified);
+    final service = FirebaseEmailAuthService(gateway: gateway);
+
+    await expectLater(
+      service.register(
+        email: unverified.email,
+        password: 'fake-password',
+        fullName: 'QA User',
+        acceptsTerms: false,
+      ),
+      throwsA(isA<FirebaseEmailAuthException>()),
+    );
+    expect(gateway.verificationEmails, 0);
+  });
+
+  test('maps Firebase credential errors to safe user-facing errors', () async {
+    final gateway = _FakeGateway(verified)..failSignIn = true;
+    final service = FirebaseEmailAuthService(gateway: gateway);
+
+    await expectLater(
+      service.signIn(email: verified.email, password: 'wrong'),
+      throwsA(isA<FirebaseEmailAuthException>().having(
+        (error) => error.code,
+        'code',
+        'invalid-credentials',
+      )),
+    );
+  });
+
   test('exchanges a verified login for the GlowApp API session', () async {
     final gateway = _FakeGateway(verified);
     final pending = _FakePendingStore();
@@ -259,5 +311,19 @@ void main() {
     expect(gateway.signOutCalls, 1);
     expect(logout.apiResult.localCleanupSucceeded, isTrue);
     expect(logout.firebaseSessionCleared, isFalse);
+  });
+
+  test('logout attempts Firebase sign-out even when GlowApp logout throws',
+      () async {
+    final gateway = _FakeGateway(verified);
+    final service = FirebaseEmailAuthService(
+      gateway: gateway,
+      logoutGlowApp: () async => throw StateError('API unavailable'),
+    );
+
+    final result = await service.logout();
+    expect(gateway.signOutCalls, 1);
+    expect(result.apiResult.logoutRequestSucceeded, isFalse);
+    expect(result.firebaseSessionCleared, isTrue);
   });
 }
