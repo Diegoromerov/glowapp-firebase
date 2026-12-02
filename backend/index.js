@@ -622,9 +622,23 @@ app.get('/api/health', async (req, res) => {
     const r = await pool.query(
       'SELECT COUNT(*)::int AS registradas, MAX(applied_at) AS ultima FROM schema_migrations'
     );
+    const migrationName = '210_reject_inactive_users_for_existing_tokens.sql';
+    const migrationFile = path.join(__dirname, 'migrations', migrationName);
+    const expectedChecksum = crypto.createHash('sha256')
+      .update(fs.readFileSync(migrationFile))
+      .digest('hex')
+      .slice(0, 16);
+    const migrationRecord = await pool.query(
+      'SELECT checksum FROM schema_migrations WHERE filename = $1',
+      [migrationName],
+    );
     estadoMigraciones = {
       registradas: r.rows[0].registradas,
       ultima_aplicada: r.rows[0].ultima,
+      inactive_user_token_guard: {
+        registered: migrationRecord.rows.length === 1,
+        checksum_matches_deployed_file: migrationRecord.rows[0]?.checksum === expectedChecksum,
+      },
     };
   } catch (_) {
     estadoMigraciones = { error: 'no se pudo leer schema_migrations' };
