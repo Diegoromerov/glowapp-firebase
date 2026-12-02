@@ -448,3 +448,20 @@ La Firebase CLI global está instalada y `firebase --version` respondió `15.34.
 ### Estado y alcance
 
 No se creó cuenta con el correo personal ni se aceptaron términos en nombre del usuario. Firebase Email/Password sigue habilitado en el proyecto, pero la app Cliente no utiliza `FirebaseAuth`; tampoco se ejecutó en esta revalidación el ciclo completo de registro, recuperación, sesión y privacidad en la interfaz. La fase 2 continúa abierta por la integración Auth cliente/backend, el resto de la matriz Firestore, la decisión de producto sobre verificación de correo y las comprobaciones completas de privacidad e interfaz.
+
+
+## Remediaciones publicadas y CI/QA — 2 de diciembre de 2026
+
+Se integraron en `main` las correcciones seleccionadas de sesión de cliente, controles de autenticación/identidades inactivas, respuesta anti-enumeración y limitación distribuida de recuperación/OTP. Incluyen límites Redis compartidos con falla cerrada fuera de development/test, consumo atómico de OTP, códigos/PIN con generador criptográfico y restauración cliente que valida sesión contra el API. Commit `d3f0248ccd4e36a0681d0570a3ef8444cd8eab52` (`fix(auth): harden QA session and OTP controls`). No se desplegó a Firebase Hosting ni se solicitó publicación de producción.
+
+### Verificación de código
+
+- En el checkout, **42/42 pruebas de cinco suites backend** pasaron: autenticación administrativa, enumeración/login, recuperación OTP y limitadores. El secreto JWT de test fue temporal al proceso.
+- GitHub Actions `GlowApp Firebase Deploy`, run [46783346751](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/46783346751), concluyó **success** en `Analyze & Tests`, incluidos análisis y tests de `glow_core` y `glow_client`. Builds y despliegues Firebase quedaron omitidos por la configuración del workflow.
+- En `Backend CI`, el job **Backend - Sintaxis, pruebas y contrato** concluyó **success**. El workflow global concluyó **failure** en el job separado `Verificacion X-App-Audience`: el endpoint de producción `/api/providers` sin cabecera devolvió HTTP 502 cuando el gate esperaba 400. Una consulta posterior de health de producción también expiró; no se hicieron cambios productivos. Por tanto, ese gate ambiental no confirma ni invalida las pruebas unitarias del código.
+
+### Despliegue aislado
+
+Railway `qa-isolated` completó el despliegue del commit de código; API y cliente quedaron Online, sin trabajo pendiente. Tras el despliegue, el API QA devolvió HTTP 200, `env=staging`, commit `d3f0248ccd4e36a0681d0570a3ef8444cd8eab52`, PostgreSQL disponible y fallback de memoria desactivado; la página cliente devolvió HTTP 200. No se completó inicio de sesión real ni se creó una cuenta.
+
+La fase sigue abierta: Firebase Auth aún no está integrado en el cliente/backend; el emulador Firestore local no se pudo iniciar por falta de JDK 21; y faltan las decisiones/pruebas de verificación de correo, el resto de operaciones/reglas, privacidad integral y recorridos visuales. Las pruebas del simulador remoto de reglas documentadas arriba solo cubren `get` propietario verificado, UID ajeno, correo no verificado y acceso anónimo.
