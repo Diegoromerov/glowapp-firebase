@@ -825,6 +825,9 @@ exports.deleteAccount = async (req, res) => {
                 email = $1,
                 password_hash = '',
                 phone = NULL,
+                foto_url = NULL,
+                provider_id = NULL,
+                email_verificado = FALSE,
                 is_active = false,
                 fcm_token = NULL
           WHERE id = $2`,
@@ -839,7 +842,7 @@ exports.deleteAccount = async (req, res) => {
     console.log(`⚖️ [LEGAL COMPLIANCE] Cuenta de usuario ID ${userId} eliminada a solicitud del titular. Datos biométricos suprimidos: ${biometricos.recordsAffected}.`);
     res.json({
       success: true,
-      message: 'Tu cuenta y tus datos personales y biométricos han sido eliminados de GlowApp.',
+      message: 'Tu cuenta fue desactivada y tus datos biométricos fueron eliminados. Algunos registros vinculados a reservas, compras o solicitudes pueden conservarse. Para consultar o solicitar la gestión de esos datos, escribe a privacidad@glowapp.co.',
       biometric_records_deleted: biometricos.recordsAffected,
     });
   } catch (error) {

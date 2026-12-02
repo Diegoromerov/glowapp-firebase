@@ -113,8 +113,9 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
                 SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Esta acción no se puede deshacer. Tu cuenta quedará cerrada '
-                    'y tus datos personales y biométricos se eliminarán.',
+                    'Esta acción no se puede deshacer. Tu cuenta se desactivará y '
+                    'se eliminarán tus datos biométricos. Algunos registros de '
+                    'reservas, compras o solicitudes pueden conservarse.',
                     style: TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 14,
@@ -137,8 +138,9 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          _bullet('Se borran tu nombre, correo, teléfono y foto de perfil.'),
-          _bullet('Se revoca tu consentimiento biométrico y se eliminan los escaneos faciales.'),
+          _bullet('El perfil de cuenta se desactiva y se anonimiza.'),
+          _bullet('Se revoca el consentimiento biométrico y se eliminan los datos biométricos asociados.'),
+          _bullet('Algunos registros de reservas, compras o solicitudes pueden conservarse. Para consultar o solicitar la gestión de esos datos, escribe a privacidad@glowapp.co.'),
           _bullet('La sesión de este dispositivo se cerrará al completar la eliminación.'),
           _bullet('La cuenta eliminada no se puede recuperar. Si vuelves a GlowApp, tendrás que crear una cuenta nueva.'),
           const SizedBox(height: 14),

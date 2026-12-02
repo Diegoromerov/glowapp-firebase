@@ -63,9 +63,15 @@ describe('T-111 — cierre de cuenta', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.biometric_records_deleted).toBe(9);
     expect(res.body.message).toMatch(/biométricos/i);
+    expect(res.body.message).toMatch(/cuenta fue desactivada/i);
+    expect(res.body.message).toMatch(/algunos registros.*pueden conservarse/i);
+    expect(res.body.message).not.toMatch(/todos tus datos personales.*eliminados/i);
 
     const sentencias = mockPoolQuery.mock.calls.map(([sql]) => sql).join(' ');
     expect(sentencias).toMatch(/UPDATE biometric_consents/);
+    expect(sentencias).toMatch(/foto_url = NULL/);
+    expect(sentencias).toMatch(/provider_id = NULL/);
+    expect(sentencias).toMatch(/email_verificado = FALSE/);
     expect(sentencias).toMatch(/UPDATE usuarios/);
   });
 
