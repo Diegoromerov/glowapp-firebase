@@ -824,3 +824,11 @@ Comparacion con el cliente actual: `apps/glow_client` declara `cloud_firestore`,
 Se ampliaron las pruebas QA locales para cubrir campos obligatorios, tipos y limites (UID 128, correo 254, nombre 80, telefono 30), rechazo de timestamps falsificados en creacion/actualizacion y limites tambien en edicion. Ejecucion: `firebase emulators:exec --config firebase.client.qa.json --project demo-glowapp-qa-rules --only firestore "npm --prefix tools/firestore-client-rules-tests test"`. Resultado: **19 pruebas aprobadas, 0 fallidas**; incluye la suite QA y la suite general de reglas. El emulador uso el proyecto demo `demo-glowapp-qa-rules`, no el proyecto Firebase remoto.
 
 La tarea 2 queda **COMPLETADA**: revision local de reglas y regresion completa aprobadas. No se modificaron las reglas, no se publicaron y no se verifico aun la paridad remota; eso corresponde a las tareas 3-5.
+
+### Despliegue QA de reglas Firestore - tarea 3 de la Subfase 2.1 - 2 de diciembre de 2026
+
+Se publico unicamente Firestore Rules en el proyecto `glowapp-qa-audit` con `firebase deploy --only firestore:rules --config firebase.client.qa.json --project glowapp-qa-audit`. El CLI confirmo el destino `glowapp-qa-audit`, la compilacion exitosa de `firestore-client-qa.rules`, su publicacion en `cloud.firestore` y `Deploy complete`. No se incluyeron Hosting ni otros recursos en `--only`.
+
+Archivo desplegado desde el commit `c4916410`; SHA-256 local: `c4bb65280c5f5606af2e519daf69ab6d7baf1ffd659df30dca14e9e82cad2045`. La lectura posterior/comparacion de las reglas activas con el archivo del repositorio sigue pendiente para la tarea 4; este registro acredita el resultado del deploy, no una comparacion de contenido activo.
+
+La tarea 3 queda **COMPLETADA**. El despliegue fue solo a QA; no se publico en produccion.
