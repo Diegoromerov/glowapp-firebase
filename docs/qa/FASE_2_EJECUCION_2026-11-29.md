@@ -465,3 +465,8 @@ Se integraron en `main` las correcciones seleccionadas de sesión de cliente, co
 Railway `qa-isolated` completó el despliegue del commit de código; API y cliente quedaron Online, sin trabajo pendiente. Tras el despliegue, el API QA devolvió HTTP 200, `env=staging`, commit `d3f0248ccd4e36a0681d0570a3ef8444cd8eab52`, PostgreSQL disponible y fallback de memoria desactivado; la página cliente devolvió HTTP 200. No se completó inicio de sesión real ni se creó una cuenta.
 
 La fase sigue abierta: Firebase Auth aún no está integrado en el cliente/backend; el emulador Firestore local no se pudo iniciar por falta de JDK 21; y faltan las decisiones/pruebas de verificación de correo, el resto de operaciones/reglas, privacidad integral y recorridos visuales. Las pruebas del simulador remoto de reglas documentadas arriba solo cubren `get` propietario verificado, UID ajeno, correo no verificado y acceso anónimo.
+
+
+### Simulador remoto — denegación de borrado del perfil — 2 de diciembre de 2026
+
+Se añadió un quinto caso al simulador de reglas activas de Firebase QA: `delete users/qa-audit-canary` con UID propietario y `email_verified=true` fue **rechazado** por la regla `allow delete: if false`. No existía solicitud de borrado a la base real ni se modificaron documentos. La matriz simulada actualmente cubre acceso anónimo, lectura del propietario verificado, UID ajeno, propietario no verificado y borrado denegado. Las operaciones `create/update/list` y el contrato de datos real aún no quedan cubiertos.
