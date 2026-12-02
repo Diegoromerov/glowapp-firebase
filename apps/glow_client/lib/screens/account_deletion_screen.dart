@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:glow_core/glow_core.dart';
+import '../services/firebase_email_auth_service.dart';
 
 /// Eliminación de la cuenta desde la app.
 ///
@@ -54,16 +55,20 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
 
       // La eliminación en backend ya fue confirmada; los fallos al cerrar la
       // sesión local/remota no deben presentarla como si hubiera fallado.
-      final logoutResult = await AuthService.logout();
+      final logoutResult = await FirebaseEmailAuthService.instance.logout();
+      final apiLogout = logoutResult.apiResult;
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil('/auth/login', (_) => false);
-      if (!logoutResult.localCleanupSucceeded ||
-          !logoutResult.logoutRequestSucceeded) {
+      if (!apiLogout.localCleanupSucceeded ||
+          !apiLogout.logoutRequestSucceeded ||
+          !logoutResult.firebaseSessionCleared) {
         final warnings = <String>[
-          if (!logoutResult.localCleanupSucceeded)
+          if (!apiLogout.localCleanupSucceeded)
             'La cuenta se eliminó, pero no se completó la limpieza local de la sesión.',
-          if (!logoutResult.logoutRequestSucceeded)
+          if (!apiLogout.logoutRequestSucceeded)
             'El servidor no confirmó el cierre de esta sesión.',
+          if (!logoutResult.firebaseSessionCleared)
+            'No se pudo cerrar la sesión de Firebase.',
         ];
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(warnings.join(' '))),

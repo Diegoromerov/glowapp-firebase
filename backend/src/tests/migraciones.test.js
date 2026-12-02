@@ -63,4 +63,19 @@ describe('estado de migraciones', () => {
     expect(sql).toMatch(/u\.is_active IS NOT FALSE/i);
     expect(sql).not.toMatch(/lower\s*\(\s*u\.email|WHERE\s+.*email\s*=/i);
   });
+
+  test('la migración de alta Firebase es transaccional por UID y no enlaza por correo', () => {
+    const filename = '213_firebase_client_registration.sql';
+    const filepath = path.join(__dirname, '../../migrations', filename);
+    expect(esMigracionAplicable(filename)).toBe(true);
+    const sql = fs.readFileSync(filepath, 'utf8');
+    expect(sql).toMatch(/CREATE OR REPLACE FUNCTION public\.app_register_firebase_client/i);
+    expect(sql).toMatch(/SECURITY DEFINER/i);
+    expect(sql).toMatch(/WHERE ai\.provider = 'FIREBASE'/i);
+    expect(sql).toMatch(/ai\.subject = p_subject/i);
+    expect(sql).toMatch(/lower\(u\.email\) = lower\(p_email\)/i);
+    expect(sql).toMatch(/INSERT INTO public\.user_consents/i);
+    expect(sql).toMatch(/REVOKE ALL ON FUNCTION public\.app_register_firebase_client/i);
+    expect(sql).not.toMatch(/UPDATE\s+public\.usuario_auth_identities[\s\S]*email_snapshot\s*=\s*p_email/i);
+  });
 });

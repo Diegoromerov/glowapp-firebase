@@ -18,6 +18,7 @@ import 'screens/auth/register_screen.dart';
 import 'screens/invite_welcome_screen.dart';
 import 'screens/auth/forgot_password_screen.dart';
 import 'screens/auth/verification_pending_screen.dart';
+import 'screens/auth/email_verification_screen.dart';
 import 'screens/provider_detail_screen.dart';
 import 'screens/providers_screen.dart';
 import 'screens/client_bookings_screen.dart';
@@ -351,6 +352,8 @@ class GlowClientApp extends ConsumerWidget {
             _authSiempreClaro(const ForgotPasswordScreen()),
         '/auth/verification-pending': (_) =>
             _authSiempreClaro(const VerificationPendingScreen()),
+        '/auth/email-verification': (_) =>
+            _authSiempreClaro(const EmailVerificationScreen()),
 
         // Home / Navegación principal
         '/home': (_) => const ProvidersScreen() as Widget,

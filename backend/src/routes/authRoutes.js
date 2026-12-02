@@ -4,7 +4,7 @@ const router = express.Router();
 const { pool } = require('../config/db');
 const { register, login, logout, forgotPassword, resetPassword, oauth, onboarding, acceptBiometricsConsent, saveFcmToken, getReferralInfo, deleteAccount, changePassword, selectRole, switchContext } = require('../controllers/authController');
 const { googleSignIn, facebookSignIn } = require('../controllers/oauthController');
-const { exchangeFirebase } = require('../controllers/firebaseAuthController');
+const { exchangeFirebase, registerFirebaseClient } = require('../controllers/firebaseAuthController');
 const { authMiddleware } = require('../middleware/auth');
 const { authLimiter, passwordResetLimiter } = require('../middleware/rateLimiter');
 
@@ -29,6 +29,7 @@ router.post('/oauth', authLimiter, oauth);
 router.post('/google', authLimiter, googleSignIn);
 router.post('/facebook', authLimiter, facebookSignIn);
 router.post('/firebase/exchange', authLimiter, exchangeFirebase);
+router.post('/firebase/register', authLimiter, registerFirebaseClient);
 router.post('/select-role', authMiddleware, selectRole);
 router.post('/context/switch', authMiddleware, switchContext);
 router.patch('/onboarding', authMiddleware, onboarding);

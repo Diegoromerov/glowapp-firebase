@@ -642,6 +642,16 @@ app.get('/api/health', async (req, res) => {
       'SELECT checksum FROM schema_migrations WHERE filename = $1',
       [firebaseMigrationName],
     );
+    const firebaseRegistrationMigrationName = '213_firebase_client_registration.sql';
+    const firebaseRegistrationMigrationFile = path.join(__dirname, 'migrations', firebaseRegistrationMigrationName);
+    const firebaseRegistrationExpectedChecksum = crypto.createHash('sha256')
+      .update(fs.readFileSync(firebaseRegistrationMigrationFile))
+      .digest('hex')
+      .slice(0, 16);
+    const firebaseRegistrationMigrationRecord = await pool.query(
+      'SELECT checksum FROM schema_migrations WHERE filename = $1',
+      [firebaseRegistrationMigrationName],
+    );
     estadoMigraciones = {
       registradas: r.rows[0].registradas,
       ultima_aplicada: r.rows[0].ultima,
@@ -652,6 +662,10 @@ app.get('/api/health', async (req, res) => {
       firebase_identity_resolution: {
         registered: firebaseMigrationRecord.rows.length === 1,
         checksum_matches_deployed_file: firebaseMigrationRecord.rows[0]?.checksum === firebaseExpectedChecksum,
+      },
+      firebase_client_registration: {
+        registered: firebaseRegistrationMigrationRecord.rows.length === 1,
+        checksum_matches_deployed_file: firebaseRegistrationMigrationRecord.rows[0]?.checksum === firebaseRegistrationExpectedChecksum,
       },
     };
   } catch (_) {

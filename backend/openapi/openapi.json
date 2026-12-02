@@ -2444,6 +2444,86 @@
         "x-glowapp-documented": true
       }
     },
+    "/api/auth/firebase/register": {
+      "post": {
+        "operationId": "post_api_auth_firebase_register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "acepta_terminos": {
+                    "enum": [
+                      true
+                    ],
+                    "type": "boolean"
+                  },
+                  "full_name": {
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "idToken": {
+                    "maxLength": 8192,
+                    "minLength": 20,
+                    "type": "string"
+                  },
+                  "phone": {
+                    "maxLength": 20,
+                    "type": "string"
+                  },
+                  "ref": {
+                    "maxLength": 20,
+                    "type": "string"
+                  },
+                  "version_terminos": {
+                    "maxLength": 40,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "idToken",
+                  "full_name",
+                  "acepta_terminos"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Reintento idempotente de una cuenta ya creada para ese UID."
+          },
+          "201": {
+            "description": "Cuenta cliente y vínculo Firebase creados."
+          },
+          "400": {
+            "description": "Solicitud inválida o términos no aceptados."
+          },
+          "401": {
+            "description": "Firebase ID token inválido."
+          },
+          "409": {
+            "description": "Conflicto de identidad; no se fusionan cuentas por correo."
+          },
+          "429": {
+            "description": "Rate limit de autenticación excedido."
+          },
+          "503": {
+            "description": "Autenticación o persistencia temporalmente no disponible."
+          }
+        },
+        "summary": "Crear cuenta cliente con Firebase Email/Password",
+        "tags": [
+          "auth"
+        ],
+        "x-glowapp-area": "auth",
+        "x-glowapp-critical": true,
+        "x-glowapp-documented": true
+      }
+    },
     "/api/auth/forgot-password": {
       "post": {
         "operationId": "postapi_auth_forgot_password",
@@ -10643,7 +10723,7 @@
   "x-glowapp-contract": {
     "generator": "backend/src/openapi/buildOpenApi.js",
     "operationsDiscovered": 446,
-    "operationsDocumented": 36,
-    "routesMounted": 482
+    "operationsDocumented": 37,
+    "routesMounted": 483
   }
 }

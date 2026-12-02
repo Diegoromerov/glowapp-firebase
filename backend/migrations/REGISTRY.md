@@ -711,3 +711,10 @@ en 076).
 - Identidades revocadas, usuarios inactivos y tokens sin correo verificado no producen una identidad de negocio. No crea usuarios ni vincula por correo.
 - Aditiva; rollback después de retirar el endpoint, eliminando primero la función y tabla solo si no se necesitan las evidencias de vinculación.
 
+## 213: alta Firebase de cuentas cliente
+
+- Añade una función `SECURITY DEFINER` que crea en una sola transacción el usuario cliente sin contraseña local, el vínculo `(issuer, UID)` y la evidencia de aceptación de términos.
+- Es idempotente por UID/proyecto; un email ya asociado a un usuario de negocio produce conflicto y nunca vincula cuentas automáticamente.
+- Solo acepta el rol `CLIENTE` en el flujo HTTP y conserva tenant plataforma, huellas antifraude e instantánea de correo verificado/no verificado.
+- Aditiva; rollback tras retirar el endpoint, eliminando la función si no se requieren reintentos de altas.
+
