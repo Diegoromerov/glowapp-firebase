@@ -727,3 +727,20 @@ Verificaci�n local: siete suites dirigidas de cuenta/consentimiento/retenci�n pa
 ### Regresi�n de la migraci�n de revocaci�n de sesiones inactivas � QA
 
 Se a�adi� una prueba local que confirma que `210_reject_inactive_users_for_existing_tokens.sql` es elegible en el runner de arranque y que `app_usuario_identidad` filtra `is_active IS NOT FALSE`. La suite `migraciones.test.js` pas� **4/4** con secreto JWT ef�mero solo en el proceso. El health remoto solo informa cantidad y fecha de migraciones, no el nombre registrado; no se afirma que la fila `210_...` est� confirmada en QA. No se consultaron datos de usuarios.
+### Verificación remota de migración y despliegue QA — 2 de diciembre de 2026
+
+Comprobación directa posterior al despliegue de `071852a54e4f0d11f1d9d2fc9e9d16320d2ec9f9`: `GET /api/health` en `qa-isolated` devolvió HTTP 200 y `migrations.inactive_user_token_guard.registered=true`, `checksum_matches_deployed_file=true`. Esto confirma que la migración 210 está aplicada y coincide con el SQL incluido en ese deployment. Queda reemplazada la nota anterior que decía que el health no permitía confirmar la fila remota. No se consultaron datos de usuarios ni se tocó producción.
+
+La verificación cierra el punto de evidencia de migración de sesiones inactivas. No cierra la integración Firebase Auth ↔ identidad Postgres, las reglas Firestore remotas, el recorrido autenticado de extremo a extremo ni la exportación/supresión integral.
+
+### Continuación de ejecución y evidencia del 2 de diciembre de 2026
+
+**Estado actual de Railway `qa-isolated`:** API y cliente están `Online`, con deployments `SUCCESS`, una réplica activa cada uno, cero fallos recientes y sin trabajo staged. Redis y `postgres-18-ssl` están `Online`; el PostgreSQL adicional permanece `Offline`. En los servicios API/cliente solo se inspeccionaron nombres de variables: existen `FIREBASE_PROJECT_ID`, `FIREBASE_SERVICE_ACCOUNT` y las banderas `FIREBASE_*_AUTH_*`; el conector redacta valores y el código no consume las banderas de auth. Esto no demuestra validez de credenciales ni integración.
+
+**Smoke anónimo QA:** `/api/health` 200; `/api/consent/terms` 200; `/api/auth/session`, `/api/auth/referral-info` y `/api/consent/export` 401 sin token. No se hicieron escrituras ni se usó una identidad real. El health confirma `210_reject_inactive_users_for_existing_tokens.sql` registrada y checksum coincidente con el deployment `071852a54e4f0d11f1d9d2fc9e9d16320d2ec9f9`.
+
+**Firebase CLI:** Node `v24.19.0` y Firebase CLI `15.37.0` responden. `login:list --json` devuelve `status=success`, pero la operación de solo lectura `projects:list --json` responde `Failed to authenticate`. Se intentó `login --no-localhost`; falló antes de generar enlace de usuario con `Failed to make request to https://auth.firebase.tools/attest`. No se publicaron reglas ni se crearon usuarios desde CLI. La matriz local de reglas del 2 dic (17/17 en emulador) continúa siendo evidencia local únicamente; la paridad remota y la autenticación real siguen pendientes.
+
+**Verificación estática de autenticación cliente:** `firebase_auth` está declarado como dependencia y Firebase se inicializa para servicios como FCM, pero no se encontraron usos de `FirebaseAuth`, registro/login Email/Password ni envío de verificación en `apps/glow_client/lib` o `packages/glow_core/lib`. El cliente actual sigue enviando credenciales a `/api/auth/register` y `/api/auth/login`. No se creó una cuenta en el proveedor propio del API: la autorización previa se limitó a una identidad Firebase QA, y no fue posible autenticarse en el proyecto.
+
+No se modificó producción. Las tareas pendientes que exigen acceso Firebase real o sesión autenticada continúan abiertas: publicar/comparar reglas remotas; registrar/verificar/login/restaurar una identidad Firebase; enlazar Firebase UID e ID token con identidad/tenant del API; ejecutar rutas con token válido; y completar inventario más exportación/supresión de datos personales por subsistema.
