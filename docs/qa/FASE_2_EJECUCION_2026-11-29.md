@@ -775,3 +775,42 @@ Una exportacion o supresion generica basada en ON DELETE CASCADE seria incomplet
 ### Revalidacion CSP y recursos Flutter QA — 2 dic 2026
 
 El sitio respondio HTTP 200; la CSP permite www.gstatic.com en connect-src y fonts.gstatic.com en font-src. flutter_bootstrap.js, main.dart.js, CanvasKit JS y WASM respondieron HTTP 200. Esto revalida el arreglo del bloqueo reportado a nivel HTTP/CSP; no sustituye una captura visual autenticada.
+
+## Subfase 2.1 - Cierre de brechas de identidad, privacidad y verificacion QA
+
+Esta subfase organiza, en orden ejecutable, el trabajo restante para cerrar la Fase 2. Cada tarea se cierra solo con la evidencia indicada; una prueba local no se presenta como verificacion remota. Todas las pruebas con cuentas o escrituras se limitan a `glowapp-qa-audit/qa-isolated`; no se requiere tocar produccion.
+
+| Orden | Tarea | Estado inicial | Criterio de cierre y evidencia requerida |
+|---|---|---|---|
+| 1 | Confirmar acceso operativo a Firebase CLI para `glowapp-qa-audit` y comprobar el proyecto activo. | Bloqueada: CLI local responde sin sesion OAuth valida. | `projects:list` identifica el proyecto QA; guardar salida redactada y version de CLI, sin tokens ni codigos. |
+| 2 | Revisar las reglas Firestore del cliente contra el modelo y los permisos previstos; corregir localmente si procede. | Matriz local aprobada; revision de paridad remota pendiente. | Revision de reglas y suite local completa con resultados y commit identificados. |
+| 3 | Publicar unicamente `firestore:rules` del cliente en el proyecto QA. | Pendiente de tarea 1. | Despliegue Firebase CLI dirigido a `glowapp-qa-audit`, con salida de exito; verificar que el destino no sea produccion. |
+| 4 | Leer la configuracion activa y comparar su contenido con las reglas versionadas. | Pendiente. | Comparacion de hash/contenido que confirme paridad, con evidencia del proyecto y fecha. |
+| 5 | Ejecutar matriz remota de permisos Firestore con identidades QA: propietario verificado, UID ajeno, anonimo y correo sin verificar. | Solo emulador local aprobado; remota pendiente. | Casos positivos/negativos esperados, sin datos reales; registrar resultados y limpiar unicamente fixtures de prueba. |
+| 6 | Definir el contrato de identidad Firebase con identidad de negocio Postgres (UID, `usuarios.id`, tenant, alta, vinculacion y conflictos). | Pendiente de diseno. | Decision documentada, revision de seguridad y compatibilidad hacia atras; sin vincular cuentas personales. |
+| 7 | Implementar verificacion de Firebase ID token en API y resolucion segura de identidad/tenant. | Pendiente; API usa JWT propio. | Codigo, pruebas unitarias negativas/positivas y despliegue exclusivo a QA; tokens invalidos o de otro proyecto rechazados. |
+| 8 | Integrar Flutter con Firebase Email/Password: alta, inicio/cierre de sesion y verificacion de correo. | Pendiente; cliente continua usando rutas propias de auth. | Recorrido funcional punta a punta con cuenta descartable QA; estados verificado/no verificado y errores cubiertos. |
+| 9 | Verificar recuperacion de contrasena y mensajes anti-enumeracion en cliente/API. | Parcial; UI uniforme, respuesta directa del API y flujo real pendientes de confirmar. | Respuestas publicas uniformes y prueba de recuperacion completada sin revelar existencia de cuentas. |
+| 10 | Verificar sesion persistente, restauracion, cierre de sesion y navegacion protegida en cliente. | Guards cubiertos localmente; sesion Firebase integrada pendiente. | Prueba Flutter/Web autenticada en QA: recarga, sesion vencida, logout y rutas protegidas con evidencia. |
+| 11 | Verificar revocacion e inactivacion con dos sesiones QA independientes. | Migracion 210 confirmada en health; revocacion global y prueba de dos sesiones pendientes. | Tokens de ambas sesiones dejan de autorizar segun politica tras desactivar/borrar/cambiar credenciales; rutas API verificadas. |
+| 12 | Completar revision de privacidad por subsistema: inventario vivo, titularidad, terceros, retencion y tratamiento. | Inventario estatico de migraciones completado; revision de datos vivos/contratos pendiente. | Matriz aprobada por subsistema que distingue exportar, anonimizar, suprimir y retener; validada contra esquema QA. |
+| 13 | Implementar/verificar exportacion integral del titular y supresion/anonimizacion conforme a la matriz. | Endpoint actual cubre consentimiento/biometria, no exportacion general. | Exportacion y borrado sobre identidad descartable QA; evidencia de cobertura, limites y retenciones, sin afectar otros titulares. |
+| 14 | Preparar catalogo QA controlado para recorrido funcional de cliente. | API responde; catalogo actual tiene cero proveedores. | Fixtures sinteticos identificables y aislados; recorrido de busqueda/detalle/reserva validado y datos retirados al final. |
+| 15 | Ejecutar revision visual y de accesibilidad autenticada en movil, tablet y escritorio, incluyendo CSP/recursos. | HTTP/CSP y assets comprobados; visual autenticada multidispositivo pendiente. | Capturas/resultados de los tres tamanos, consola sin errores bloqueantes y registro de defectos corregidos o aceptados. |
+| 16 | Ejecutar suite backend contractual con PostgreSQL provisionado y consolidar regresion final de Fase 2. | Suite local incompleta por falta de Postgres; jobs focalizados aprobados. | CI con Postgres pasa integro; regresiones cliente/API/Firebase y reglas registradas en matriz final. |
+| 17 | Emitir dictamen de cierre de Fase 2 y actualizar avance con ponderacion explicita. | No iniciado; fase permanece abierta. | Checklist 1-16 cerrado o excepciones aprobadas con riesgo/propietario; informe distingue aprobado, parcial y pendiente y justifica porcentaje. |
+
+### Dependencias y secuencia de ejecucion
+
+Las tareas 1-5 forman el bloque Firestore y requieren primero recuperar una sesion CLI valida. Las tareas 6-11 constituyen el bloque de identidad y sesion; la decision de la tarea 6 precede a cambios de API/cliente. Las tareas 12-13 dependen de completar el inventario y acordar retencion antes de borrar o exportar datos. La tarea 14 habilita el recorrido funcional de la 15. La tarea 16 puede prepararse en paralelo; la 17 es el gate final. Para estas pruebas se usaran identidades descartables del proyecto QA, no la cuenta personal mencionada anteriormente.
+
+**Regla de reporte:** completar esta lista no implica promocion a produccion. El cierre de auditoria QA requiere evidencia del entorno aislado; cualquier despliegue a produccion es una decision separada.
+
+
+### Verificacion y cierre de la tarea 1 de la Subfase 2.1 - 2 de diciembre de 2026
+
+La CLI Firebase 15.34.1 en Node v24.19.0 inicialmente rechazaba los certificados del sistema al consultar sus endpoints de autenticacion. Con `NODE_USE_SYSTEM_CA=1` y `firebase login --reauth --interactive` se completo el flujo OAuth local; la verificacion posterior `firebase projects:list --json` listo `glowapp-qa-audit`. `firebase login:list --json` confirma que la CLI conserva una cuenta autorizada. No se registraron ni compartieron codigos o tokens.
+
+La consulta `firebase use` desde la raiz no aplica porque el checkout no contiene `firebase.json` ni `.firebaserc`; no hay alias predeterminado en esa ubicacion. No se creo uno para evitar seleccionar un proyecto equivocado. En las operaciones de auditoria se debe establecer `NODE_USE_SYSTEM_CA=1` en la sesion de terminal y pasar explicitamente `--config firebase.client.qa.json --project glowapp-qa-audit`.
+
+La tarea 1 queda **COMPLETADA**: el proyecto QA es accesible desde Firebase CLI. No se desplegaron reglas ni se modifico Firebase remoto.
