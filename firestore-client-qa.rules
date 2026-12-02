@@ -9,8 +9,11 @@ service cloud.firestore {
     }
 
     function isOwner(uid) {
-      return isAuthenticated() && request.auth.uid == uid
-        && request.auth.token.email_verified == true;
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isVerifiedOwner(uid) {
+      return isOwner(uid) && request.auth.token.email_verified == true;
     }
 
     function isValidUser(data) {
@@ -39,15 +42,15 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow get: if isOwner(uid);
+      allow get: if isVerifiedOwner(uid);
       allow list: if false;
-      allow create: if isOwner(uid)
+      allow create: if isVerifiedOwner(uid)
         && isValidUser(request.resource.data)
         && uidUnchanged()
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
-      allow update: if isOwner(uid)
+      allow update: if isVerifiedOwner(uid)
         && isValidUser(request.resource.data)
         && uidNotModified()
         && request.resource.data.email == resource.data.email
