@@ -13,6 +13,7 @@ const { huellasDePeticion } = require('../utils/hashSenal');
 const {
   canProvisionDemoAccount,
   canBypassLoginPassword,
+  isMockOAuthEnabled,
 } = require('../utils/loginSecurityPolicy');
 const { Membership, BusinessProfile } = require('../models');
 const {
@@ -390,7 +391,7 @@ exports.login = async (req, res) => {
 exports.oauth = async (req, res) => {
   try {
     // 🛡️ PARCHE DE SEGURIDAD (OWASP API2:2023): Bloquear mock OAuth en producción
-    if (process.env.NODE_ENV === 'production' || (process.env.ALLOW_MOCK_AUTH !== 'true' && process.env.NODE_ENV !== 'test')) {
+    if (!isMockOAuthEnabled()) {
       return res.status(403).json({
         error: 'El método OAuth directo de pruebas está deshabilitado en este entorno. Usa /api/auth/google.'
       });
@@ -474,7 +475,7 @@ exports.oauth = async (req, res) => {
     console.error('❌ ERROR OAUTH:', err.message);
     res.status(500).json({ 
       error: 'Error al procesar OAuth',
-      details: process.env.ALLOW_MOCK_AUTH === 'true' ? err.message : undefined
+      details: isMockOAuthEnabled() ? err.message : undefined
     });
   }
 };
