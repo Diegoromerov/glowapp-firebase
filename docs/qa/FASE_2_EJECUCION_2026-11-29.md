@@ -470,3 +470,8 @@ La fase sigue abierta: Firebase Auth aún no está integrado en el cliente/backe
 ### Simulador remoto — denegación de borrado del perfil — 2 de diciembre de 2026
 
 Se añadió un quinto caso al simulador de reglas activas de Firebase QA: `delete users/qa-audit-canary` con UID propietario y `email_verified=true` fue **rechazado** por la regla `allow delete: if false`. No existía solicitud de borrado a la base real ni se modificaron documentos. La matriz simulada actualmente cubre acceso anónimo, lectura del propietario verificado, UID ajeno, propietario no verificado y borrado denegado. Las operaciones `create/update/list` y el contrato de datos real aún no quedan cubiertos.
+
+
+### Simulador remoto — intento de create con rol privilegiado — 2 de diciembre de 2026
+
+Se ejecutó una simulación de escritura `create` sobre la ruta ficticia `users/qa-audit-canary`, con UID propietario y correo marcado como verificado, pero con una carga malformada que contenía únicamente `role: "admin"`. El simulador informó **“Se rechazó la operación de escritura simulada”**. No se creó ni modificó ningún documento real. El resultado confirma el rechazo de esta carga inválida; al faltar los demás campos requeridos, no debe interpretarse como una prueba aislada de cada condición de rol. La regla exige el esquema completo del perfil y `role == 'client'`. Las operaciones `create` válida, `update` y `list` siguen pendientes; `list` no aparece entre las operaciones disponibles en este simulador web.
