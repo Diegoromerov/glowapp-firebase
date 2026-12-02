@@ -758,3 +758,7 @@ Esta corrección elimina defaults estáticos del código actual, pero no prueba 
 La revalidación adicional de las suites CI que usan secretos de firma/cifrado dinámicos pasó **14 suites, 80/80 pruebas** con claves aleatorias limitadas al proceso. Una corrida conjunta adicional pasó 14 de 15 suites (**94/95**); la única falla fue `critical-endpoints.contract.test.js`, cuya ruta de login recibió 500 porque este checkout no tenía el servicio PostgreSQL local que el job CI provisiona. Se confirmó que no hay listener local en 5432; el paso CI conserva su servicio PostGIS y `DATABASE_URL` dedicados, así que esa suite queda por validar en el runner CI con su base provisionada.
 
 Se comprobó también que `seedDemoProviders.js` rechaza el sembrado antes de conectarse a la base cuando no se define una contraseña explícita. No se ejecutó ninguna operación de sembrado o limpieza.
+
+### Revalidación tras endurecer secretos de CI — 2 de diciembre de 2026
+
+El commit `227e46e208c0db29acd7d203e7f162639a7e3f83` quedó desplegado en `qa-isolated`: `glowapp-api-qa` y `glow-client-qa` están `Online`, ambos deployments `SUCCESS`, sin fallos recientes ni cambios staged. El smoke posterior devolvió API health HTTP 200 con la migración 210 registrada y checksum coincidente; la raíz del cliente respondió 200; `/api/auth/session` y `/api/consent/export` devolvieron 401 sin sesión. Producción no se modificó.
