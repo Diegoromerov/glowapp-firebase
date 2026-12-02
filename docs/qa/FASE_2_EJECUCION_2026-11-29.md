@@ -829,7 +829,7 @@ La tarea 2 queda **COMPLETADA**: revision local de reglas y regresion completa a
 
 Se publico unicamente Firestore Rules en el proyecto `glowapp-qa-audit` con `firebase deploy --only firestore:rules --config firebase.client.qa.json --project glowapp-qa-audit`. El CLI confirmo el destino `glowapp-qa-audit`, la compilacion exitosa de `firestore-client-qa.rules`, su publicacion en `cloud.firestore` y `Deploy complete`. No se incluyeron Hosting ni otros recursos en `--only`.
 
-Archivo desplegado desde el commit `c4916410`; SHA-256 local: `c4bb65280c5f5606af2e519daf69ab6d7baf1ffd659df30dca14e9e82cad2045`. La lectura posterior/comparacion de las reglas activas con el archivo del repositorio sigue pendiente para la tarea 4; este registro acredita el resultado del deploy, no una comparacion de contenido activo.
+Archivo desplegado desde el commit `c4916410`; SHA-256 local: `c4bb65280c5f5606af2e519daf69ab6d7baf1ffd659df30dca14e9e82cad2045`. La comparacion posterior del contenido activo y su hash queda acreditada en el apartado de la tarea 4.
 
 La tarea 3 queda **COMPLETADA**. El despliegue fue solo a QA; no se publico en produccion.
 
