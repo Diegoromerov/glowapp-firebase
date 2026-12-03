@@ -82,6 +82,22 @@ jobs:
       - name: Pruebas que no necesitan infraestructura
         run: node --test src/tests/*.nodetest.js
 
+      - name: Firebase Auth, privacidad y borrado de cuenta
+        run: >-
+          npx jest
+          src/tests/firebaseAuthController.test.js
+          src/tests/firebaseAuthService.test.js
+          src/tests/firebaseAccountDeletionJob.test.js
+          src/tests/inactiveUserMultiSessionRevocation.test.js
+          src/tests/privacyExportService.test.js
+          src/tests/accountDeletionT111.test.js
+          src/tests/consentDeleteT111.test.js
+          src/tests/consentStateYF1f.test.js
+          src/tests/consentVersionYF1b.test.js
+          src/tests/migraciones.test.js
+          tests/deleteAccount.test.js
+          --runInBand --forceExit --verbose
+
       - name: Verificar lookup y alcance de tenant de API keys SaaS
         run: npx jest tests/saasApiKeyVerifyRoutes.test.js --runInBand --forceExit --verbose
 
