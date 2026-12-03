@@ -8,6 +8,15 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val appLinkHost = System.getenv("APP_LINK_HOST")
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: "glowapp-client.web.app"
+
+require(appLinkHost.matches(Regex("^[a-zA-Z0-9.-]+$"))) {
+    "APP_LINK_HOST debe ser un nombre de host, sin esquema ni ruta."
+}
+
 android {
     namespace = "com.glowapp.glow_client"
     compileSdk = flutter.compileSdkVersion
@@ -25,6 +34,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLinkHost"] = appLinkHost
     }
 
     // Configuración de firma de release (lee key.properties, fuera del repo)
