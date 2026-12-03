@@ -1,6 +1,6 @@
 # Tarea 17 — dictamen provisional de cierre de Fase 2
 
-**Fecha:** 2 de diciembre de 2026 (America/Bogota)  
+**Fecha de actualización:** 3 de diciembre de 2026 (America/Bogota)
 **Plan:** Fase 2, Subfase 2.1  
 **Resultado:** **NO CERRAR FASE 2**; dictamen y ponderación emitidos, gate no aprobado.
 
@@ -10,12 +10,12 @@ Se ponderan por igual las 16 tareas anteriores al dictamen. Una tarea completa v
 
 | Estado de tareas 1–16 | Cantidad | Puntos |
 |---|---:|---:|
-| Completas | 12 | 12 |
-| Parciales | 4 | 2 |
+| Completas | 13 | 13 |
+| Parciales | 3 | 1,5 |
 | Pendientes/no iniciadas | 0 | 0 |
-| **Total** | **16** | **14 de 16** |
+| **Total** | **16** | **14,5 de 16** |
 
-**Avance ponderado = (12 × 1 + 4 × 0,5 + 0 × 0) ÷ 16 = 87,5%.** La Tarea 17 es el gate de dictamen y no se incluye en el denominador para evitar contarse a sí misma.
+**Avance ponderado = (13 × 1 + 3 × 0,5 + 0 × 0) ÷ 16 = 90,625% (90,6%).** La Tarea 17 es el gate de dictamen y no se incluye en el denominador para evitar contarse a sí misma. La actualización se basa en el Backend CI #700 exitoso, que ejecutó el job con PostgreSQL/PostGIS y sus verificaciones dependientes de base de datos.
 
 ## Matriz de cierre
 
@@ -36,18 +36,18 @@ Se ponderan por igual las 16 tareas anteriores al dictamen. Una tarea completa v
 | 13 | Completa en QA | Exportación y supresión con identidad sintética; los límites/retenciones documentados siguen vigentes. |
 | 14 | Completa en QA | Recorrido de catálogo con fixtures sintéticos; fixtures retirados. |
 | 15 | **Parcial** | Revisión visual autenticada registrada; errores 500, fuente 404, accesibilidad y capturas exportadas pendientes. |
-| 16 | **Parcial** | 205 pruebas locales pasaron, junto a sintaxis/contrato; falta la suite PostgreSQL/PostGIS. |
+| 16 | Completa | Backend CI #700 en commit `90d2a1e`: PostGIS 16-3.4, preparación/idempotencia RLS, catálogo DIVIPOLA, aislamiento tenant/logística, contratos, integraciones PostgreSQL, catálogo sintético y smoke E2E con rol restringido; todo el job exitoso. |
 
 ## Gate y decisiones
 
-El criterio de Tarea 17 exige cerrar las tareas 1–16 o aprobar excepciones con riesgo y propietario. Hay cuatro tareas parciales y **ninguna excepción formal aprobada**; por tanto, Fase 2 permanece abierta. La instrucción de dejar la Tarea 15 pendiente no equivale a aceptar su riesgo.
+El criterio de Tarea 17 exige cerrar las tareas 1–16 o aprobar excepciones con riesgo y propietario. Hay tres tareas parciales (8, 11 y 15) y **ninguna excepción formal aprobada**; por tanto, Fase 2 permanece abierta. La instrucción de dejar la Tarea 15 pendiente no equivale a aceptar su riesgo.
 
-No se promovió código a producción. Los despliegues y verificaciones citados corresponden a QA. El 87,5% mide trabajo/evidencia documentados; no significa que el entorno esté listo para producción.
+No se promovió código a producción. El 90,6% mide trabajo/evidencia documentados; no significa que el entorno esté listo para producción.
 
 ## Acciones necesarias para reabrir el gate
 
 1. Cerrar el recorrido de alta y verificación de correo de Tarea 8, o registrar una excepción aprobada con riesgo/propietario.
 2. Ejecutar el E2E de dos sesiones remotas para Tarea 11, o aprobar formalmente su excepción.
 3. Resolver/aceptar con riesgo los hallazgos y adjuntar capturas de Tarea 15.
-4. Arrancar el motor local Docker con PostGIS y completar la suite de Tarea 16; mantenerla pendiente si no se puede provisionar con seguridad.
-5. Recalcular el porcentaje y emitir dictamen final solo después de cerrar o aceptar formalmente esas cuatro tareas.
+4. Mantener el gate reproducible de Tarea 16 en CI al integrar cambios posteriores.
+5. Recalcular el porcentaje y emitir dictamen final solo después de cerrar o aceptar formalmente las tareas 8, 11 y 15.
