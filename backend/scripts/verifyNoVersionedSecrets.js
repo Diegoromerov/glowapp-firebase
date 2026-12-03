@@ -21,7 +21,7 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 const ALLOW_MARKERS = /(PLACEHOLDER|REPLACE_ME|__SEED_PASSWORD_HASH__|YOUR_|TU_|REDACTED|\*\*\*|\.\.\.|xxxx|XXXX|dummy|example\.com|<[^>]+>)/;
 
 const NON_SECRET_SUFFIXES = /_(HEADER|NAME|FIELD|TYPE|ALGO|SCOPE|PARAM)$/i;
-const TECHNICAL_VOCAB = /^(authorization|bearer|x-api-key|hs256|rs256|es256|basic|password_hash|jwt_secret|glow_token)$/i;
+const TECHNICAL_VOCAB = /^(authorization|bearer|x-api-key|hs256|rs256|es256|basic|password_hash|jwt_secret|glow_token|api_keys)$/i;
 const WEAK_PASSWORDS = new Set(['postgres', 'admin', 'admin123', 'password', 'password123', '123456', 'demo', 'test1234', 'root']);
 
 // Regla 8 (N-10): nombres/tipos que NUNCA son una contraseña aunque aparezcan a la derecha de `clave:`.
@@ -121,6 +121,13 @@ const REGLAS = [
           const varName = m[1] || '';
           const val = (m[2] !== undefined ? m[2] : m[3]) || '';
           if (!val || val.length < 4) continue;
+          // GitHub Actions references and boolean feature flags are expressions,
+          // not literal credential defaults (e.g. `secrets.QA_API_KEY`, `API_KEYS: false`).
+          if (/^(?:secrets|vars)\.[A-Za-z_][A-Za-z0-9_.]*$/i.test(val)) continue;
+          if (/^(?:true|false|null|undefined)$/i.test(val)) continue;
+          // A negated identifier in a guard (`!R2_SECRET_ACCESS_KEY`) is not a
+          // fallback value. Quoted literals beginning with `!` remain checked.
+          if (m[2] === undefined && /^![A-Za-z_$][A-Za-z0-9_$]*$/.test(val)) continue;
           if (val.startsWith('$') || val.startsWith('${') || val.includes('${') || /^process\.env\./i.test(val) || /^env\./i.test(val)) continue;
           if (val.includes('(') || val.includes(')') || /^crypto\./i.test(val) || /^Buffer\./i.test(val)) continue;
           if (m[2] === undefined && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(val)) continue;

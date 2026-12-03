@@ -170,7 +170,7 @@ function buildBiometricConsentTerms() {
       data_shared: processor.dataShared,
       international_transfer: processor.internationalTransfer,
     })),
-    photo_fingerprint: `GlowApp conserva ${BIOMETRIC_FINGERPRINT.what}. Se usa exclusivamente para ${BIOMETRIC_FINGERPRINT.purpose}; ${BIOMETRIC_FINGERPRINT.notStored}. La huella no se usa para identificarte y se conserva ${BIOMETRIC_FINGERPRINT.retentionHours} horas.`,
+    photo_fingerprint: `GlowApp conserva ${BIOMETRIC_FINGERPRINT.what}. Se usa exclusivamente para ${BIOMETRIC_FINGERPRINT.purpose}; ${BIOMETRIC_FINGERPRINT.notStored}. La huella ${BIOMETRIC_FINGERPRINT.notUsedFor} y se conserva ${BIOMETRIC_FINGERPRINT.retentionHours} horas.`,
     international_transfer_notice: `Algunos datos se procesan fuera de Colombia por los proveedores y en los países indicados arriba. Cuando corresponda, la transferencia se ampara en tu autorización expresa e inequívoca conforme al artículo 26 de la Ley 1581 de 2012 (Ley 1581/2012, art. 26) y en las garantías contractuales aplicables.`,
     authorization: 'Al marcar voluntariamente «Autorizo expresamente», confirmas que leíste este aviso y autorizas el tratamiento de los datos sensibles aquí descritos para las finalidades indicadas. Si el análisis requiere transferencia internacional, autorizas de forma expresa e inequívoca el envío a los países y proveedores identificados arriba. No marcarlo no afecta las funciones que no requieren biometría.',
   };

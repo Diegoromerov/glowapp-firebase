@@ -18,6 +18,7 @@ import 'screens/auth/register_screen.dart';
 import 'screens/invite_welcome_screen.dart';
 import 'screens/auth/forgot_password_screen.dart';
 import 'screens/auth/verification_pending_screen.dart';
+import 'screens/auth/email_verification_screen.dart';
 import 'screens/provider_detail_screen.dart';
 import 'screens/providers_screen.dart';
 import 'screens/client_bookings_screen.dart';
@@ -117,6 +118,11 @@ void main() async {
   // Inicializar servicios core
   await AudienceService.init();
 
+  // La API exige esta cabecera incluso en la consulta de sesión. Configurarla
+  // antes de hidratar evita que un JWT válido se borre por un 400 al arrancar.
+  ApiService.appAudience =
+      const String.fromEnvironment('APP_AUDIENCE', defaultValue: 'client');
+
   // Una sola lectura del almacén cifrado para saber si hay sesión. Con el cache
   // en memoria, las puertas de acción no dependen de una lectura lenta en web.
   await AuthService.hidratarSesion();
@@ -134,12 +140,6 @@ void main() async {
   if (await AuthService.getToken() != null) {
     unawaited(PushService.iniciar());
   }
-
-  // Configurar audiencia de la app para backend (Fase 4).
-  // Explicito: el backend exige X-App-Audience en todo /api y AuthService
-  // toma el valor de aqui. Antes dependia del default 'client' de ApiService.
-  ApiService.appAudience =
-      const String.fromEnvironment('APP_AUDIENCE', defaultValue: 'client');
 
   // GlowGuide: un solo engine para toda la app, con su propio navigatorKey.
   // Los pasos ejecutan `navigate(route:)` y el presenter se pinta encima del
@@ -351,6 +351,8 @@ class GlowClientApp extends ConsumerWidget {
             _authSiempreClaro(const ForgotPasswordScreen()),
         '/auth/verification-pending': (_) =>
             _authSiempreClaro(const VerificationPendingScreen()),
+        '/auth/email-verification': (_) =>
+            _authSiempreClaro(const EmailVerificationScreen()),
 
         // Home / Navegación principal
         '/home': (_) => const ProvidersScreen() as Widget,

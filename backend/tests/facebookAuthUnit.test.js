@@ -66,4 +66,16 @@ describe('oauthController.facebookSignIn (guardas)', () => {
 
     expect(res.status).toHaveBeenCalledWith(501);
   });
+
+  test('en staging no acepta token sintetico aunque ALLOW_MOCK_AUTH este activo', async () => {
+    process.env.NODE_ENV = 'staging';
+    process.env.ALLOW_MOCK_AUTH = 'true';
+    const { facebookSignIn } = require('../src/controllers/oauthController');
+    const res = mockRes();
+
+    await facebookSignIn({ body: { accessToken: 'test_facebook_token_synthetic' } }, res);
+
+    expect(res.status).toHaveBeenCalledWith(501);
+    expect(res.status).not.toHaveBeenCalledWith(200);
+  });
 });

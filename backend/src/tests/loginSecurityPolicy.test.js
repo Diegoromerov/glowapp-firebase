@@ -1,6 +1,7 @@
 const {
   canBypassLoginPassword,
   canProvisionDemoAccount,
+  isMockOAuthEnabled,
   isLocalDemoAuthEnabled,
 } = require('../utils/loginSecurityPolicy');
 
@@ -27,5 +28,13 @@ describe('login security policy', () => {
   test('staging and unconfigured development do not silently enable demo access', () => {
     expect(isLocalDemoAuthEnabled({ NODE_ENV: 'staging', ALLOW_DEMO_AUTH: 'true' })).toBe(false);
     expect(isLocalDemoAuthEnabled({ NODE_ENV: 'development' })).toBe(false);
+  });
+
+  test('mock OAuth is test-only or explicitly enabled in local development', () => {
+    expect(isMockOAuthEnabled({ NODE_ENV: 'test' })).toBe(true);
+    expect(isMockOAuthEnabled({ NODE_ENV: 'development', ALLOW_MOCK_AUTH: 'true' })).toBe(true);
+    expect(isMockOAuthEnabled({ NODE_ENV: 'development' })).toBe(false);
+    expect(isMockOAuthEnabled({ NODE_ENV: 'staging', ALLOW_MOCK_AUTH: 'true' })).toBe(false);
+    expect(isMockOAuthEnabled({ NODE_ENV: 'production', ALLOW_MOCK_AUTH: 'true' })).toBe(false);
   });
 });
