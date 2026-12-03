@@ -1,6 +1,13 @@
 import java.io.FileInputStream
 import java.util.Properties
 
+plugins {
+    id("com.android.application")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+    id("com.google.gms.google-services")
+}
+
 val appLinkHost = System.getenv("APP_LINK_HOST")
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
@@ -8,13 +15,6 @@ val appLinkHost = System.getenv("APP_LINK_HOST")
 
 require(appLinkHost.matches(Regex("^[a-zA-Z0-9.-]+$"))) {
     "APP_LINK_HOST debe ser un nombre de host, sin esquema ni ruta."
-}
-
-plugins {
-    id("com.android.application")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
-    id("dev.flutter.flutter-gradle-plugin")
-    id("com.google.gms.google-services")
 }
 
 android {
