@@ -8,6 +8,8 @@ const {
   obtenerEstadoMigraciones,
   esMigracionAplicable,
 } = require('../config/migrationRunner');
+const fs = require('fs');
+const path = require('path');
 
 describe('estado de migraciones', () => {
   test('expone los contadores y la marca de tiempo', () => {
@@ -38,5 +40,42 @@ describe('estado de migraciones', () => {
     expect(esMigracionAplicable('035_algo.sql')).toBe(true);
     expect(esMigracionAplicable('035_algo.down.sql')).toBe(false);
     expect(esMigracionAplicable('notas.txt')).toBe(false);
+  });
+
+  test('la migración que rechaza sesiones de usuarios inactivos forma parte del arranque', () => {
+    const filename = '210_reject_inactive_users_for_existing_tokens.sql';
+    const filepath = path.join(__dirname, '../../migrations', filename);
+    expect(esMigracionAplicable(filename)).toBe(true);
+    const sql = fs.readFileSync(filepath, 'utf8');
+    expect(sql).toMatch(/CREATE OR REPLACE FUNCTION app_usuario_identidad/i);
+    expect(sql).toMatch(/u\.is_active\s+IS NOT FALSE/i);
+  });
+
+  test('la migración Firebase usa una identidad externa aislada y solo expone resolución limitada', () => {
+    const filename = '212_firebase_identity_resolution.sql';
+    const filepath = path.join(__dirname, '../../migrations', filename);
+    expect(esMigracionAplicable(filename)).toBe(true);
+    const sql = fs.readFileSync(filepath, 'utf8');
+    expect(sql).toMatch(/UNIQUE\s*\(issuer,\s*subject\)/i);
+    expect(sql).toMatch(/SECURITY DEFINER/i);
+    expect(sql).toMatch(/REVOKE ALL ON TABLE public\.usuario_auth_identities FROM PUBLIC/i);
+    expect(sql).toMatch(/identity\.subject = p_subject/i);
+    expect(sql).toMatch(/u\.is_active IS NOT FALSE/i);
+    expect(sql).not.toMatch(/lower\s*\(\s*u\.email|WHERE\s+.*email\s*=/i);
+  });
+
+  test('la migración de alta Firebase es transaccional por UID y no enlaza por correo', () => {
+    const filename = '213_firebase_client_registration.sql';
+    const filepath = path.join(__dirname, '../../migrations', filename);
+    expect(esMigracionAplicable(filename)).toBe(true);
+    const sql = fs.readFileSync(filepath, 'utf8');
+    expect(sql).toMatch(/CREATE OR REPLACE FUNCTION public\.app_register_firebase_client/i);
+    expect(sql).toMatch(/SECURITY DEFINER/i);
+    expect(sql).toMatch(/WHERE ai\.provider = 'FIREBASE'/i);
+    expect(sql).toMatch(/ai\.subject = p_subject/i);
+    expect(sql).toMatch(/lower\(u\.email\) = lower\(p_email\)/i);
+    expect(sql).toMatch(/INSERT INTO public\.user_consents/i);
+    expect(sql).toMatch(/REVOKE ALL ON FUNCTION public\.app_register_firebase_client/i);
+    expect(sql).not.toMatch(/UPDATE\s+public\.usuario_auth_identities[\s\S]*email_snapshot\s*=\s*p_email/i);
   });
 });

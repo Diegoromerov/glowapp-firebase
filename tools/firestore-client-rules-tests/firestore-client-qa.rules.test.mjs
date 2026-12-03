@@ -96,6 +96,47 @@ test('QA profile: rejects mismatched UID/email, non-client role, and extra field
   await assertFails(setDoc(doc(ownerDb, 'users', 'another-user'), profile()));
 });
 
+test('QA profile: requires the complete schema, valid field types, and bounded values', async () => {
+  const ownerDb = dbFor();
+  const ownerProfile = doc(ownerDb, 'users', USER_ID);
+  const { phone: _phone, ...profileWithoutPhone } = profile();
+
+  await assertFails(setDoc(ownerProfile, profileWithoutPhone));
+  await assertFails(setDoc(ownerProfile, profile({ displayName: '' })));
+  await assertFails(setDoc(ownerProfile, profile({ displayName: 42 })));
+  await assertFails(setDoc(ownerProfile, profile({ displayName: 'x'.repeat(81) })));
+  await assertFails(setDoc(ownerProfile, profile({ phone: '1'.repeat(31) })));
+
+  const oversizedUid = 'u'.repeat(129);
+  const oversizedUidDb = dbFor(oversizedUid);
+  await assertFails(setDoc(
+    doc(oversizedUidDb, 'users', oversizedUid),
+    profile({ uid: oversizedUid }),
+  ));
+
+  const oversizedEmail = `${'e'.repeat(245)}@example.test`;
+  const oversizedEmailDb = dbFor(USER_ID, oversizedEmail);
+  await assertFails(setDoc(
+    doc(oversizedEmailDb, 'users', USER_ID),
+    profile({ email: oversizedEmail }),
+  ));
+});
+
+test('QA profile: create and update timestamps must be server timestamps', async () => {
+  const ownerDb = dbFor();
+  const ownerProfile = doc(ownerDb, 'users', USER_ID);
+  const forgedTimestamp = Timestamp.fromMillis(0);
+
+  await assertFails(setDoc(ownerProfile, profile({ createdAt: forgedTimestamp })));
+  await assertFails(setDoc(ownerProfile, profile({ updatedAt: forgedTimestamp })));
+
+  await seedProfile();
+  await assertFails(updateDoc(ownerProfile, {
+    displayName: 'Marca de tiempo falsificada',
+    updatedAt: forgedTimestamp,
+  }));
+});
+
 test('QA profile: owner may update display name and phone with a server timestamp', async () => {
   await seedProfile();
   const ownerDb = dbFor();
@@ -116,6 +157,14 @@ test('QA profile: update cannot alter identity, role, creation time, or add fiel
   await assertFails(updateDoc(ownerProfile, { createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(ownerProfile, { isAdmin: true, updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(ownerProfile, { displayName: 'No server timestamp' }));
+  await assertFails(updateDoc(ownerProfile, {
+    displayName: 'x'.repeat(81),
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(ownerProfile, {
+    phone: '1'.repeat(31),
+    updatedAt: serverTimestamp(),
+  }));
 });
 
 test('QA rules: all business and undeclared collections remain denied by default', async () => {

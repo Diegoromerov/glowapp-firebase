@@ -138,6 +138,19 @@ describe('verifyNoVersionedSecrets — Pipeline Pure Scanner Test (CRLF / LF Inv
       }
     });
 
+    test('Las referencias de Actions, booleanos y guardas negadas no son defaults de credenciales', () => {
+      const casos = [
+        "FIREBASE_API_KEY: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_API_KEY || secrets.QA_CLIENT_FIREBASE_API_KEY }}",
+        'API_KEYS: false',
+        "API_KEYS: 'api_keys'",
+        'if (!R2_ENDPOINT || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY) return null;',
+      ];
+
+      for (const linea of casos) {
+        expect(analizarSalida(`src/config/app.js:10:${linea}\n`).hallazgos).toHaveLength(0);
+      }
+    });
+
     test('Casos Positivos (fallos reales DEBEN ser marcados, incluyendo fallbacks de baja entropía CI-52 bis)', () => {
       const casosDefectuosos = [
         { linea: "const DB_PASSWORD = process.env.X_PASSWORD || 'Literal123!';", desc: "X_PASSWORD fallback" },

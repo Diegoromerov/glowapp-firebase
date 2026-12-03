@@ -1,6 +1,7 @@
 // frontend/lib/screens/auth/verification_pending_screen.dart
 import 'package:glow_core/glow_core.dart';
 import 'package:flutter/material.dart';
+import '../../services/firebase_email_auth_service.dart';
 class VerificationPendingScreen extends StatelessWidget {
   const VerificationPendingScreen({super.key});
 
@@ -76,16 +77,21 @@ class VerificationPendingScreen extends StatelessWidget {
                     ),
                     child: OutlinedButton.icon(
                       onPressed: () async {
-                        final logoutResult = await AuthService.logout();
+                        final logoutResult =
+                            await FirebaseEmailAuthService.instance.logout();
+                        final apiLogout = logoutResult.apiResult;
                         if (context.mounted) {
                           Navigator.pushReplacementNamed(context, '/auth/login');
-                          if (!logoutResult.localCleanupSucceeded ||
-                              !logoutResult.logoutRequestSucceeded) {
+                          if (!apiLogout.localCleanupSucceeded ||
+                              !apiLogout.logoutRequestSucceeded ||
+                              !logoutResult.firebaseSessionCleared) {
                             final warnings = <String>[
-                              if (!logoutResult.localCleanupSucceeded)
+                              if (!apiLogout.localCleanupSucceeded)
                                 'No se pudo completar la limpieza local.',
-                              if (!logoutResult.logoutRequestSucceeded)
+                              if (!apiLogout.logoutRequestSucceeded)
                                 'El servidor no confirmó el cierre de sesión.',
+                              if (!logoutResult.firebaseSessionCleared)
+                                'No se pudo cerrar la sesión de Firebase.',
                             ];
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(content: Text(warnings.join(' '))),

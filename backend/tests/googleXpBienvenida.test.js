@@ -8,7 +8,10 @@
  */
 jest.mock('google-auth-library', () => ({
   OAuth2Client: class {
-    async verifyIdToken() {
+    async verifyIdToken({ idToken }) {
+      if (process.env.NODE_ENV !== 'test' && String(idToken).startsWith('test_google_token_')) {
+        throw new Error('token sintético inválido fuera del entorno test');
+      }
       return {
         getPayload: () => ({
           email: 'nueva@glowapp.test',
@@ -143,4 +146,25 @@ test('Facebook no vincula identidad ni emite sesión si el lookup global encuent
   expect(res.statusCode).toBe(401);
   expect(res.cuerpo).toEqual({ error: 'No se pudo iniciar sesión.' });
   expect(pool.query).toHaveBeenCalledTimes(3);
+});
+
+test('Google no acepta token sintetico en staging aunque ALLOW_MOCK_AUTH este activo', async () => {
+  const envOriginal = { ...process.env };
+  process.env.NODE_ENV = 'staging';
+  process.env.ALLOW_MOCK_AUTH = 'true';
+  pool.query.mockClear();
+
+  try {
+    const res = respuesta();
+    await oauthController.googleSignIn(
+      { body: { idToken: 'test_google_token_synthetic' }, headers: {} },
+      res,
+    );
+
+    expect(res.statusCode).toBe(401);
+    expect(res.cuerpo).not.toHaveProperty('token');
+    expect(pool.query).not.toHaveBeenCalled();
+  } finally {
+    process.env = envOriginal;
+  }
 });

@@ -7,7 +7,7 @@ set -uo pipefail
 IMG="postgis/postgis:16-3.4"
 CT="${CT:-glowapp-chain-verify-$$}"
 PORT="${PORT:-}"
-PASS="test_rls_password"
+PASS="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
 FALLOS=0
 CONTAINER_CREATED=0
 

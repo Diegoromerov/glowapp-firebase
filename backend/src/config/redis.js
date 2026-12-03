@@ -77,13 +77,13 @@ if (!redisUrl) {
     redisClient.on('error', (err) => {
       if (!loggedError) {
         loggedError = true;
-        console.error(`🚨 [REDIS STATUS] DEGRADED / CONNECTION_FAILED (${redisUrl}): ${err.message}`);
+        console.error(`🚨 [REDIS STATUS] DEGRADED / CONNECTION_FAILED (code=${typeof err?.code === 'string' ? err.code : 'UNKNOWN'})`);
       }
     });
 
     redisClient.on('connect', () => {
       loggedError = false;
-      console.log(`✅ [REDIS STATUS] ENABLED / CONNECTED (${redisUrl})`);
+      console.log('✅ [REDIS STATUS] ENABLED / CONNECTED');
     });
 
     (async () => {
@@ -94,7 +94,7 @@ if (!redisUrl) {
       }
     })();
   } catch (initErr) {
-    console.warn(`⚠️  [REDIS STATUS] INITIALIZATION_FAILED (${redisUrl}): ${initErr.message}`);
+    console.warn(`⚠️  [REDIS STATUS] INITIALIZATION_FAILED (code=${typeof initErr?.code === 'string' ? initErr.code : 'UNKNOWN'})`);
   }
 }
 

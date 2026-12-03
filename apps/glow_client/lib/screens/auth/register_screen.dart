@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../services/deep_link_service.dart';
 import '../invite_welcome_screen.dart';
 import '../../services/push_service.dart';
+import '../../services/firebase_email_auth_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key, this.initialReferralCode});
@@ -101,70 +102,51 @@ class _RegisterScreenState extends State<RegisterScreen> {
       final password = _passCtrl.text;
       final phone = _phoneCtrl.text.trim();
 
-      final success = await AuthService.register(
-        name,
-        email,
-        password,
-        phone.isNotEmpty ? phone : null,
-        'CLIENTE',
-        // El código sale del campo: llega precargado si vino por el enlace, y
-        // si no, se puede escribir a mano. Antes sólo se leía de la URL y quien
-        // ya tenía la app instalada no tenía dónde ponerlo.
-        ref: normalizarCodigoInvitacion(_refCtrl.text).isEmpty
+      final result = await FirebaseEmailAuthService.instance.register(
+        email: email,
+        password: password,
+        fullName: name,
+        phone: phone.isNotEmpty ? phone : null,
+        referralCode: normalizarCodigoInvitacion(_refCtrl.text).isEmpty
             ? _codigoDelEnlace()
             : normalizarCodigoInvitacion(_refCtrl.text),
-        aceptaTerminos: _aceptaTerminos,
-        versionTerminos: '2026-11-29',
+        acceptsTerms: _aceptaTerminos,
       );
 
-      if (success) {
+      if (result.accountCreated) {
         // Ya se usó: no debe reaparecer en la próxima cuenta que se cree en
         // este dispositivo.
         unawaited(guardarCodigoInvitacionPendiente(''));
       }
 
-      if (success && mounted) {
-        final scaffoldMessenger = ScaffoldMessenger.of(context);
-        final navigator = Navigator.of(context);
-
-        final loginResult = await AuthService.login(email, password);
-        if (!mounted) return;
-
-        if (loginResult != null) {
-          unawaited(PushService.iniciar());
-          // Confirmación visible de que el código se aplicó (o de que no).
-          mostrarBienvenidaXp(context);
-          unawaited(confirmarInvitacionAplicada(context));
-          scaffoldMessenger.showSnackBar(
-            SnackBar(
-              content: Text(
-                '✅ Registro exitoso como Cliente.',
-              ),
-              backgroundColor: const Color(0xFF10B981),
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+      if (result.verificationRequired && mounted) {
+        Navigator.of(context).pushNamedAndRemoveUntil(
+          '/auth/email-verification',
+          (_) => false,
+        );
+      } else if (result.session != null && mounted) {
+        unawaited(PushService.iniciar());
+        mostrarBienvenidaXp(context);
+        unawaited(confirmarInvitacionAplicada(context));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('✅ Registro exitoso como Cliente.'),
+            backgroundColor: Color(0xFF10B981),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(12)),
             ),
-          );
-
-          // La aplicación cliente no requiere el onboarding de negocio.
-          navigator.pushNamedAndRemoveUntil('/home', (route) => false);
-        } else {
-          scaffoldMessenger.showSnackBar(
-            const SnackBar(
-              content: Text('✅ Cuenta creada. Inicie sesión para continuar.'),
-              backgroundColor: Colors.green,
-            ),
-          );
-          navigator.pop();
-        }
+          ),
+        );
+        Navigator.of(context).pushNamedAndRemoveUntil('/home', (_) => false);
       } else {
         setState(
           () => _error = 'No pudimos crear la cuenta. '
               'Revisa los datos e inténtalo de nuevo.',
         );
       }
+    } on FirebaseEmailAuthException catch (error) {
+      if (mounted) setState(() => _error = error.message);
     } catch (e) {
       setState(() => _error = mensajeHumano(e));
     } finally {
