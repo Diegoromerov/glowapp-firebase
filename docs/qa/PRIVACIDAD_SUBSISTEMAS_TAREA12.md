@@ -21,6 +21,21 @@
 - Esto explica por qué que un servicio esté `Online` y el health reporte 83 filas en `schema_migrations` no demuestra que todas las migraciones versionadas del repositorio se hayan aplicado. El registro de health cuenta las migraciones efectivamente registradas, no detecta archivos omitidos por la lista allowlist. La causa se identificó mediante lectura del código local; no se alteró ni volvió a consultar la base QA en esta verificación.
 - La corrección del runner y la reconciliación controlada del esquema deben tratarse como remediación aparte: primero revisar dependencias, idempotencia y efectos de cada migración; después crear un plan de aplicación/rollback específico para QA. No se deben ejecutar las migraciones ausentes en bloque ni desde el arranque hasta completar esa revisión.
 
+### Reconciliación candidata y prerequisitos (no aplicada)
+
+| Migración ausente | Dependencia que muestra el SQL | Efecto / riesgo al aplicarla | Decisión para QA |
+|---|---|---|---|
+| 100 | No tiene FK; crea `biometric_scan_sessions` e índices. | Crea estructura para métricas biométricas cifradas; tabla vacía al crearla. | Aditiva en apariencia; verificar que `biometricCryptoService` y el esquema esperado coincidan antes de aplicar. |
+| 101 | Requiere que exista `biometric_scan_sessions` (100). | Agrega versión de consentimiento y estado de desactualización. | Aplicar únicamente después de 100 y validar contrato de la app. |
+| 102 | No tiene FK; crea `biometric_scan_comparisons` e índices. | Crea estructura vacía de comparaciones con métricas cifradas. | Aditiva en apariencia; validar que el servicio escriba el formato y enums definidos. |
+| 104 | Requiere `biometric_scan_sessions` (100). | Agrega huella HMAC indexada por usuario. | Aplicar después de 100; confirmar configuración del pepper y alcance de consultas. |
+| 106 | Requiere `biometric_access_log` y `biometric_scan_sessions`. | Hace nullable `biometric_access_log.user_id` y crea índice de purga. | Aplicar solo después de resolver 100 y comprobar el contrato del log agregado; no ejecutar la purga en este paso. |
+| 132 | El trigger referencia `user_preferences` y `marketing_enabled`; debe existir esa tabla y columna. | Crea auditoría/campañas/deliveries y activa un trigger que captura cambios de marketing. | El metadato QA no confirmó que `user_preferences` exista; verificar dependencias antes. No asumir que `usuario_notificaciones_prefs` sea equivalente. |
+| 133 | Exige `analytics_events` con `user_id`, `metadata`, `occurred_at` y `event_type`. | Ejecuta un `UPDATE` sin filtro que pone todos los `user_id` a NULL y reduce `metadata` a `screen_name` allowlisted u objeto vacío. Puede modificar datos históricos masivamente. | **No aplicar** hasta respaldo, conteo/alcance aprobado y decisión explícita de privacidad; además, reconciliar primero por qué la tabla falta. |
+| 134 | Exige `tickets` con columnas `id`, `usuario_id`, `estado`, `tipo`, `categoria`, y `ticket_mensajes` con `ticket_id`, `remitente_id`, `autor_tipo`, `es_borrador`. | Añade columnas y triggers; registra eventos en una bitácora append-only y evita borrar casos ARCO completados. | El esquema QA no contiene `tickets`; no aplicar hasta una migración base compatible y una prueba de ciclo ARCO sobre datos sintéticos. |
+
+La lista describe lectura estática de los SQL y observaciones previas de metadatos QA; no equivale a aprobar, aplicar ni probar las migraciones. La remediación debe comenzar con revisión del dueño del servicio, dependencias reales y respaldo/restauración probado. La tarea 12 registra la deriva y el tratamiento de datos; cambios de esquema quedan fuera de su cierre técnico.
+
 ## Inventario vivo de QA por categoría
 
 | Categoría | Tablas presentes en el esquema QA | Campos/clases observados en metadatos | Ausencias relevantes |
