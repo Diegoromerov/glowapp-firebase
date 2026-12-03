@@ -2,7 +2,8 @@
 
 **Plan:** Fase 2, Subfase 2.1  
 **Entorno objetivo:** Firebase `glowapp-qa-audit`; Railway `qa-isolated`  
-**Alcance de esta entrega:** implementación y pruebas locales; despliegue y recorrido destructivo QA sujetos a evidencia posterior.
+**Estado:** **COMPLETADA EN QA** — 3 de diciembre de 2026.
+**Entorno:** Firebase `glowapp-qa-audit`; Railway `qa-isolated`, servicio `glowapp-api-qa`.
 
 ## Implementado
 
@@ -19,6 +20,16 @@ Comando: `JWT_SECRET=<secreto efímero local> npm test -- --runInBand src/tests/
 
 **Resultado:** 3 suites, 13 pruebas aprobadas; sintaxis Node verificada en servicio, controlador y ruta. Las pruebas cubren aislamiento por ID, relaciones hijas autorizadas, omisión de secretos, tablas opcionales ausentes, orden de borrado Firebase/local y fallo cerrado de Firebase. No acceden a datos reales ni requieren credenciales QA.
 
+## Recorrido QA remoto
+
+- Deployment Railway `4f16cf3e-233f-41b2-8288-9309398f122a`, commit `8789bf365f671d552367541e94c0b81cb2ed3beb`, estado `SUCCESS`, solo en `qa-isolated`.
+- Health posterior: `status=OK`, PostgreSQL disponible (`dbMode=postgres`, sin fallback) y commit coincidente.
+- Se generó una identidad Firebase desechable `@example.test` con Admin SDK; el token se intercambió con el flujo normal, usando `X-App-Audience: client`. No se usó buzón, correo ni cuenta real.
+- `GET /api/consent/export`: HTTP 200, 13 secciones en el expediente, coincidieron el ID de sesión y el correo sintético del titular. La respuesta se inspeccionó dentro del proceso de prueba; no se guardó ni imprimió contenido personal ni tokens.
+- `DELETE /api/auth/delete-account`: HTTP 200. Admin SDK confirmó usuario Firebase ausente; consulta de QA confirmó cuenta inactiva y anonimizada, campos de contacto/hash/IP limpiados y cero vínculos en `usuario_auth_identities`.
+- Verificación final de solo lectura: cero filas conservan el correo sintético original en `usuarios` o `usuario_auth_identities`. El fixture incompleto del primer intento también se pseudonimizó y quedó sin vínculo; no se tocó ningún otro titular.
+- El primer intento de borrado reveló que `usuarios.provider_id` es `NOT NULL` en QA. Se reemplazó por un identificador técnico `deleted_*`; la repetición tras el arreglo completó el ciclo.
+
 ## Límites y retenciones
 
 - El manifiesto representa el inventario técnico de QA revisado; no es introspección dinámica de tablas arbitrarias. La respuesta lista las tablas del manifiesto que no están instaladas.
@@ -29,4 +40,4 @@ Comando: `JWT_SECRET=<secreto efímero local> npm test -- --runInBand src/tests/
 
 ## Estado
 
-**Implementación local lista; cierre de tarea pendiente.** El primer recorrido remoto confirmó exportación del sujeto y reveló que `provider_id` es `NOT NULL` en QA; el borrado devolvió 500 por intentar asignarle NULL. Se corrigió localmente para pseudonimizarlo, pero falta desplegar esa corrección y repetir la supresión sintética. Los límites de retención anteriores deben conservarse en el dictamen incluso después del recorrido QA.
+**Tarea 13 cerrada en QA.** La exportación y supresión/anonimización fueron recorridas con una identidad sintética desechable; implementación y evidencia están en esta ficha y el plan de Fase 2. El cierre no certifica la eliminación de datos externos ni la supresión de registros sujetos a retención; las limitaciones anteriores permanecen como acciones del plan de privacidad.
