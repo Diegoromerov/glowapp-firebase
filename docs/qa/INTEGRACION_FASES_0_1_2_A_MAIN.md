@@ -1,7 +1,7 @@
 # Integración de Fases 0, 1 y 2 hacia `main`
 
 **Fecha de corte:** 3 de diciembre de 2026 (America/Bogota)
-**Estado:** PR borrador #294 (evidencia) y #295 (paquete de producto) abiertos; CI backend completo aprobado; **no fusionado ni desplegado**.
+**Estado:** PR borrador #294 (evidencia) y #295 (paquete de producto) abiertos; Backend CI #707 y #708 aprobados; **no fusionado ni desplegado**.
 **Repositorio:** `Diegoromerov/glowapp-firebase`
 
 ## Base y alcance
@@ -27,20 +27,24 @@
 | Suites PostgreSQL/PostGIS del workflow | Aprobadas en GitHub Actions, workflow `Backend CI` run `695` (`47062616212`), disparado por PR #294. No se sustituyeron por una base QA remota. |
 | CI del paquete de producto aislado | Backend CI #702, commit `e84279b`: job completo exitoso; incluye las verificaciones PostgreSQL/PostGIS del workflow. |
 | CI Backend tras el cambio de accesibilidad | Backend CI #705, commit `d16b3f7`: job completo exitoso; la cobertura Flutter se verificó localmente con 170/170 pruebas. |
+| CI tras el ajuste de configuración de Auth | Backend CI #707 (`710132a`) y #708 (`174df21`): jobs completos exitosos, incluidos PostgreSQL/PostGIS efímeros. |
+| Builds release del Cliente | Flutter Web release local con `FIREBASE_EMAIL_AUTH_ENABLED=true` y valores QA ficticios: compilación exitosa; no se publicó. Se observaron avisos del dry-run WASM de dependencias; el build Web normal terminó. `apps-ci.yml` se validó como YAML y `scripts/desplegar-web.sh` con `bash -n`. |
+| Selección de Email Auth en releases | El workflow manual Web/APK y el script local de Firebase Hosting habilitan `FIREBASE_EMAIL_AUTH_ENABLED=true` para `glow_client` después de validar la configuración del canal. El Dockerfile conserva `false` por defecto para no activar Auth en builds sin configuración explícita. |
 | Protección del E2E manual | Jest no descubre `e2e-admin-rut-approval`; invocación manual rechaza el hostname productivo y exige `PROVIDER_PASSWORD` y `ADMIN_TOKEN` antes de hacer solicitudes. |
-| Builds de release y despliegue | No ejecutados en este corte. |
+| Despliegues de release | No ejecutados; el build Web local de verificación se registra arriba y no se publicó. |
 
 ## Estado de publicación observado en Railway
 
 - La API `glowapp-api` de producción está conectada a `Diegoromerov/glowapp-firebase:main`, raíz `/backend`. Su deployment `2e6b3c47-e1fa-4f2b-a935-fbc2cdd576b3`, sobre `b77df44`, sigue **CRASHED** (2 de diciembre de 2026, 04:51 UTC; 0/1 réplicas en ejecución). El log filtrado de arranque confirma `getaddrinfo ENOTFOUND glowapp-postgis-clean.railway.internal` durante la configuración de roles RLS; el contenedor entra en reinicio y no alcanza a aplicar migraciones ni servir tráfico.
 - La lectura actual del entorno Railway de producción (3 de diciembre de 2026) marca `glowapp-client`, Redis y los servicios Postgres/PostGIS como **Offline**. El servicio configurado con la imagen PostGIS (`glowapp-postgis-clean`) no tiene ningún deployment pero conserva un volumen de 5 GB; por tanto, el host al que apunta la API no resuelve. No se pudo probar que sea el almacén de producción esperado ni se intentó iniciarlo, redeplegarlo o cambiar la variable.
 - El servicio Railway `glowapp-client` está configurado desde `Diegoromerov/belleza-app:feat/split-client-provider-apps`, no desde este repositorio. Por tanto, fusionar `glowapp-firebase:main` no desplegaría por sí mismo el Cliente.
-- En `glowapp-qa-audit/qa-isolated`, la API y el Cliente sí usan `qa/phase2-oauth-hardening-20261202`; sus deployments más recientes figuran **SUCCESS** (3 de diciembre de 2026, 03:00 UTC).
+- En `glowapp-qa-audit/qa-isolated`, API y Cliente usan `qa/phase2-oauth-hardening-20261202`; sus deployments más recientes figuran **SUCCESS** (3 de diciembre de 2026, 03:00 UTC). La verificación HTTP de solo lectura confirmó API `/api/health` 200, PostgreSQL disponible, migraciones Firebase 212/213 registradas y Cliente 200; el Postgres adicional offline no es el que reporta la API activa.
+- La consola del navegador QA reportó `[GSI_LOGGER] The given origin is not allowed for the given client ID`; el servicio QA no declara `GOOGLE_WEB_CLIENT_ID` entre sus variables. No se amplió la lista de orígenes OAuth; Tarea 15 sigue pendiente.
 - El workflow del Cliente en este repo ofrece builds/publicación manuales en Firebase Hosting. Un futuro despliegue debe elegir explícitamente el destino, generar artefactos con configuración de QA o producción correspondiente y mantener apagado el deploy durante validación.
 
 ## Bloqueos de promoción
 
-El dictamen provisional de Fase 2 indica que la fase sigue abierta. Permanecen parciales las tareas 8, 11 y 15; la tarea 16 ya está completa por CI #700 y el CI #702 volvió a pasar tras aislar el harness E2E. Persisten los HTTP 500 observados en preferencias/direcciones, verificaciones de cuenta/sesión incompletas y hallazgos visuales/accesibilidad sin resolución o aceptación formal. No se acepta implícitamente el riesgo de una tarea por dejarla pendiente.
+El dictamen provisional de Fase 2 indica que la fase sigue abierta. Permanecen parciales las tareas 8, 11 y 15; la tarea 16 ya está completa por CI #700 y los CI #702, #707 y #708 volvieron a pasar. La API QA está saludable, aunque queda por demostrar la ruta positiva Firebase Auth ↔ API. Se registró el HTTP 500 de preferencias/direcciones y el problema de origen del Google Client ID. No se acepta implícitamente el riesgo de una tarea por dejarla pendiente.
 
 El backend aplica migraciones SQL al iniciar. Esta rama incorpora migraciones `212_firebase_identity_resolution.sql` y `213_firebase_client_registration.sql`; un despliegue a producción puede mutar el esquema automáticamente. **No promover mientras falte la validación completa de migraciones sobre PostGIS y la aceptación de los hallazgos de Fase 2.**
 
@@ -48,9 +52,9 @@ El backend aplica migraciones SQL al iniciar. Esta rama incorpora migraciones `2
 
 1. Cerrar o aceptar formalmente con propietario y riesgo las tareas 8, 11 y 15; resolver los hallazgos de severidad alta/P1.
 2. Mantener como evidencia cerrada la suite Firestore Emulator 17/17 y la paridad de reglas QA documentadas; completar el CRUD autenticado remoto antes de afirmar que Firestore está validado de extremo a extremo.
-3. Mantener verde el workflow backend completo con PostgreSQL/PostGIS: migraciones, RLS, tenant, contratos e integración (runs #700 y #702 exitosos).
+3. Mantener verde el workflow backend completo con PostgreSQL/PostGIS: migraciones, RLS, tenant, contratos e integración (runs #700, #702, #707 y #708 exitosos).
 4. Ejecutar CI Flutter para Cliente/Core, generar web y APK con configuración de QA y revisar los artefactos. Mantener `deploy=false`.
-5. PR #294 conserva el diff auditado amplio (64 archivos) y PR #295 separa la unidad de producto (56 archivos) desde `main`; ninguno es aún el paquete final de merge. Antes de promover, revisar cada unidad funcional (identidad/autenticación, privacidad/exportación/supresión y configuración/evidencia QA), mantener reglas/configuración exclusivas de QA fuera del artefacto de producción y comprobar que no haya archivos duplicados de QA en el paquete de producto. Exigir checks verdes y revisión antes de fusionar.
+5. PR #294 conserva el diff auditado amplio (64 archivos) y PR #295 separa la unidad de producto (58 archivos) desde `main`; ambos siguen en borrador y el #295 permanece no fusionado. Antes de promover, revisar cada unidad funcional (identidad/autenticación, privacidad/exportación/supresión y configuración/evidencia QA), mantener reglas/configuración exclusivas de QA fuera del artefacto de producción y comprobar que no haya archivos duplicados de QA en el paquete de producto. Exigir checks verdes y revisión antes de fusionar.
 6. Confirmar cuál de los servicios Postgres es la fuente de datos de producción y recuperar el host correcto; verificar que la API resuelve ese host antes de desplegar. Recuperar y verificar los demás servicios de Railway y confirmar el destino real de publicación del Cliente. Solo después de que servicios, migraciones y flujos estén operativos, aceptar explícitamente producción, desplegar en una ventana controlada, comprobar health y flujos smoke, y conservar el commit/release anterior como punto de reversión.
 
-**Decisión de este corte:** Fases 0 y 1 ya están en `main`; el PR #295 mantiene el producto de Fase 2 separado y el PR #294 conserva el diff auditado amplio. Backend CI #700, #702 y #705 están verdes; Flutter Cliente pasó 170/170 tras la corrección de T15-05. Las reglas QA pasaron emulador local y se registró su publicación/paridad; sigue pendiente la ruta positiva de Firebase Auth ↔ API y la matriz CRUD autenticada remota. La promoción permanece bloqueada por las tareas 8, 11 y 15 y porque la API no resuelve su host de Postgres; el Cliente/Redis/Postgres aparecen Offline. No se ejecutaron migraciones remotas de producción ni se desplegó a producción.
+**Decisión de este corte (3 de diciembre de 2026):** Fases 0 y 1 ya están en `main`; el PR #295 mantiene el producto de Fase 2 separado y el PR #294 conserva el diff auditado amplio. Backend CI #700, #702, #705, #707 y #708 están verdes; Flutter Cliente pasó 170/170 y el Web release compiló con Email Auth explícito, sin deploy. Las reglas QA pasaron emulador local y se registró su publicación/paridad; siguen pendientes la ruta positiva Firebase Auth ↔ API y la matriz CRUD autenticada remota. La QA API y Cliente están operativas (HTTP 200, Postgres conectado y migraciones 212/213 registradas), pero Google OAuth reporta un origen no autorizado y Tarea 15 permanece pendiente. Producción sigue sin recuperarse: su API devuelve `ENOTFOUND` de Postgres y Cliente/Redis/servicios Postgres figuran offline; no se confirmó qué volumen contiene la base esperada. No se ejecutaron migraciones remotas ni despliegues de producción.
