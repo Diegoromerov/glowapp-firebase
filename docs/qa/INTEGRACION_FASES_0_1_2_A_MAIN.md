@@ -1,7 +1,7 @@
 # Integración de Fases 0, 1 y 2 hacia `main`
 
 **Fecha de corte:** 3 de diciembre de 2026 (America/Bogota)
-**Estado:** preparación en rama de integración; **no fusionado ni desplegado**.
+**Estado:** PR borrador #294 abierto; CI backend completo aprobado; **no fusionado ni desplegado**.
 **Repositorio:** `Diegoromerov/glowapp-firebase`
 
 ## Base y alcance
@@ -23,7 +23,7 @@
 | Suites Jest dirigidas a auth, privacidad, consentimiento y migraciones | 16 suites, 105/105 aprobadas tras añadir el stub local requerido por el arnés estático. |
 | Contrato OpenAPI | 479/479 operaciones cubiertas; artefacto en sincronía. |
 | Firestore Emulator | No ejecutado en este corte: la instalación temporal de dependencias no pudo acceder al registro npm (EACCES). |
-| Suites PostgreSQL/PostGIS del workflow | Pendientes: Docker Desktop no tiene motor activo y el intento local de iniciarlo no está disponible. No se sustituyeron por una base QA remota. |
+| Suites PostgreSQL/PostGIS del workflow | Aprobadas en GitHub Actions, workflow `Backend CI` run `695` (`47062616212`), disparado por PR #294. No se sustituyeron por una base QA remota. |
 | Builds de release y despliegue | No ejecutados en este corte. |
 
 ## Estado de publicación observado en Railway
@@ -45,7 +45,7 @@ El backend aplica migraciones SQL al iniciar. Esta rama incorpora migraciones `2
 2. Ejecutar las reglas Firestore en Emulator con el archivo QA y confirmar que el destino de reglas no sea producción.
 3. Obtener verde del workflow backend completo con PostgreSQL/PostGIS: migraciones, RLS, tenant, contratos e integración.
 4. Ejecutar CI Flutter para Cliente/Core, generar web y APK con configuración de QA y revisar los artefactos. Mantener `deploy=false`.
-5. Separar el diff de 63 archivos por unidad funcional (identidad/autenticación, privacidad/exportación/supresión y configuración/evidencia QA). Mantener reglas y configuración exclusivas de QA fuera del artefacto de producción. Abrir PRs hacia el `main` actualizado con sus dependencias declaradas; exigir checks verdes y revisión antes de fusionar.
+5. PR #294 se abrió en borrador como vehículo para validar el diff integrado de 65 archivos; no es aún el paquete final de merge. Antes de promover, separar el diff por unidad funcional (identidad/autenticación, privacidad/exportación/supresión y configuración/evidencia QA), mantener reglas/configuración exclusivas de QA fuera del artefacto de producción y revisar cada dependencia. Exigir checks verdes y revisión antes de fusionar.
 6. Recuperar y verificar la API Railway de producción, y confirmar el destino real de publicación del Cliente. Solo después de aceptar explícitamente producción, desplegar en una ventana controlada, comprobar health y flujos smoke, y conservar el commit/release anterior como punto de reversión.
 
-**Decisión de este corte:** Fases 0 y 1 ya están en `main`; la promoción de Fase 2 queda bloqueada por evidencia incompleta y puertas técnicas pendientes. No se hizo merge, no se publicaron reglas, no se ejecutaron migraciones remotas y no se desplegó a producción.
+**Decisión de este corte:** Fases 0 y 1 ya están en `main`; el PR #294 mantiene el diff de Fase 2 en revisión y su CI backend completo está verde. La promoción sigue bloqueada por evidencia funcional incompleta y por el estado de producción. No se hizo merge, no se publicaron reglas, no se ejecutaron migraciones remotas y no se desplegó a producción.
