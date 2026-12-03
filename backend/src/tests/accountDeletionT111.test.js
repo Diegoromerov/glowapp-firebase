@@ -70,7 +70,7 @@ describe('T-111 — cierre de cuenta', () => {
     const sentencias = mockPoolQuery.mock.calls.map(([sql]) => sql).join(' ');
     expect(sentencias).toMatch(/UPDATE biometric_consents/);
     expect(sentencias).toMatch(/foto_url = NULL/);
-    expect(sentencias).toMatch(/provider_id = NULL/);
+    expect(sentencias).toMatch(/provider_id = \$3/);
     expect(sentencias).toMatch(/email_verificado = FALSE/);
     expect(sentencias).toMatch(/UPDATE usuarios/);
   });

@@ -10,7 +10,7 @@
 - La consulta se limita a tablas incluidas en un manifiesto estático basado en el inventario de QA. Cada tabla usa predicados del ID de usuario autenticado; para pedidos, reservas y disputas se incluyen detalles por relaciones explícitas predefinidas. Se aplica un máximo de 5.000 filas por tabla y el endpoint falla cerrado si se excede.
 - Campos cuyos nombres indican contraseña, token, credencial, secreto, clave privada, API key o autorización se excluyen también dentro de JSON anidado.
 - La descarga web se llama `glowapp-personal-data.json`.
-- El cierre de cuenta ahora elimina la identidad Firebase vinculada mediante Admin SDK, elimina su mapeo local y cuentas sociales, borra datos biométricos antes de tocar la cuenta, y anonimiza campos de perfil, hashes/IP de alta, FCM y correo de la fila local. La eliminación Firebase trata `auth/user-not-found` como reintento idempotente.
+- El cierre de cuenta ahora elimina la identidad Firebase vinculada mediante Admin SDK, elimina su mapeo local y cuentas sociales, borra datos biométricos antes de tocar la cuenta, y anonimiza campos de perfil, hashes/IP de alta, FCM y correo de la fila local. En QA `provider_id` es `NOT NULL`, por lo que se reemplaza por un identificador técnico de borrado en lugar de establecerlo a NULL. La eliminación Firebase trata `auth/user-not-found` como reintento idempotente.
 - Si Admin SDK falla, la ruta no elimina el mapeo ni anonimiza la fila local y devuelve error. Esto evita informar un cierre completo cuando Firebase aún conserva la identidad.
 
 ## Verificación local
@@ -29,4 +29,4 @@ Comando: `JWT_SECRET=<secreto efímero local> npm test -- --runInBand src/tests/
 
 ## Estado
 
-**Implementación local lista; cierre de tarea pendiente.** La evidencia remota de cobertura, descarga y supresión sobre una identidad sintética aún no está registrada. Los límites de retención anteriores deben conservarse en el dictamen incluso después del recorrido QA.
+**Implementación local lista; cierre de tarea pendiente.** El primer recorrido remoto confirmó exportación del sujeto y reveló que `provider_id` es `NOT NULL` en QA; el borrado devolvió 500 por intentar asignarle NULL. Se corrigió localmente para pseudonimizarlo, pero falta desplegar esa corrección y repetir la supresión sintética. Los límites de retención anteriores deben conservarse en el dictamen incluso después del recorrido QA.

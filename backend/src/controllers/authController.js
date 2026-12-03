@@ -847,7 +847,7 @@ exports.deleteAccount = async (req, res) => {
                 password_hash = '',
                 phone = NULL,
                 foto_url = NULL,
-                provider_id = NULL,
+                provider_id = $3,
                 email_verificado = FALSE,
                 is_active = false,
                 fcm_token = NULL,
@@ -855,7 +855,7 @@ exports.deleteAccount = async (req, res) => {
                 device_hash = NULL,
                 terminos_ip = NULL
           WHERE id = $2`,
-        [`deleted_${userId}_${Date.now()}@glowapp.deleted`, userId]
+        [`deleted_${userId}_${Date.now()}@glowapp.deleted`, userId, `deleted_${userId}_${Date.now()}`]
       );
     });
 
