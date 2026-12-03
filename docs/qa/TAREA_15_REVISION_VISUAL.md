@@ -29,3 +29,19 @@ El acceso por Google no puede considerarse validado mientras el origen QA no est
 - Revisar la autorización del origen QA para el cliente OAuth de Google y validar el resultado, sin modificar esa configuración hasta que corresponda.
 
 No se declara aprobada ninguna pantalla autenticada con la evidencia actual. No se tocó producción.
+
+## Mapa de pantallas a verificar después del acceso
+
+Derivado estáticamente de `apps/glow_client/lib/main.dart`; la existencia de una ruta no equivale a que la pantalla haya pasado la revisión visual:
+
+| Ruta | Pantalla/objetivo | Estado de revisión autenticada |
+|---|---|---|
+| `/home` | Inicio y catálogo de prestadores | Pendiente en móvil/tablet/escritorio |
+| `/profile` | Perfil de usuario y datos personales | Pendiente en móvil/tablet/escritorio |
+| `/my-bookings` | Historial de reservas | Pendiente en móvil/tablet/escritorio |
+| `/my-glow` | Panel de cuenta Glow | Pendiente en móvil/tablet/escritorio |
+| `/settings` | Configuración y cierre de sesión | Pendiente en móvil/tablet/escritorio |
+| `/privacy` | Política y opciones de privacidad | Pendiente en móvil/tablet/escritorio |
+| `/booking` | Flujo de reserva; solo si el catálogo QA ofrece fixture disponible | Pendiente; depende de disponibilidad del fixture |
+
+La revisión manual empezará por `/home`, `/profile`, `/my-bookings` y `/settings`; se inspeccionarán enlaces secundarios y privacidad desde la interfaz. `/booking` se recorrerá si el fixture QA de tarea 14 está disponible. Esta lista es preparación basada en código, no evidencia de funcionamiento ni autorización para registrar datos reales.
