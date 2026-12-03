@@ -80,3 +80,16 @@ El backend aplica migraciones SQL al iniciar. Esta rama incorpora migraciones `2
 - Las migraciones 212/213 se revisaron estáticamente en el checkout: las funciones de identidad no vinculan cuentas por coincidencia de email y revocan el acceso directo a la tabla; la ejecución real en Postgres/PostGIS se sustenta en CI, no en esta revisión estática. No se promueven hasta cerrar la validación remota y recuperar producción.
 
 Las tareas 8, 11 y 15 siguen parciales y la Subfase 2.1 permanece en 90,6%. Los gates siguen cerrados; fases 0 y 1 ya están en `main`, y el alcance candidato continúa limitado al paquete de Fase 2.
+
+
+## Revalidación más reciente — 3 de diciembre de 2026 (10:30 UTC)
+
+Esta lectura reemplaza los snapshots anteriores que marcaban producción como caída. Railway registró redeploys en producción; no los inicié en esta ejecución.
+
+- La API de producción está Online y `/api/health` devuelve HTTP 200, Postgres disponible, sin datos fabricados ni fallback en memoria. El deployment Railway es `7b7945f2-1df6-4c95-902b-c66793f38772`, con commit `3a8c747`. Ese commit es ancestro de `main@b77df44`, pero es anterior a la punta actual de `main`; el árbol desplegado no contiene las migraciones 212/213 de Fase 2.
+- Redis, `postgres-postgis-prod`, `glowapp-postgis-clean` y `Postgres` figuran Online. Los redeploys de `glowapp-provider` y `admin-dashboard` continúan BUILDING/DEPLOYING; no declarar todo producción recuperado hasta que se asienten.
+- El servicio Railway `glowapp-client` quedó Online desde `Diegoromerov/belleza-app:feat/split-client-provider-apps`, commit `1cc8694`, y sigue sin dominio Railway. Los dominios Firebase Hosting `glowapp-client.web.app` y `glowapp-client.firebaseapp.com` responden HTTP 200, pero esa respuesta no identifica el bundle/commit servido. GitHub Actions #740 pasó análisis/pruebas; los jobs Build/Deploy del Cliente fueron omitidos. No hay evidencia de que Fase 2 Cliente esté publicado.
+- QA `qa-isolated` muestra API, Cliente, Redis y ambas bases de datos Online y sin trabajo pendiente.
+- La sesión Firebase sigue inválida para llamadas remotas; reautenticación CLI no alcanza `auth.firebase.tools/attest`. No se completó CRUD remoto autenticado Firestore ni el recorrido positivo Auth↔API.
+
+El PR #295 sigue borrador y sin fusionar; sus migraciones 212/213 y el código de Fase 2 no están en el deployment de producción verificado. Tareas 8, 11 y 15 siguen parciales; el gate de promoción permanece cerrado. Los redeploys observados no fueron despliegues de este candidato.
