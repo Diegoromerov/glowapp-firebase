@@ -222,3 +222,11 @@ Con Flutter 3.47.9 / Dart 3.13.7 y `APP_LINK_HOST=glow-client-qa-qa-isolated.up.
 ### Smoke HTTP de rutas web QA — 2026-12-03
 
 Desde Windows, `curl.exe` obtuvo HTTP 200 (`text/html`, cero redirecciones) para `/`, `/provider-detail/42`, `/booking-tracking/qa-smoke`, `/auth/login` y `/bienvenida-invitacion?codigo=qa-smoke` en `glow-client-qa-qa-isolated.up.railway.app`. Esto acredita que Railway entrega el shell Flutter en las rutas profundas ensayadas; el estado HTTP por sí solo no acredita que el navegador ejecute correctamente la navegación, que permanece cubierta aquí por pruebas locales y pendiente de un recorrido web interactivo.
+
+### Regresión visual de bienvenida por invitación — 2026-12-03
+
+El navegador QA confirmó que `/#/auth/login` sí muestra el formulario, pero `/#/bienvenida-invitacion?codigo=qa-smoke` terminaba en `/home` sin presentar la bienvenida. La revisión del código identificó que el nombre de ruta conserva la query string, pero `onGenerateRoute` no tenía un caso para `/bienvenida-invitacion`; además, el arranque no transfería el parámetro al widget. Esto explica el comportamiento observado para el enlace con fragmento. El HTTP 200 previo no detectaba este fallo de navegación.
+
+Se corrigió el arranque para extraer `codigo` o `ref` desde la URL capturada antes de que Flutter reescriba el historial, pasar `codigoInicial` como argumento y aceptar explícitamente la ruta con query. Se añadieron regresiones para URL limpia y fragmento. `flutter test --no-pub --reporter expanded test/ruta_arranque_test.dart`: **8/8 aprobadas**. `flutter analyze --no-pub lib/main.dart test/ruta_arranque_test.dart`: sin errores; queda únicamente el warning preexistente de `_StubScreen` sin uso. `flutter build web --release --no-pub --no-wasm-dry-run` con host QA terminó correctamente en 129,4 s.
+
+La corrección todavía no se ha desplegado ni revalidado en el servicio QA; producción no se tocó. El navegador in-app tardó más de una captura en terminar el bootstrap: tras cargar, la ruta de login mostró la interfaz, y la ruta de invitación con fragmento cayó de forma reproducible a `/home`. Debe repetirse el recorrido sobre el deployment que incluya este cambio y verificar que se muestre la bienvenida con el código. La integración sigue pendiente de CI/merge al branch de QA y de su deployment aislado.

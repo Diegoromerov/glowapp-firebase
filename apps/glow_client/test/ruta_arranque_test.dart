@@ -1,4 +1,3 @@
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glow_client/main.dart';
 
@@ -27,8 +26,7 @@ void main() {
 
     test('la ruta limpia manda sobre el #/home que añade Flutter', () {
       expect(
-        rutaDeArranque(
-            Uri.parse('https://x.app/register?ref=GLOW6DF8#/home')),
+        rutaDeArranque(Uri.parse('https://x.app/register?ref=GLOW6DF8#/home')),
         '/register',
       );
     });
@@ -36,6 +34,30 @@ void main() {
     test('sin ruta en la URL, abre el inicio', () {
       expect(rutaDeArranque(Uri.parse('https://x.app/')), '/home');
       expect(rutaDeArranque(Uri.parse('https://x.app')), '/home');
+    });
+
+    test('el enlace limpio de invitación conserva el código inicial', () {
+      expect(
+        argumentosDeRutaDeArranque(
+          Uri.parse('https://x.app/bienvenida-invitacion?codigo=QA123'),
+        ),
+        {'codigoInicial': 'QA123'},
+      );
+    });
+
+    test('el enlace con fragmento entrega código/ref a la bienvenida', () {
+      expect(
+        argumentosDeRutaDeArranque(
+          Uri.parse('https://x.app/#/bienvenida-invitacion?codigo=QA123'),
+        ),
+        {'codigoInicial': 'QA123'},
+      );
+      expect(
+        argumentosDeRutaDeArranque(
+          Uri.parse('https://x.app/#/bienvenida-invitacion?ref=QA456'),
+        ),
+        {'codigoInicial': 'QA456'},
+      );
     });
 
     test('un fragmento vacío no rompe el arranque', () {
