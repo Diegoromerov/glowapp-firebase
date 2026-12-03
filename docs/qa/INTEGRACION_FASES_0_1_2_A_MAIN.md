@@ -1,7 +1,7 @@
 # Integración de Fases 0, 1 y 2 hacia `main`
 
 **Fecha de corte:** 3 de diciembre de 2026 (America/Bogota)
-**Estado:** PR borrador #294 abierto; CI backend completo aprobado; **no fusionado ni desplegado**.
+**Estado:** PR borrador #294 (evidencia) y #295 (paquete de producto) abiertos; CI backend completo aprobado; **no fusionado ni desplegado**.
 **Repositorio:** `Diegoromerov/glowapp-firebase`
 
 ## Base y alcance
@@ -9,7 +9,7 @@
 - `main` consultado: `b77df442c1f00b1baf3c80b7ab8f7ed244f5db60`.
 - La rama QA parte de ese `main` y contiene cambios de Fase 2. Al iniciar esta integración, acumulaba 60 commits y un diff de 63 archivos (`+3.989/-191`); por eso no se promoverá a ciegas.
 - Fases 0 y 1 ya constan en el `main` base (`FASE_0_EJECUCION`, `FASE_1_EJECUCION` y el tablero del plan). No requieren copiar código de nuevo. El informe histórico de Fase 0 conserva el bloqueo de Melos observado al inicio; el tablero posterior registra su resolución y el cierre de Fase 0.
-- El cambio local de esta rama queda limitado a dos expectativas de pruebas que habían quedado obsoletas tras las implementaciones de Fase 2: el parámetro de invitación Firebase y el stub del exportador de privacidad en el sandbox de supresión.
+- La unidad de producto de Fase 2 se aisló en PR #295, basada directamente en `main`; el PR #294 conserva evidencia/documentación QA. En #295 se actualizó el harness de aprobación RUT: salió de `src/tests` porque hacía solicitudes automáticamente y tenía producción como destino predeterminado. Ahora es un script manual bajo `backend/scripts/e2e`, con localhost por defecto, credenciales completas obligatorias y producción bloqueada antes de llamadas.
 
 ## Validación local de esta rama
 
@@ -24,6 +24,8 @@
 | Contrato OpenAPI | 479/479 operaciones cubiertas; artefacto en sincronía. |
 | Firestore Emulator | No ejecutado en este corte: la instalación temporal de dependencias no pudo acceder al registro npm (EACCES). |
 | Suites PostgreSQL/PostGIS del workflow | Aprobadas en GitHub Actions, workflow `Backend CI` run `695` (`47062616212`), disparado por PR #294. No se sustituyeron por una base QA remota. |
+| CI del paquete de producto aislado | Backend CI #702, commit `e84279b`: job completo exitoso; incluye las verificaciones PostgreSQL/PostGIS del workflow. |
+| Protección del E2E manual | Jest no descubre `e2e-admin-rut-approval`; invocación manual rechaza el hostname productivo y exige `PROVIDER_PASSWORD` y `ADMIN_TOKEN` antes de hacer solicitudes. |
 | Builds de release y despliegue | No ejecutados en este corte. |
 
 ## Estado de publicación observado en Railway
@@ -36,17 +38,17 @@
 
 ## Bloqueos de promoción
 
-El dictamen provisional de Fase 2 indica que la fase sigue abierta. Permanecen parciales las tareas 8, 11, 15 y 16; en particular, hay fallos HTTP 500 observados en preferencias y direcciones, verificaciones de cuenta/sesión incompletas y la regresión integral de PostgreSQL/PostGIS pendiente. No se acepta implícitamente el riesgo de una tarea por dejarla pendiente.
+El dictamen provisional de Fase 2 indica que la fase sigue abierta. Permanecen parciales las tareas 8, 11 y 15; la tarea 16 ya está completa por CI #700 y el CI #702 volvió a pasar tras aislar el harness E2E. Persisten los HTTP 500 observados en preferencias/direcciones, verificaciones de cuenta/sesión incompletas y hallazgos visuales/accesibilidad sin resolución o aceptación formal. No se acepta implícitamente el riesgo de una tarea por dejarla pendiente.
 
 El backend aplica migraciones SQL al iniciar. Esta rama incorpora migraciones `212_firebase_identity_resolution.sql` y `213_firebase_client_registration.sql`; un despliegue a producción puede mutar el esquema automáticamente. **No promover mientras falte la validación completa de migraciones sobre PostGIS y la aceptación de los hallazgos de Fase 2.**
 
 ## Secuencia para reabrir el gate
 
-1. Cerrar o aceptar formalmente con propietario y riesgo las tareas 8, 11, 15 y 16; resolver los hallazgos de severidad alta/P1.
+1. Cerrar o aceptar formalmente con propietario y riesgo las tareas 8, 11 y 15; resolver los hallazgos de severidad alta/P1.
 2. Ejecutar las reglas Firestore en Emulator con el archivo QA y confirmar que el destino de reglas no sea producción.
 3. Obtener verde del workflow backend completo con PostgreSQL/PostGIS: migraciones, RLS, tenant, contratos e integración.
 4. Ejecutar CI Flutter para Cliente/Core, generar web y APK con configuración de QA y revisar los artefactos. Mantener `deploy=false`.
 5. PR #294 se abrió en borrador como vehículo para validar el diff integrado de 65 archivos; no es aún el paquete final de merge. Antes de promover, separar el diff por unidad funcional (identidad/autenticación, privacidad/exportación/supresión y configuración/evidencia QA), mantener reglas/configuración exclusivas de QA fuera del artefacto de producción y revisar cada dependencia. Exigir checks verdes y revisión antes de fusionar.
 6. Confirmar cuál de los servicios Postgres es la fuente de datos de producción y recuperar el host correcto; verificar que la API resuelve ese host antes de desplegar. Recuperar y verificar los demás servicios de Railway y confirmar el destino real de publicación del Cliente. Solo después de que servicios, migraciones y flujos estén operativos, aceptar explícitamente producción, desplegar en una ventana controlada, comprobar health y flujos smoke, y conservar el commit/release anterior como punto de reversión.
 
-**Decisión de este corte:** Fases 0 y 1 ya están en `main`; el PR #294 mantiene el diff de Fase 2 en borrador y su CI backend completo está verde (runs 695–697). La promoción sigue bloqueada por evidencia funcional incompleta y porque la API no resuelve su host de Postgres; el Cliente/Redis/Postgres aparecen Offline. No se hizo merge, no se publicaron reglas, no se ejecutaron migraciones remotas y no se desplegó a producción.
+**Decisión de este corte:** Fases 0 y 1 ya están en `main`; el PR #295 mantiene el producto de Fase 2 separado y el PR #294 conserva la evidencia QA. Backend CI #700 y #702 están verdes. La promoción sigue bloqueada por las tareas 8, 11 y 15, validación funcional Firestore pendiente y porque la API no resuelve su host de Postgres; el Cliente/Redis/Postgres aparecen Offline. No se hizo merge, no se publicaron reglas, no se ejecutaron migraciones remotas y no se desplegó a producción.
