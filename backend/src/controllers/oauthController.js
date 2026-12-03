@@ -7,6 +7,7 @@ const tenantRouting = require('../config/tenantRouting');
 const { atribuirInvitacion } = require('../services/referralService');
 const xpBienvenidaService = require('../services/xpBienvenidaService');
 const { getJwtSecret, toApiRole } = require('../config/jwt');
+const { isMockOAuthEnabled } = require('../utils/loginSecurityPolicy');
 
 const DEFAULT_CLIENT_ID = '374223351186-0fukntsog02r0p1tofd2aju3c7lsr86j.apps.googleusercontent.com';
 
@@ -24,8 +25,8 @@ exports.googleSignIn = async (req, res) => {
 
     let payload; // Declaración explícita: evita ReferenceError en modo estricto
 
-    // Permitir token de prueba estrictamente en testing o con ALLOW_MOCK_AUTH === 'true'
-    if ((process.env.NODE_ENV === 'test' || process.env.ALLOW_MOCK_AUTH === 'true') && idToken && idToken.startsWith('test_google_token_')) {
+    // Los tokens sintéticos solo se aceptan en tests o desarrollo local opt-in.
+    if (isMockOAuthEnabled() && idToken && idToken.startsWith('test_google_token_')) {
       const tokenSuffix = idToken.replace('test_google_token_', '');
       payload = {
         email: `${tokenSuffix}@gmail.com`,
@@ -231,7 +232,7 @@ exports.facebookSignIn = async (req, res) => {
 
     const appId = (process.env.FACEBOOK_APP_ID || '').trim();
     const appSecret = (process.env.FACEBOOK_APP_SECRET || '').trim();
-    const mockAllowed = process.env.NODE_ENV === 'test' || process.env.ALLOW_MOCK_AUTH === 'true';
+    const mockAllowed = isMockOAuthEnabled();
 
     let fbUser;
 

@@ -58,7 +58,7 @@ describe('Y-F1b — consentimiento versionado y divulgación del proveedor', () 
       expect(texto).toMatch(/Perfect Corp\./);
       expect(texto).toMatch(/YouCam/);
       expect(texto).toMatch(/Taiw[aá]n/);
-      expect(texto).toMatch(/transferencia internacional/i);
+      expect(texto).toMatch(/transferencia(?:s)? internacional(?:es)?/i);
       expect(texto).toMatch(/Ley 1581\/2012, art\. 26/);
 
       // El texto anterior afirmaba que no salía ninguna imagen del servidor, y
@@ -131,6 +131,7 @@ describe('Y-F1b — consentimiento versionado y divulgación del proveedor', () 
 });
 
 describe('Y-F1d (texto 2.1) — la huella de la foto se declara', () => {
+  const textoSinTildes = (value) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const app = () => {
     const a = express();
     a.use(express.json());
@@ -142,7 +143,7 @@ describe('Y-F1d (texto 2.1) — la huella de la foto se declara', () => {
     const res = await request(app()).get('/api/consent/terms');
     expect(res.status).toBe(200);
 
-    const seccion = res.body.data.sections.find((s) => /Huella de la Fotografia/i.test(s.title));
+    const seccion = res.body.data.sections.find((s) => /Huella de la Fotografia/i.test(textoSinTildes(s.title)));
     expect(seccion).toBeDefined();
 
     const texto = seccion.content;
@@ -158,7 +159,7 @@ describe('Y-F1d (texto 2.1) — la huella de la foto se declara', () => {
       .map((s) => `${s.title}: ${s.content}`)
       .join('\n');
 
-    expect(texto).toMatch(/no cobrar dos veces/i);
+    expect(texto).toMatch(/no cobrar(?:la)? dos veces/i);
     expect(texto).toMatch(/no identifica a la persona/i);
     expect(texto).toMatch(/no se usa para reconocimiento facial/i);
   });
@@ -166,7 +167,7 @@ describe('Y-F1d (texto 2.1) — la huella de la foto se declara', () => {
   test('el plazo que anuncia el aviso es el mismo que aplica la caché', async () => {
     const scanSessionService = require('../services/biometric/scanSession.service');
     const res = await request(app()).get('/api/consent/terms');
-    const seccion = res.body.data.sections.find((s) => /Huella de la Fotografia/i.test(s.title));
+    const seccion = res.body.data.sections.find((s) => /Huella de la Fotografia/i.test(textoSinTildes(s.title)));
 
     expect(seccion.content).toContain(`${BIOMETRIC_FINGERPRINT.retentionHours} horas`);
     expect(BIOMETRIC_FINGERPRINT.retentionHours).toBe(scanSessionService.getCacheTtlHours());
@@ -184,7 +185,7 @@ describe('Y-F1d (texto 2.1) — la huella de la foto se declara', () => {
     const meses = getRetentionMonths();
 
     const res = await request(app()).get('/api/consent/terms');
-    const seccion = res.body.data.sections.find((s) => /Retencion/i.test(s.title));
+    const seccion = res.body.data.sections.find((s) => /Retencion/i.test(textoSinTildes(s.title)));
 
     expect(seccion).toBeDefined();
     expect(seccion.content).toContain(`${meses} meses`);
@@ -194,7 +195,7 @@ describe('Y-F1d (texto 2.1) — la huella de la foto se declara', () => {
     // Sin número escrito a mano: si el plazo cambia en el entorno, cambia el aviso.
     process.env.BIOMETRIC_RETENTION_MONTHS = '6';
     const otro = await request(app()).get('/api/consent/terms');
-    const seccionOtro = otro.body.data.sections.find((s) => /Retencion/i.test(s.title));
+    const seccionOtro = otro.body.data.sections.find((s) => /Retencion/i.test(textoSinTildes(s.title)));
     expect(seccionOtro.content).toContain('6 meses');
     delete process.env.BIOMETRIC_RETENTION_MONTHS;
   });

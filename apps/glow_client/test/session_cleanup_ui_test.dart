@@ -30,8 +30,8 @@ void main() {
         .readAsStringSync()
         .replaceAll('\r\n', '\n');
 
-    expect(profile, contains('logoutResult.localCleanupSucceeded'));
-    expect(profile, contains('logoutResult.logoutRequestSucceeded'));
+    expect(profile, contains('apiLogout.localCleanupSucceeded'));
+    expect(profile, contains('apiLogout.logoutRequestSucceeded'));
     expect(profile, contains('pushNamedAndRemoveUntil('));
     expect(profile, contains("'/auth/login'"));
     expect(deletion, contains('La eliminación en backend ya fue confirmada'));

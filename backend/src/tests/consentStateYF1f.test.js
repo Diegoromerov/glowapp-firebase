@@ -15,6 +15,7 @@ jest.mock('../middleware/auth', () => ({
     req.user = { id: 7, role: 'user' };
     next();
   },
+  adminMiddleware: (_req, _res, next) => next(),
 }));
 
 const mockVerifyConsent = jest.fn();
@@ -46,7 +47,13 @@ describe('Y-F1f — el estado del consentimiento dice qué versión se aceptó',
   test('permiso con el texto vigente: outdated false', async () => {
     mockVerifyConsent.mockResolvedValue({
       allowed: true,
-      consent: { id: 1, granted: true, version_terms: BIOMETRIC_CONSENT_VERSION },
+      consent: {
+        id: 1,
+        granted: true,
+        version_terms: BIOMETRIC_CONSENT_VERSION,
+        explicit_authorization: true,
+        document_sha256: 'a'.repeat(64),
+      },
     });
 
     const res = await request(app()).get('/api/consent/biometric/facial_analysis');

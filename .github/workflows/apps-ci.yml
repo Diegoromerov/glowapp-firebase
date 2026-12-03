@@ -27,6 +27,11 @@ on:
         type: choice
         options: [prestador, cliente, ambas]
         default: cliente
+      plataforma:
+        description: 'Plataformas del Cliente a compilar'
+        type: choice
+        options: [web, android, ambas]
+        default: ambas
       deploy:
         description: 'Publicar en Firebase Hosting al terminar'
         type: boolean
@@ -182,12 +187,12 @@ jobs:
   compilar-cliente:
     name: Build glow_client
     needs: verificar
-    if: github.event_name == 'workflow_dispatch' && (inputs.app == 'cliente' || inputs.app == 'ambas')
+    if: github.event_name == 'workflow_dispatch' && (inputs.app == 'cliente' || inputs.app == 'ambas') && (inputs.plataforma != 'android')
     runs-on: ubuntu-latest
     environment: ${{ inputs.canal == 'live' && 'production' || 'glowapp-qa-audit / qa-isolated' }}
     env:
       BUILD_CHANNEL: ${{ inputs.canal }}
-      API_URL: ${{ inputs.canal == 'live' && 'https://glowapp-api-production.up.railway.app' || 'https://glowapp-api-staging-staging.up.railway.app' }}
+      API_URL: ${{ inputs.canal == 'live' && 'https://glowapp-api-production.up.railway.app' || inputs.canal == 'preview' && 'https://glowapp-api-location-preview-preview.up.railway.app' || 'https://glowapp-api-qa-qa-isolated.up.railway.app' }}
       FIREBASE_API_KEY: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_API_KEY || secrets.QA_CLIENT_FIREBASE_API_KEY }}
       FIREBASE_PROJECT_ID: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_PROJECT_ID || secrets.QA_CLIENT_FIREBASE_PROJECT_ID }}
       FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_MESSAGING_SENDER_ID || secrets.QA_CLIENT_FIREBASE_MESSAGING_SENDER_ID }}
@@ -226,12 +231,22 @@ jobs:
             echo "::error::El canal $BUILD_CHANNEL debe usar Firebase $expected_project; no se permite compilar con otro proyecto."
             exit 1
           fi
-          for name in FIREBASE_API_KEY FIREBASE_MESSAGING_SENDER_ID FIREBASE_WEB_APP_ID FIREBASE_ANDROID_APP_ID GOOGLE_WEB_CLIENT_ID FCM_VAPID_KEY; do
+          for name in FIREBASE_API_KEY FIREBASE_MESSAGING_SENDER_ID FIREBASE_STORAGE_BUCKET FIREBASE_WEB_APP_ID; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Falta configuración Firebase Cliente para $BUILD_CHANNEL: $name."
               exit 1
             fi
           done
+          expected_api=""
+          case "$BUILD_CHANNEL" in
+            live) expected_api="https://glowapp-api-production.up.railway.app" ;;
+            preview) expected_api="https://glowapp-api-location-preview-preview.up.railway.app" ;;
+            staging) expected_api="https://glowapp-api-qa-qa-isolated.up.railway.app" ;;
+          esac
+          if [[ "$API_URL" != "$expected_api" ]]; then
+            echo "::error::API_URL no pertenece al canal $BUILD_CHANNEL; se cancela para evitar cruces de entornos."
+            exit 1
+          fi
           if [[ "$FIREBASE_WEB_APP_ID" != "1:$FIREBASE_MESSAGING_SENDER_ID:web:"* ]]; then
             echo "::error::FIREBASE_WEB_APP_ID no corresponde al sender ID del proyecto seleccionado."
             exit 1
@@ -250,8 +265,10 @@ jobs:
             --dart-define=FIREBASE_MESSAGING_SENDER_ID="$FIREBASE_MESSAGING_SENDER_ID" \
             --dart-define=FIREBASE_STORAGE_BUCKET="$FIREBASE_STORAGE_BUCKET" \
             --dart-define=FIREBASE_WEB_APP_ID="$FIREBASE_WEB_APP_ID" \
+            --dart-define=FIREBASE_EMAIL_AUTH_ENABLED=true \
             --dart-define=FIREBASE_ANDROID_APP_ID="$FIREBASE_ANDROID_APP_ID" \
             --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" \
+            --dart-define=FCM_VAPID_KEY="$FCM_VAPID_KEY" \
             --dart-define=API_URL="$API_URL" \
             --dart-define=APP_AUDIENCE=client
           # Flutter web build no conserva siempre carpetas ocultas del source.
@@ -304,12 +321,12 @@ jobs:
   compilar-cliente-android:
     name: Build glow_client Android APK
     needs: verificar
-    if: github.event_name == 'workflow_dispatch' && (inputs.app == 'cliente' || inputs.app == 'ambas')
+    if: github.event_name == 'workflow_dispatch' && (inputs.app == 'cliente' || inputs.app == 'ambas') && (inputs.plataforma != 'web')
     runs-on: ubuntu-latest
     environment: ${{ inputs.canal == 'live' && 'production' || 'glowapp-qa-audit / qa-isolated' }}
     env:
       BUILD_CHANNEL: ${{ inputs.canal }}
-      API_URL: ${{ inputs.canal == 'live' && 'https://glowapp-api-production.up.railway.app' || 'https://glowapp-api-staging-staging.up.railway.app' }}
+      API_URL: ${{ inputs.canal == 'live' && 'https://glowapp-api-production.up.railway.app' || inputs.canal == 'preview' && 'https://glowapp-api-location-preview-preview.up.railway.app' || 'https://glowapp-api-qa-qa-isolated.up.railway.app' }}
       FIREBASE_API_KEY: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_API_KEY || secrets.QA_CLIENT_FIREBASE_API_KEY }}
       FIREBASE_PROJECT_ID: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_PROJECT_ID || secrets.QA_CLIENT_FIREBASE_PROJECT_ID }}
       FIREBASE_MESSAGING_SENDER_ID: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_MESSAGING_SENDER_ID || secrets.QA_CLIENT_FIREBASE_MESSAGING_SENDER_ID }}
@@ -347,18 +364,24 @@ jobs:
             echo "::error::El canal $BUILD_CHANNEL debe usar Firebase $expected_project; no se permite compilar con otro proyecto."
             exit 1
           fi
-          for name in FIREBASE_API_KEY FIREBASE_MESSAGING_SENDER_ID FIREBASE_WEB_APP_ID FIREBASE_ANDROID_APP_ID GOOGLE_WEB_CLIENT_ID FCM_VAPID_KEY; do
+          for name in FIREBASE_API_KEY FIREBASE_MESSAGING_SENDER_ID FIREBASE_ANDROID_APP_ID; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Falta configuración Firebase Cliente para $BUILD_CHANNEL: $name."
               exit 1
             fi
           done
-          if [[ "$FIREBASE_WEB_APP_ID" != "1:$FIREBASE_MESSAGING_SENDER_ID:web:"* ]]; then
-            echo "::error::FIREBASE_WEB_APP_ID no corresponde al sender ID del proyecto seleccionado."
-            exit 1
-          fi
           if [[ "$FIREBASE_ANDROID_APP_ID" != "1:$FIREBASE_MESSAGING_SENDER_ID:android:"* ]]; then
             echo "::error::FIREBASE_ANDROID_APP_ID no corresponde al sender ID del proyecto seleccionado."
+            exit 1
+          fi
+          expected_api=""
+          case "$BUILD_CHANNEL" in
+            live) expected_api="https://glowapp-api-production.up.railway.app" ;;
+            preview) expected_api="https://glowapp-api-location-preview-preview.up.railway.app" ;;
+            staging) expected_api="https://glowapp-api-qa-qa-isolated.up.railway.app" ;;
+          esac
+          if [[ "$API_URL" != "$expected_api" ]]; then
+            echo "::error::API_URL no pertenece al canal $BUILD_CHANNEL; se cancela para evitar cruces de entornos."
             exit 1
           fi
 
@@ -513,6 +536,7 @@ jobs:
             --dart-define=FIREBASE_MESSAGING_SENDER_ID="$FIREBASE_MESSAGING_SENDER_ID" \
             --dart-define=FIREBASE_STORAGE_BUCKET="$FIREBASE_STORAGE_BUCKET" \
             --dart-define=FIREBASE_ANDROID_APP_ID="$FIREBASE_ANDROID_APP_ID" \
+            --dart-define=FIREBASE_EMAIL_AUTH_ENABLED=true \
             --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" \
             --dart-define=API_URL="$API_URL" \
             --dart-define=APP_AUDIENCE=client
@@ -558,7 +582,7 @@ jobs:
   publicar-cliente:
     name: Deploy glow_client
     needs: compilar-cliente
-    if: ${{ inputs.deploy && (inputs.app == 'cliente' || inputs.app == 'ambas') }}
+    if: ${{ inputs.deploy && inputs.plataforma != 'android' && (inputs.app == 'cliente' || inputs.app == 'ambas') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.canal == 'live' && 'production' || 'glowapp-qa-audit / qa-isolated' }}
     steps:
