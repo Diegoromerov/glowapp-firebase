@@ -272,39 +272,31 @@ jobs:
             --dart-define=API_URL="$API_URL" \
             --dart-define=APP_AUDIENCE=client
           # Flutter web build no conserva siempre carpetas ocultas del source.
-          # App Links exige que este archivo llegue intacto al artefacto Hosting.
           mkdir -p build/web/.well-known
-          cp web/.well-known/assetlinks.json build/web/.well-known/assetlinks.json
+          if [[ "$BUILD_CHANNEL" == "live" ]]; then
+            # La app Android sigue en desarrollo y no tiene firma de producción.
+            # No anunciamos asociaciones Android hasta disponer de un release firmado.
+            printf '[]\n' > build/web/.well-known/assetlinks.json
+          else
+            cp web/.well-known/assetlinks.json build/web/.well-known/assetlinks.json
+          fi
           test -s build/web/.well-known/assetlinks.json
         working-directory: ${{ github.workspace }}
 
-      - name: Validate live Android App Links certificate
+      - name: Validate live Android App Links are disabled until Android release
         if: ${{ inputs.canal == 'live' }}
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" ]]; then
-            echo "::error::No se puede publicar App Links en live: faltan KEYSTORE_BASE64, KEYSTORE_PASSWORD o KEY_ALIAS para verificar el certificado Android de producción."
-            exit 1
-          fi
-          keystore="$RUNNER_TEMP/glow-client-live-keystore.p12"
-          certificate="$RUNNER_TEMP/glow-client-live-certificate.der"
-          trap 'rm -f "$keystore" "$certificate"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          chmod 600 "$keystore"
-          keytool -exportcert \
-            -keystore "$keystore" \
-            -storetype PKCS12 \
-            -storepass "$KEYSTORE_PASSWORD" \
-            -alias "$KEY_ALIAS" \
-            -file "$certificate" >/dev/null
-          python3 apps/glow_client/tools/validate_assetlinks.py \
-            --assetlinks apps/glow_client/build/web/.well-known/assetlinks.json \
-            --certificate-der "$certificate" \
-            --package com.glowapp.glow_client
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("apps/glow_client/build/web/.well-known/assetlinks.json")
+          associations = json.loads(path.read_text(encoding="utf-8"))
+          if associations != []:
+              raise SystemExit("::error::El canal live debe dejar App Links vacíos hasta que exista una firma Android de producción.")
+          print("App Links live desactivados; se habilitarán con el primer release Android firmado.")
+          PY
         working-directory: ${{ github.workspace }}
 
       - name: Upload Client Web Artifact
