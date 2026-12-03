@@ -7,12 +7,14 @@ const { getJwtSecret, toApiRole } = require('../config/jwt');
 const redisClient = require('../config/redis');
 const emailService = require('../services/email.service');
 const consentService = require('../services/consentService');
+const { deleteFirebaseUser } = require('../services/firebaseAuthService');
 const { atribuirInvitacion } = require('../services/referralService');
 const xpBienvenidaService = require('../services/xpBienvenidaService');
 const { huellasDePeticion } = require('../utils/hashSenal');
 const {
   canProvisionDemoAccount,
   canBypassLoginPassword,
+  isMockOAuthEnabled,
 } = require('../utils/loginSecurityPolicy');
 const { Membership, BusinessProfile } = require('../models');
 const {
@@ -390,7 +392,7 @@ exports.login = async (req, res) => {
 exports.oauth = async (req, res) => {
   try {
     // 🛡️ PARCHE DE SEGURIDAD (OWASP API2:2023): Bloquear mock OAuth en producción
-    if (process.env.NODE_ENV === 'production' || (process.env.ALLOW_MOCK_AUTH !== 'true' && process.env.NODE_ENV !== 'test')) {
+    if (!isMockOAuthEnabled()) {
       return res.status(403).json({
         error: 'El método OAuth directo de pruebas está deshabilitado en este entorno. Usa /api/auth/google.'
       });
@@ -474,7 +476,7 @@ exports.oauth = async (req, res) => {
     console.error('❌ ERROR OAUTH:', err.message);
     res.status(500).json({ 
       error: 'Error al procesar OAuth',
-      details: process.env.ALLOW_MOCK_AUTH === 'true' ? err.message : undefined
+      details: isMockOAuthEnabled() ? err.message : undefined
     });
   }
 };
@@ -807,6 +809,20 @@ exports.deleteAccount = async (req, res) => {
         }
       : (fn) => tenantRouting.runAsSystem({ pool }, fn);
 
+    const firebaseUid = await conPrivilegios(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      const linked = await client.query(
+        `SELECT subject FROM usuario_auth_identities WHERE user_id = $1 AND provider = 'FIREBASE'`,
+        [userId]
+      );
+      return linked.rows?.[0]?.subject || null;
+    });
+
+    // Elimina también la identidad Firebase para que la cuenta no pueda
+    // autenticarse de nuevo. El servicio trata user-not-found como reintento
+    // idempotente si una operación local anterior quedó a medias.
+    if (firebaseUid) await deleteFirebaseUser(firebaseUid);
+
     const deletion = await conPrivilegios(async (client) => {
       // Si algo vuelve a bloquear, que falle en 5 s en vez de colgar la petición.
       await client.query("SET LOCAL lock_timeout = '5s'");
@@ -818,16 +834,28 @@ exports.deleteAccount = async (req, res) => {
         [userId]
       ).catch(() => {});
 
+      await client.query(`DELETE FROM usuario_auth_identities WHERE user_id = $1`, [userId]);
+      await client.query(`DELETE FROM user_social_accounts WHERE user_id = $1`, [userId])
+        .catch((error) => {
+          if (error.code !== '42P01') throw error;
+        });
+
       return client.query(
         `UPDATE usuarios
             SET nombre = 'Usuario Eliminado',
                 email = $1,
                 password_hash = '',
                 phone = NULL,
+                foto_url = NULL,
+                provider_id = $3,
+                email_verificado = FALSE,
                 is_active = false,
-                fcm_token = NULL
+                fcm_token = NULL,
+                ip_hash = NULL,
+                device_hash = NULL,
+                terminos_ip = NULL
           WHERE id = $2`,
-        [`deleted_${userId}_${Date.now()}@glowapp.deleted`, userId]
+        [`deleted_${userId}_${Date.now()}@glowapp.deleted`, userId, `deleted_${userId}_${Date.now()}`]
       );
     });
 
@@ -838,7 +866,7 @@ exports.deleteAccount = async (req, res) => {
     console.log(`⚖️ [LEGAL COMPLIANCE] Cuenta de usuario ID ${userId} eliminada a solicitud del titular. Datos biométricos suprimidos: ${biometricos.recordsAffected}.`);
     res.json({
       success: true,
-      message: 'Tu cuenta y tus datos personales y biométricos han sido eliminados de GlowApp.',
+      message: 'Tu cuenta fue desactivada y tus datos biométricos fueron eliminados. Algunos registros vinculados a reservas, compras o solicitudes pueden conservarse. Para consultar o solicitar la gestión de esos datos, escribe a privacidad@glowapp.co.',
       biometric_records_deleted: biometricos.recordsAffected,
     });
   } catch (error) {

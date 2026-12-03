@@ -26,8 +26,7 @@ class PushService {
   /// secreto es la privada, que solo tiene Firebase).
   static const String _vapidKey = String.fromEnvironment(
     'FCM_VAPID_KEY',
-    defaultValue:
-        'BPesRggflU9ZV1O0hRwynJoXNEvF3eXUVvhtWZDRoGUOob8dsD-4XS6oX2FIszHQOiRJN8IewGtO4syKTkd3m7s',
+    defaultValue: '',
   );
 
   static bool _listo = false;
@@ -47,6 +46,10 @@ class PushService {
     if (_listo && !forzar) return;
     if (!DefaultFirebaseOptions.estaConfigurado) {
       debugPrint('PushService: Firebase sin configurar en este build');
+      return;
+    }
+    if (kIsWeb && _vapidKey.isEmpty) {
+      debugPrint('PushService: VAPID no configurada en este build; se omite push web');
       return;
     }
 

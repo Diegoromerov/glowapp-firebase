@@ -81,6 +81,60 @@ const CRITICAL_OPERATIONS = {
     },
   },
 
+  'POST /api/auth/firebase/exchange': {
+    area: 'auth',
+    operation: {
+      summary: 'Intercambiar Firebase ID token por sesión GlowApp',
+      operationId: 'post_api_auth_firebase_exchange',
+      tags: ['auth'],
+      requestBody: jsonBody({
+        type: 'object',
+        required: ['idToken'],
+        properties: {
+          idToken: { type: 'string', minLength: 20, maxLength: 8192 },
+        },
+      }),
+      responses: {
+        200: { description: 'Sesión GlowApp emitida para una identidad previamente vinculada.' },
+        400: { description: 'Solicitud inválida.' },
+        401: { description: 'Token inválido o UID sin vinculación explícita.' },
+        403: { description: 'Correo Firebase no verificado o cuenta no elegible.' },
+        429: { description: 'Rate limit de autenticación excedido.' },
+        503: { description: 'Verificación Firebase o resolución de identidad no disponible.' },
+      },
+    },
+  },
+
+  'POST /api/auth/firebase/register': {
+    area: 'auth',
+    operation: {
+      summary: 'Crear cuenta cliente con Firebase Email/Password',
+      operationId: 'post_api_auth_firebase_register',
+      tags: ['auth'],
+      requestBody: jsonBody({
+        type: 'object',
+        required: ['idToken', 'full_name', 'acepta_terminos'],
+        properties: {
+          idToken: { type: 'string', minLength: 20, maxLength: 8192 },
+          full_name: { type: 'string', minLength: 1, maxLength: 100 },
+          phone: { type: 'string', maxLength: 20 },
+          acepta_terminos: { type: 'boolean', enum: [true] },
+          version_terminos: { type: 'string', maxLength: 40 },
+          ref: { type: 'string', maxLength: 20 },
+        },
+      }),
+      responses: {
+        200: { description: 'Reintento idempotente de una cuenta ya creada para ese UID.' },
+        201: { description: 'Cuenta cliente y vínculo Firebase creados.' },
+        400: { description: 'Solicitud inválida o términos no aceptados.' },
+        401: { description: 'Firebase ID token inválido.' },
+        409: { description: 'Conflicto de identidad; no se fusionan cuentas por correo.' },
+        429: { description: 'Rate limit de autenticación excedido.' },
+        503: { description: 'Autenticación o persistencia temporalmente no disponible.' },
+      },
+    },
+  },
+
   'POST /api/auth/logout': {
     area: 'auth',
     operation: {
@@ -379,6 +433,20 @@ const CRITICAL_PROBES = [
     key: 'POST /api/auth/login',
     mount: 'auth',
     request: { method: 'post', path: '/api/auth/login', body: { email: 'x' } },
+    expectStatus: 400,
+    expectBodyKeys: ['error'],
+  },
+  {
+    key: 'POST /api/auth/firebase/exchange',
+    mount: 'auth',
+    request: { method: 'post', path: '/api/auth/firebase/exchange', body: {} },
+    expectStatus: 400,
+    expectBodyKeys: ['error'],
+  },
+  {
+    key: 'POST /api/auth/firebase/register',
+    mount: 'auth',
+    request: { method: 'post', path: '/api/auth/firebase/register', body: {} },
     expectStatus: 400,
     expectBodyKeys: ['error'],
   },

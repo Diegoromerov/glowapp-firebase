@@ -96,6 +96,10 @@ function crearPool({ fallarEnDelete = false } = {}) {
         // Consentimiento revocado (precondición del endpoint de supresión).
         return { rows: [{ revoked_at: new Date() }], rowCount: 1 };
       }
+      if (norm.startsWith('SELECT TO_REGCLASS')) {
+        // El servicio canónico comprueba cada tabla opcional antes del DELETE.
+        return { rows: [{ relation: params[0] }], rowCount: 1 };
+      }
       if (norm.startsWith('DELETE')) {
         return { rows: [], rowCount: 2 }; // 2 filas afectadas por tabla
       }
@@ -169,6 +173,9 @@ function montarRuta({ fallarEnDelete = false } = {}) {
 
   cargarModulo(ROUTE_PATH, {
     express: { Router: () => fakeRouter },
+    crypto: require('node:crypto'),
+    '../config/jwt': { getJwtSecret: () => 'test-only-secret' },
+    '../config/db': { pool },
     '../utils/expressAsync': { wrapRouterAsync: () => {} },
     '../middleware/auth': { authMiddleware: (req, res, next) => next() },
     '../middleware/biometricConsent': mw,

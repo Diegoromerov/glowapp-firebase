@@ -19,6 +19,14 @@ case "$APP" in
   *) echo "X app desconocida: $APP (usa glow_client o glow_provider)" >&2; exit 2 ;;
 esac
 
+# Email/password Firebase forma parte del flujo de autenticación del Cliente.
+# Mantenerlo explícito aquí permite que el Dockerfile y los builds genéricos
+# sigan apagados si se compilan sin una configuración Firebase validada.
+FIREBASE_EMAIL_AUTH_ENABLED=false
+if [ "$APP" = "glow_client" ]; then
+  FIREBASE_EMAIL_AUTH_ENABLED=true
+fi
+
 # Guarda contra el error real ya cometido: llamarlo con 2 argumentos
 # (`desplegar-web.sh glow_client production`) deja ENTORNO=staging y compila el
 # bundle contra la API de staging para publicarlo en un proyecto de produccion.
@@ -58,6 +66,14 @@ if [ -z "${FIREBASE_API_KEY:-}" ] && command -v curl >/dev/null 2>&1; then
   fi
 fi
 
+# Evita compilar una configuracion Firebase de QA/staging y publicarla en otro
+# proyecto de Hosting. FIREBASE_PROJECT_ID puede venir de variables de CI.
+if [ "$FIREBASE_PROJECT_ID" != "$PROYECTO_ESPERADO" ]; then
+  echo "X FIREBASE_PROJECT_ID='$FIREBASE_PROJECT_ID' no coincide con el proyecto destino '$PROYECTO_ESPERADO'." >&2
+  echo "  Verifica las variables Firebase del entorno antes de compilar o publicar." >&2
+  exit 2
+fi
+
 FALTAN=""
 [ -n "${FIREBASE_API_KEY:-}" ] || FALTAN="$FALTAN FIREBASE_API_KEY"
 [ -n "${FIREBASE_PROJECT_ID:-}" ] || FALTAN="$FALTAN FIREBASE_PROJECT_ID"
@@ -89,6 +105,7 @@ flutter build web --release \
   --dart-define=FIREBASE_MESSAGING_SENDER_ID="$FIREBASE_MESSAGING_SENDER_ID" \
   --dart-define=FIREBASE_STORAGE_BUCKET="${FIREBASE_STORAGE_BUCKET:-}" \
   --dart-define=FIREBASE_WEB_APP_ID="$FIREBASE_WEB_APP_ID" \
+  --dart-define=FIREBASE_EMAIL_AUTH_ENABLED="$FIREBASE_EMAIL_AUTH_ENABLED" \
   --dart-define=GOOGLE_WEB_CLIENT_ID="${GOOGLE_WEB_CLIENT_ID:-}" \
   --dart-define=FCM_VAPID_KEY="${FCM_VAPID_KEY:-}"
 

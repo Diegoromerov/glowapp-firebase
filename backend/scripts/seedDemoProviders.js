@@ -25,14 +25,13 @@
  *  3. Todo en una transacción.
  *
  * Uso:
- *   ALLOW_DEMO_SEED=1 DATABASE_URL=... node scripts/seedDemoProviders.js
+ *   ALLOW_DEMO_SEED=1 DEMO_PROVIDER_PASSWORD=<generada> DATABASE_URL=... node scripts/seedDemoProviders.js
  *   ALLOW_DEMO_SEED=1 DATABASE_URL=... node scripts/seedDemoProviders.js --limpiar
  */
 
 const { Pool } = require('pg');
 
 const DOMINIO = '@glowapp.test';
-const PASSWORD_DEMO = 'DemoGlow2026!';
 const CENTRO_POR_DEFECTO = { lat: 4.6735, lon: -74.1422 };
 
 const HORARIO = {
@@ -130,6 +129,11 @@ async function main() {
   }
 
   const limpiar = process.argv.includes('--limpiar');
+  const passwordDemo = process.env.DEMO_PROVIDER_PASSWORD;
+  if (!limpiar && (!passwordDemo || Buffer.byteLength(passwordDemo, 'utf8') < 16)) {
+    console.error('ABORTADO: define DEMO_PROVIDER_PASSWORD con al menos 16 bytes para sembrar cuentas demo.');
+    process.exit(1);
+  }
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const client = await pool.connect();
   let creados = 0;
@@ -170,7 +174,7 @@ async function main() {
 
     let hash = null;
     try {
-      hash = require('bcryptjs').hashSync(PASSWORD_DEMO, 10);
+      hash = require('bcryptjs').hashSync(passwordDemo, 10);
     } catch (_) {
       console.warn('AVISO: sin bcryptjs; los usuarios demo no podrán iniciar sesión.');
     }

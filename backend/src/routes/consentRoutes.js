@@ -20,6 +20,7 @@ const {
 } = require('../services/consentService');
 const { grantConsent: grantAuditableBiometricConsent, VALID_CONSENT_TYPES: BIOMETRIC_CONSENT_TYPES } = require('../middleware/biometricConsent');
 const { BIOMETRIC_CONSENT_VERSION, buildBiometricConsentTerms } = require('../config/consentConfig');
+const { exportUserData } = require('../services/privacyExportService');
 
 /**
  * @route POST /api/consent/grant
@@ -185,37 +186,14 @@ router.get('/history', authMiddleware, async (req, res) => {
   }
 });
 
-/** Exporta los datos biométricos propios del usuario autenticado. */
+/** Exporta los datos del titular autenticado dentro del inventario permitido. */
 router.get('/export', authMiddleware, async (req, res) => {
   try {
-    const userId = req.user.id;
-    const [consents, profiles, diagnostics, userBiometrics, history, skinProfiles, consentAudit] = await Promise.all([
-      pool.query('SELECT consent_type, granted, granted_at, revoked_at, purpose, version_terms, explicit_authorization, document_sha256, terms_snapshot, created_at FROM biometric_consents WHERE user_id = $1 ORDER BY created_at', [userId]),
-      pool.query('SELECT id, face_scores, hands_diagnosis, recommendation, recommended_products, entry_point, created_at, updated_at FROM beauty_profiles WHERE user_id = $1', [userId]),
-      pool.query('SELECT id, tool_type, result_data, score_hidratacion, score_impurezas, score_luminosidad, track, created_at FROM ai_diagnostics WHERE user_id = $1 ORDER BY created_at', [userId]),
-      pool.query('SELECT id, subtono, estacion, paleta, hidratacion, sebo, mensaje_aura, created_at FROM user_biometrics WHERE user_id = $1 ORDER BY created_at', [String(userId)]),
-      pool.query('SELECT id, profile_id, face_scores, hands_diagnosis, recommendation, created_at FROM biometric_history WHERE user_id = $1 ORDER BY created_at', [userId]),
-      pool.query('SELECT id, tipo_piel, hidratacion_promedio, tendencia_acne, sensibilidad_score, diagnosticos_count, ultimo_diagnostico_at, created_at, updated_at FROM skin_profiles WHERE user_id = $1', [userId]),
-      pool.query(`SELECT id, consent_id, event_type, consent_type, granted, granted_at,
-        revoked_at, purpose, version_terms, explicit_authorization, document_sha256,
-        terms_snapshot, happened_at, state_before, state_after
-        FROM biometric_consent_audit WHERE user_id = $1 ORDER BY happened_at, id`, [userId]),
-    ]);
-
-    res.json({
-      exported_at: new Date().toISOString(),
-      user_id: userId,
-      consents: consents.rows,
-      beauty_profiles: profiles.rows,
-      ai_diagnostics: diagnostics.rows,
-      user_biometrics: userBiometrics.rows,
-      biometric_history: history.rows,
-      skin_profiles: skinProfiles.rows,
-      biometric_consent_audit: consentAudit.rows,
-    });
+    const exported = await exportUserData(req.user.id);
+    res.json(exported);
   } catch (error) {
-    console.error('❌ Error exportando datos biométricos:', error.message);
-    res.status(500).json({ error: 'export_failed', message: 'No se pudieron exportar los datos biométricos.' });
+    console.error('❌ Error exportando datos del titular:', error.message);
+    res.status(500).json({ error: 'export_failed', message: 'No se pudieron exportar todos los datos del titular.' });
   }
 });
 
