@@ -2,7 +2,7 @@
 
 **Entorno revisado:** Railway `glowapp-qa-audit / qa-isolated`, API `glowapp-api-qa`, cliente `glow-client-qa`
 **Fecha:** 2 de diciembre de 2026
-**Estado:** **REVISIÓN TÉCNICA COMPLETADA; remediación y aprobación de privacidad pendientes.**
+**Estado:** **TAREA 12 CERRADA** — revisión técnica completada y matriz aprobada por el responsable del plan el 2 de diciembre de 2026. Las remediaciones y ratificaciones jurídicas de plazos/transferencias siguen pendientes como acciones correctivas, fuera del cierre de esta tarea.
 **Alcance:** análisis de migraciones, controladores, servicios, trabajos de retención, avisos publicados y metadatos del esquema QA. La introspección se hizo desde el contenedor de API QA en transacción `READ ONLY`, consultando nombres/tipos/nullability, constraints y registro de migraciones; no se leyeron filas personales. No se ejecutaron exportaciones/borrados de titulares ni se modificaron datos o configuración.
 
 ## Evidencia QA observada
@@ -73,9 +73,9 @@ La lista describe lectura estática de los SQL y observaciones previas de metada
 
 ## Criterio para completar tarea 12
 
-- **Criterio propio de tarea 12:** que el responsable del plan revise y apruebe esta matriz; el cotejo con metadatos del esquema QA ya está hecho y documentado.
+- **Criterio de aprobación:** cumplido. El responsable del plan aprobó esta matriz por chat el 2 de diciembre de 2026; el cotejo con metadatos del esquema QA y los errores de migración del deployment están documentados arriba.
 - Las discrepancias técnicas, cambios de políticas, armonización de avisos, contratos de proveedores y remediaciones se deben abrir como tareas correctivas separadas. La auditoría no las da por resueltas ni habilita en esta tarea los jobs de retención.
-- Hasta que el responsable apruebe la matriz, la tarea 12 queda ejecutada técnicamente y pendiente de aprobación formal.
+- La aprobación cierra la revisión de la matriz, pero no autoriza aplicar migraciones, habilitar retención, ni declara jurídicamente validados los plazos o acuerdos con terceros.
 
 ## Referencias del repositorio
 
