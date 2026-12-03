@@ -66,6 +66,14 @@ if [ -z "${FIREBASE_API_KEY:-}" ] && command -v curl >/dev/null 2>&1; then
   fi
 fi
 
+# Evita compilar una configuracion Firebase de QA/staging y publicarla en otro
+# proyecto de Hosting. FIREBASE_PROJECT_ID puede venir de variables de CI.
+if [ "$FIREBASE_PROJECT_ID" != "$PROYECTO_ESPERADO" ]; then
+  echo "X FIREBASE_PROJECT_ID='$FIREBASE_PROJECT_ID' no coincide con el proyecto destino '$PROYECTO_ESPERADO'." >&2
+  echo "  Verifica las variables Firebase del entorno antes de compilar o publicar." >&2
+  exit 2
+fi
+
 FALTAN=""
 [ -n "${FIREBASE_API_KEY:-}" ] || FALTAN="$FALTAN FIREBASE_API_KEY"
 [ -n "${FIREBASE_PROJECT_ID:-}" ] || FALTAN="$FALTAN FIREBASE_PROJECT_ID"
