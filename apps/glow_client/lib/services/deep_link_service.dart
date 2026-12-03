@@ -25,11 +25,18 @@ class DestinoEnlace {
 }
 
 class DeepLinkService {
-  /// Host público de la web del cliente.
-  static const host = 'glowapp-client.web.app';
+  /// Host permitido por el canal del build. Live y QA no deben aceptar enlaces
+  /// del otro entorno: el mismo ID podría resolverse contra APIs diferentes.
+  static const host = String.fromEnvironment(
+    'APP_LINK_HOST',
+    defaultValue: 'glowapp-client.web.app',
+  );
 
-  /// Espejo del mismo sitio en el dominio de Firebase.
-  static const _hostEspejo = 'glowapp-client.firebaseapp.com';
+  /// Host espejo opcional. QA lo deja vacío para no aceptar el dominio live.
+  static const _hostEspejo = String.fromEnvironment(
+    'APP_LINK_MIRROR_HOST',
+    defaultValue: 'glowapp-client.firebaseapp.com',
+  );
 
   /// Esquema propio: `glowapp://booking-tracking/<id>`.
   static const esquema = 'glowapp';
@@ -103,7 +110,7 @@ class DeepLinkService {
     // compartido no abría nada al probarlo en local. Un dominio de terceros
     // sigue ignorándose.
     final hostPropio = uri.host == host ||
-        uri.host == _hostEspejo ||
+        (_hostEspejo.isNotEmpty && uri.host == _hostEspejo) ||
         uri.host == 'localhost' ||
         uri.host == '127.0.0.1';
     final propio = uri.scheme == esquema ||
