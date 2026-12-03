@@ -1,7 +1,7 @@
 # Integración de Fases 0, 1 y 2 hacia `main`
 
 **Fecha de corte:** 3 de diciembre de 2026 (America/Bogota)
-**Estado:** PR borrador #294 (evidencia) y #295 (paquete de producto) abiertos; Backend CI #707 y #708 aprobados; **no fusionado ni desplegado**.
+**Estado:** PR borrador #294 (evidencia) y #295 (paquete de producto) abiertos; Backend CI #707, #708 y #710 aprobados; pruebas Auth dirigidas 24/24; **no fusionado ni desplegado**.
 **Repositorio:** `Diegoromerov/glowapp-firebase`
 
 ## Base y alcance
@@ -41,6 +41,17 @@
 - En `glowapp-qa-audit/qa-isolated`, API y Cliente usan `qa/phase2-oauth-hardening-20261202`; sus deployments más recientes figuran **SUCCESS** (3 de diciembre de 2026, 03:00 UTC). La verificación HTTP de solo lectura confirmó API `/api/health` 200, PostgreSQL disponible, migraciones Firebase 212/213 registradas y Cliente 200; el Postgres adicional offline no es el que reporta la API activa.
 - La consola del navegador QA reportó `[GSI_LOGGER] The given origin is not allowed for the given client ID`; el servicio QA no declara `GOOGLE_WEB_CLIENT_ID` entre sus variables. No se amplió la lista de orígenes OAuth; Tarea 15 sigue pendiente.
 - El workflow del Cliente en este repo ofrece builds/publicación manuales en Firebase Hosting. Un futuro despliegue debe elegir explícitamente el destino, generar artefactos con configuración de QA o producción correspondiente y mantener apagado el deploy durante validación.
+
+## Revalidación incremental — 3 de diciembre de 2026
+
+- PR #295 sigue basada en `main` `b77df44`, con head `467ee5e`. CI Backend #710 terminó exitoso.
+- En ese head pasaron las pruebas dirigidas: servicio Auth Flutter 10/10 y backend 14/14, incluyendo intercambio Firebase, registro, verificación de tokens y rechazo de dos JWT de una cuenta inactiva.
+- El guard de `scripts/desplegar-web.sh` rechaza una configuración `FIREBASE_PROJECT_ID=glowapp-qa-audit` cuando el destino de Hosting es `glowapp-client`; aborta con código 2 antes del build/publicación.
+- QA sigue desplegando `qa/phase2-oauth-hardening-20261202` en el commit `f5e8e45`, no el head de #295. Las rutas de Auth inspeccionadas y las migraciones 212/213 coinciden entre ambos; `providers_screen.dart` no: el Tooltip accesible candidato de #295 todavía no está en el deployment QA. Por ello el HTTP 200 de QA no prueba visualmente el cambio de Tarea 15.
+- La sesión Firebase CLI caducó. No se pudo ejecutar el CRUD remoto de Firestore ni el flujo positivo Auth remoto desde CLI.
+- Railway producción confirma la API `glowapp-api` en `main@b77df44` como CRASHED; el Cliente está FAILED y sigue conectado a `Diegoromerov/belleza-app:feat/split-client-provider-apps`, sin dominio publicado. Mergear #295 no desplegaría por sí solo el Cliente de este repositorio.
+
+Estos hallazgos mantienen las tareas 8, 11 y 15 parciales, la Subfase 2.1 en 90,6%, y el gate de promoción cerrado. No se modificó configuración ni datos de QA/producción y no se ejecutó ningún despliegue.
 
 ## Bloqueos de promoción
 
