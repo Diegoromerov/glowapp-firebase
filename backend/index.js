@@ -80,6 +80,7 @@ const adminMiddleware = async (req, res, next) => {
 const { processAssistantMessage, AI_USER_ID } = require('./src/services/geminiService');
 const { inicializarJobs } = require('./src/jobs/paymentJobs');
 const { iniciarRetencionBiometrica } = require('./src/jobs/biometricRetention');
+const { iniciarBorradosFirebasePendientes } = require('./src/jobs/firebaseAccountDeletion');
 
 const crypto = require('crypto');
 
@@ -652,6 +653,16 @@ app.get('/api/health', async (req, res) => {
       'SELECT checksum FROM schema_migrations WHERE filename = $1',
       [firebaseRegistrationMigrationName],
     );
+    const firebaseDeletionMigrationName = '214_firebase_account_deletion_outbox.sql';
+    const firebaseDeletionMigrationFile = path.join(__dirname, 'migrations', firebaseDeletionMigrationName);
+    const firebaseDeletionExpectedChecksum = crypto.createHash('sha256')
+      .update(fs.readFileSync(firebaseDeletionMigrationFile))
+      .digest('hex')
+      .slice(0, 16);
+    const firebaseDeletionMigrationRecord = await pool.query(
+      'SELECT checksum FROM schema_migrations WHERE filename = $1',
+      [firebaseDeletionMigrationName],
+    );
     estadoMigraciones = {
       registradas: r.rows[0].registradas,
       ultima_aplicada: r.rows[0].ultima,
@@ -666,6 +677,10 @@ app.get('/api/health', async (req, res) => {
       firebase_client_registration: {
         registered: firebaseRegistrationMigrationRecord.rows.length === 1,
         checksum_matches_deployed_file: firebaseRegistrationMigrationRecord.rows[0]?.checksum === firebaseRegistrationExpectedChecksum,
+      },
+      firebase_account_deletion_outbox: {
+        registered: firebaseDeletionMigrationRecord.rows.length === 1,
+        checksum_matches_deployed_file: firebaseDeletionMigrationRecord.rows[0]?.checksum === firebaseDeletionExpectedChecksum,
       },
     };
   } catch (_) {
@@ -2035,6 +2050,8 @@ if (process.env.NODE_ENV !== 'test') {
         inicializarJobs();
         // T-111: purga diaria de escaneos que cumplieron el plazo del aviso
         iniciarRetencionBiometrica();
+        // Reintentos duraderos de borrado Firebase tras el commit local de cuenta.
+        iniciarBorradosFirebasePendientes();
         // F1-Logística: recovery de pedidos PAGADO sin fulfillment (cada 10 min)
         const { runFulfillmentRecovery } = require('./src/crons/fulfillmentRecoveryCron');
         setInterval(runFulfillmentRecovery, 10 * 60 * 1000); // 10 minutos

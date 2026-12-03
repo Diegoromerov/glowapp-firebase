@@ -78,4 +78,15 @@ describe('estado de migraciones', () => {
     expect(sql).toMatch(/REVOKE ALL ON FUNCTION public\.app_register_firebase_client/i);
     expect(sql).not.toMatch(/UPDATE\s+public\.usuario_auth_identities[\s\S]*email_snapshot\s*=\s*p_email/i);
   });
+
+  test('la outbox del borrado Firebase es privada y reintentable', () => {
+    const filename = '214_firebase_account_deletion_outbox.sql';
+    const filepath = path.join(__dirname, '../../migrations', filename);
+    expect(esMigracionAplicable(filename)).toBe(true);
+    const sql = fs.readFileSync(filepath, 'utf8');
+    expect(sql).toMatch(/CREATE TABLE IF NOT EXISTS public\.firebase_account_deletion_outbox/i);
+    expect(sql).toMatch(/firebase_uid VARCHAR\(128\) NOT NULL UNIQUE/i);
+    expect(sql).toMatch(/REVOKE ALL ON TABLE public\.firebase_account_deletion_outbox FROM PUBLIC/i);
+    expect(sql).toMatch(/GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.firebase_account_deletion_outbox TO app_system/i);
+  });
 });

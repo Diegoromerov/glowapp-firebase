@@ -718,3 +718,9 @@ en 076).
 - Solo acepta el rol `CLIENTE` en el flujo HTTP y conserva tenant plataforma, huellas antifraude e instantánea de correo verificado/no verificado.
 - Aditiva; rollback tras retirar el endpoint, eliminando la función si no se requieren reintentos de altas.
 
+## 214: cola de borrado Firebase de cuentas
+
+- Persiste el UID que debe eliminarse de Firebase Auth en una outbox dentro de la transacción que anonimiza la cuenta local.
+- El worker procesa la outbox después del commit y conserva los fallos para reintento, sin escribir UID, correo ni respuestas del SDK en logs.
+- Solo `app_system` puede acceder a la tabla. Aditiva; retirar el worker antes de eliminar la outbox.
+

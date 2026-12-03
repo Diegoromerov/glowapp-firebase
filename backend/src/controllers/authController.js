@@ -7,7 +7,6 @@ const { getJwtSecret, toApiRole } = require('../config/jwt');
 const redisClient = require('../config/redis');
 const emailService = require('../services/email.service');
 const consentService = require('../services/consentService');
-const { deleteFirebaseUser } = require('../services/firebaseAuthService');
 const { atribuirInvitacion } = require('../services/referralService');
 const xpBienvenidaService = require('../services/xpBienvenidaService');
 const { huellasDePeticion } = require('../utils/hashSenal');
@@ -818,11 +817,6 @@ exports.deleteAccount = async (req, res) => {
       return linked.rows?.[0]?.subject || null;
     });
 
-    // Elimina también la identidad Firebase para que la cuenta no pueda
-    // autenticarse de nuevo. El servicio trata user-not-found como reintento
-    // idempotente si una operación local anterior quedó a medias.
-    if (firebaseUid) await deleteFirebaseUser(firebaseUid);
-
     const deletion = await conPrivilegios(async (client) => {
       // Si algo vuelve a bloquear, que falle en 5 s en vez de colgar la petición.
       await client.query("SET LOCAL lock_timeout = '5s'");
@@ -839,6 +833,17 @@ exports.deleteAccount = async (req, res) => {
         .catch((error) => {
           if (error.code !== '42P01') throw error;
         });
+
+      // Persistir la limpieza remota dentro de la transacción local. Un worker
+      // la reintentará después del COMMIT, evitando borrar Firebase si falla
+      // la anonimización o la eliminación de datos en PostgreSQL.
+      if (firebaseUid) {
+        await client.query(
+          `INSERT INTO firebase_account_deletion_outbox (firebase_uid)
+           VALUES ($1) ON CONFLICT (firebase_uid) DO NOTHING`,
+          [firebaseUid]
+        );
+      }
 
       return client.query(
         `UPDATE usuarios
