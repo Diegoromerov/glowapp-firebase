@@ -2691,17 +2691,20 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                       ),
                       child: Row(
                         children: [
-                          InkWell(
-                            onTap: () {
-                              if (_searchController.text.trim().isNotEmpty) {
-                                _navigateToAIChat(_searchController.text);
-                              }
-                            },
-                            borderRadius: BorderRadius.circular(20),
-                            child: const Padding(
-                              padding: EdgeInsets.all(8.0),
-                              child:
-                                  Icon(Icons.search, color: Color(0xFFD4AF37)),
+                          Tooltip(
+                            message: 'Buscar estilistas o servicios',
+                            child: InkWell(
+                              onTap: () {
+                                if (_searchController.text.trim().isNotEmpty) {
+                                  _navigateToAIChat(_searchController.text);
+                                }
+                              },
+                              borderRadius: BorderRadius.circular(20),
+                              child: const Padding(
+                                padding: EdgeInsets.all(8.0),
+                                child:
+                                    Icon(Icons.search, color: Color(0xFFD4AF37)),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 2),
