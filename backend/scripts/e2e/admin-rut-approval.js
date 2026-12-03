@@ -1,13 +1,35 @@
-// E2E Test: Admin RUT Approval -> FCM + rutAprobado gate
-// Requiere: API_URL, ADMIN_TOKEN
+// E2E manual: Admin RUT Approval -> FCM + rutAprobado gate
+// Solo usar contra una API QA/local explícitamente configurada.
 
 const fetch = require('node-fetch');
 
-const API_URL = process.env.API_URL || 'https://glowapp-api-production.up.railway.app';
+const API_URL = process.env.API_URL || `http://127.0.0.1:${process.env.PORT || 8080}`;
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
 const PROVIDER_EMAIL = process.env.PROVIDER_EMAIL || `test_provider_${Date.now()}@glowapp.test`;
-const PROVIDER_PASSWORD = process.env.PROVIDER_PASSWORD || 'TestPass123!';
+const PROVIDER_PASSWORD = process.env.PROVIDER_PASSWORD;
 const PROVIDER_NAME = process.env.PROVIDER_NAME || 'Test Proveedor E2E';
+
+function validateTarget() {
+  let target;
+  try {
+    target = new URL(API_URL);
+  } catch (_) {
+    throw new Error('API_URL debe ser una URL válida.');
+  }
+  const host = target.hostname.toLowerCase();
+  const isLocal = ['localhost', '127.0.0.1', '::1'].includes(host);
+  const isProduction = host === 'glowapp-api-production.up.railway.app';
+  if (isProduction || (!isLocal && process.env.E2E_ALLOW_NON_LOCAL !== 'true')) {
+    throw new Error('Destino bloqueado. Use localhost o configure explícitamente una API QA ' +
+      'con E2E_ALLOW_NON_LOCAL=true. Producción está bloqueada.');
+  }
+  if (!PROVIDER_PASSWORD) {
+    throw new Error('Falta PROVIDER_PASSWORD: use una credencial efímera de QA.');
+  }
+  if (!ADMIN_TOKEN) {
+    throw new Error('Falta ADMIN_TOKEN: se requiere para completar el flujo y evitar un E2E parcial.');
+  }
+}
 const RUT_DATA_URI = 'data:application/pdf;base64,JVBERi0xLjQKJcOkw7zDtsOfCjIgMCBvYmoKPDwvTGVuZ3RoIDMgMCBSL0ZpbHRlci9GbGF0ZURlY29kZT4+c3RyZWFtCnicY2BgYGaAYBkGAF9fAQAJAgZmAQAKACAKL2VuZHN0cmVhbQplbmRvYmoKMyAwIG9iago8PAovTGVuZ3RoIDE5Ci9GaWx0ZXIgL0ZsYXRlRGVjb2RlCj4+c3RyZWFtCnicY2BgYGaAYBkGAF9fAQAJAgZmAQAKACAKL2VuZHN0cmVhbQplbmRvYmoKNCAwIG9iago8PAovVHlwZS9DYXRhbG9nCi9QYWdlcyAxIDAgUgo+PgplbmRvYmoKMSAwIG9iago8PAovVHlwZS9QYWdlCi9QYXJlbnQgNCAwIFIKL1Jlc291cmNlcyAyIDAgUgo+PgplbmRvYmoKeHJlZgowIDUKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDEwIDAwMDAwIG4gCjAwMDAwMDAwNzkgMDAwMDAgbiAKMDAwMDAwMDE1OSAwMDAwMCBuIAowMDAwMDAwMjQwIDAwMDAwIG4gCnRyYWlsZXIKPDwKL1NpemUgNQovUm9vdCA0IDAgUgo+PgpzdGFydHhyZWYKMzQxCiUlRU9G';
 
 async function request(path, options = {}) {
@@ -34,6 +56,7 @@ async function requestAuth(path, token, options = {}) {
 }
 
 async function runTest() {
+  validateTarget();
   console.log('TEST E2E: Admin RUT Approval -> FCM + rutAprobado gate');
   console.log('==========================================================');
 

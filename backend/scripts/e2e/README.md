@@ -17,6 +17,22 @@ API_URL="http://localhost:8080" \
 npm run e2e
 ```
 
+### Aprobación de RUT (flujo administrativo)
+
+Este flujo es manual y no forma parte de Jest. Por defecto solo permite localhost y
+exige una contraseña efímera. Ejecútalo desde `backend`:
+
+```bash
+API_URL="http://127.0.0.1:8080" \
+PROVIDER_PASSWORD="<credencial-efimera>" \
+ADMIN_TOKEN="<token-admin-qa>" \
+node scripts/e2e/admin-rut-approval.js
+```
+
+Para QA remoto se debe indicar su `API_URL` explícita y `E2E_ALLOW_NON_LOCAL=true`.
+El script rechaza el hostname de producción incluso si se activa esa opción. No pongas
+contraseñas ni tokens en archivos versionados.
+
 | Variable | Para qué |
 |---|---|
 | `DATABASE_URL` | Obligatoria. El arnés lee la base para verificar los splits |
