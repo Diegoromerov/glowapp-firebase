@@ -218,3 +218,7 @@ Como control del origen, `curl.exe` ejecutado desde Windows obtuvo para `/.well-
 ### Regresión de rutas de arranque y sesión — 2026-12-03
 
 Con Flutter 3.47.9 / Dart 3.13.7 y `APP_LINK_HOST=glow-client-qa-qa-isolated.up.railway.app` más `APP_LINK_MIRROR_HOST=` se ejecutaron cuatro suites adicionales: `routes_contract_test.dart` (**2/2**), `ruta_arranque_test.dart` (**6/6**), `auth_gate_test.dart` (**6/6**) y `booking_tracking_ruta_test.dart` (**1/1**): **15/15 aprobadas**. La pantalla de tracking en el test no tiene credenciales configuradas; el código cierra la conexión antes de abrir WebSocket cuando no hay token. Son pruebas locales de contrato/widget, no sustituyen el recorrido con una sesión y un dispositivo reales.
+
+### Smoke HTTP de rutas web QA — 2026-12-03
+
+Desde Windows, `curl.exe` obtuvo HTTP 200 (`text/html`, cero redirecciones) para `/`, `/provider-detail/42`, `/booking-tracking/qa-smoke`, `/auth/login` y `/bienvenida-invitacion?codigo=qa-smoke` en `glow-client-qa-qa-isolated.up.railway.app`. Esto acredita que Railway entrega el shell Flutter en las rutas profundas ensayadas; el estado HTTP por sí solo no acredita que el navegador ejecute correctamente la navegación, que permanece cubierta aquí por pruebas locales y pendiente de un recorrido web interactivo.
