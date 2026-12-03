@@ -7,6 +7,7 @@ const { getJwtSecret, toApiRole } = require('../config/jwt');
 const redisClient = require('../config/redis');
 const emailService = require('../services/email.service');
 const consentService = require('../services/consentService');
+const { deleteFirebaseUser } = require('../services/firebaseAuthService');
 const { atribuirInvitacion } = require('../services/referralService');
 const xpBienvenidaService = require('../services/xpBienvenidaService');
 const { huellasDePeticion } = require('../utils/hashSenal');
@@ -808,6 +809,20 @@ exports.deleteAccount = async (req, res) => {
         }
       : (fn) => tenantRouting.runAsSystem({ pool }, fn);
 
+    const firebaseUid = await conPrivilegios(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      const linked = await client.query(
+        `SELECT subject FROM usuario_auth_identities WHERE user_id = $1 AND provider = 'FIREBASE'`,
+        [userId]
+      );
+      return linked.rows?.[0]?.subject || null;
+    });
+
+    // Elimina también la identidad Firebase para que la cuenta no pueda
+    // autenticarse de nuevo. El servicio trata user-not-found como reintento
+    // idempotente si una operación local anterior quedó a medias.
+    if (firebaseUid) await deleteFirebaseUser(firebaseUid);
+
     const deletion = await conPrivilegios(async (client) => {
       // Si algo vuelve a bloquear, que falle en 5 s en vez de colgar la petición.
       await client.query("SET LOCAL lock_timeout = '5s'");
@@ -819,6 +834,12 @@ exports.deleteAccount = async (req, res) => {
         [userId]
       ).catch(() => {});
 
+      await client.query(`DELETE FROM usuario_auth_identities WHERE user_id = $1`, [userId]);
+      await client.query(`DELETE FROM user_social_accounts WHERE user_id = $1`, [userId])
+        .catch((error) => {
+          if (error.code !== '42P01') throw error;
+        });
+
       return client.query(
         `UPDATE usuarios
             SET nombre = 'Usuario Eliminado',
@@ -829,7 +850,10 @@ exports.deleteAccount = async (req, res) => {
                 provider_id = NULL,
                 email_verificado = FALSE,
                 is_active = false,
-                fcm_token = NULL
+                fcm_token = NULL,
+                ip_hash = NULL,
+                device_hash = NULL,
+                terminos_ip = NULL
           WHERE id = $2`,
         [`deleted_${userId}_${Date.now()}@glowapp.deleted`, userId]
       );

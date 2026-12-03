@@ -111,8 +111,25 @@ async function verifyFirebaseIdToken(idToken) {
   };
 }
 
+async function deleteFirebaseUser(uid) {
+  if (typeof uid !== 'string' || uid.length === 0 || uid.length > 128) {
+    throw new FirebaseAuthUnavailableError();
+  }
+  const { auth } = getFirebaseAuth();
+  try {
+    await auth.deleteUser(uid);
+  } catch (error) {
+    // Makes account-deletion retries idempotent after an earlier Firebase
+    // deletion succeeded but the local transaction failed.
+    if (error?.code === 'auth/user-not-found') return { deleted: true, alreadyAbsent: true };
+    throw new FirebaseAuthUnavailableError();
+  }
+  return { deleted: true, alreadyAbsent: false };
+}
+
 module.exports = {
   verifyFirebaseIdToken,
+  deleteFirebaseUser,
   getFirebaseAuth,
   projectIdFromEnv,
   parseServiceAccount,

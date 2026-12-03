@@ -11,6 +11,9 @@ jest.mock('../src/config/db', () => ({ pool: { query: jest.fn(), connect: jest.f
 jest.mock('../src/services/consentService', () => ({
   deleteBiometricData: jest.fn(),
 }));
+jest.mock('../src/services/firebaseAuthService', () => ({
+  deleteFirebaseUser: jest.fn(),
+}));
 jest.mock('../src/config/tenantRouting', () => ({
   getActiveClient: jest.fn(),
   runAsSystem: jest.fn(),
@@ -18,6 +21,7 @@ jest.mock('../src/config/tenantRouting', () => ({
 
 const { pool } = require('../src/config/db');
 const consentService = require('../src/services/consentService');
+const firebaseAuthService = require('../src/services/firebaseAuthService');
 const tenantRouting = require('../src/config/tenantRouting');
 const authController = require('../src/controllers/authController');
 
@@ -39,6 +43,7 @@ beforeEach(() => {
     recordsAffected: 3,
   });
   tenantRouting.getActiveClient.mockReturnValue(null);
+  firebaseAuthService.deleteFirebaseUser.mockResolvedValue({ deleted: true });
 });
 
 test('usa la conexión de la petición y no abre otra', async () => {
@@ -89,4 +94,49 @@ test('si la cuenta no existe, responde 404 y no miente', async () => {
   await authController.deleteAccount(peticion(), res);
 
   expect(res.statusCode).toBe(404);
+});
+
+test('elimina la identidad Firebase antes de anonimizar y borrar el vínculo local', async () => {
+  const orden = [];
+  const cliente = { query: jest.fn(async (sql) => {
+    const statement = String(sql);
+    if (/SELECT subject FROM usuario_auth_identities/.test(statement)) {
+      orden.push('resolver_uid');
+      return { rows: [{ subject: 'qa-firebase-uid' }] };
+    }
+    if (/UPDATE usuarios/.test(statement)) orden.push('anonimizar');
+    if (/DELETE FROM usuario_auth_identities/.test(statement)) orden.push('desvincular');
+    return { rowCount: 1 };
+  }) };
+  tenantRouting.getActiveClient.mockReturnValue(cliente);
+  firebaseAuthService.deleteFirebaseUser.mockImplementation(async (uid) => {
+    expect(uid).toBe('qa-firebase-uid');
+    orden.push('firebase');
+    return { deleted: true };
+  });
+
+  const res = respuesta();
+  await authController.deleteAccount(peticion(), res);
+
+  expect(res.statusCode).toBe(200);
+  expect(orden.indexOf('firebase')).toBeGreaterThan(orden.indexOf('resolver_uid'));
+  expect(orden.indexOf('firebase')).toBeLessThan(orden.indexOf('desvincular'));
+  expect(orden.indexOf('firebase')).toBeLessThan(orden.indexOf('anonimizar'));
+});
+
+test('si Firebase falla, no desvincula ni anonimiza la cuenta', async () => {
+  const cliente = { query: jest.fn(async (sql) => {
+    if (/SELECT subject FROM usuario_auth_identities/.test(String(sql))) {
+      return { rows: [{ subject: 'qa-firebase-uid' }] };
+    }
+    return { rowCount: 1 };
+  }) };
+  tenantRouting.getActiveClient.mockReturnValue(cliente);
+  firebaseAuthService.deleteFirebaseUser.mockRejectedValue(new Error('Firebase Auth unavailable'));
+
+  const res = respuesta();
+  await authController.deleteAccount(peticion(), res);
+
+  expect(res.statusCode).toBe(500);
+  expect(cliente.query.mock.calls.map(([sql]) => String(sql)).join(' ')).not.toMatch(/UPDATE usuarios|DELETE FROM usuario_auth_identities/);
 });
