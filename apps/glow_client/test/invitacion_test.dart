@@ -35,9 +35,14 @@ void main() {
   test('el registro envía el código de invitación al backend', () {
     final registro = File('lib/screens/auth/register_screen.dart');
     final src = registro.readAsStringSync();
+    final servicio = File('lib/services/firebase_email_auth_service.dart')
+        .readAsStringSync();
     expect(src, contains('codigoInvitacionDeLaUrl'),
         reason: 'el registro tiene que leer el `?ref=` de la URL');
-    expect(src, contains('ref:'), reason: 'y pasarlo a AuthService.register');
+    expect(src, contains('referralCode:'),
+        reason: 'y pasarlo al servicio de registro Firebase');
+    expect(servicio, contains('ref: referralCode?.trim()'),
+        reason: 'el servicio conserva el código al registrar en la API');
   });
 
   test('la pantalla de invitación consume el endpoint y comparte', () {
