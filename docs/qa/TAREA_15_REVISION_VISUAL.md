@@ -49,7 +49,7 @@ La sesión QA autenticada se inspeccionó en 390×844 (móvil), 768×1024 (table
 | T15-02 | Direcciones de entrega responden HTTP 500. | Alta | Reproducido al abrir Perfil y al reintentar; requiere logs autorizados. |
 | T15-03 | No se consulta el estado del consentimiento biométrico. | Alta | Pantalla conserva el control deshabilitado y falla cerrada; no se alteró el consentimiento. |
 | T15-04 | Fuente Noto Sans Symbols 2 solicitada por Flutter responde 404. | Baja | URL exacta 404; un asset vecino incluido responde 200. |
-| T15-05 | Control del buscador sin etiqueta accesible. | Media | El árbol semántico presenta un botón sin nombre (“flt-semantic-node-46”). |
+| T15-05 | Control del buscador sin etiqueta accesible. | Media | Corrección de código en `integration/f2-firebase-auth` (`d16b3f7`): tooltip accesible “Buscar estilistas o servicios”; suite Flutter Cliente 170/170 aprobada después del cambio. La verificación autenticada del árbol semántico post-fix todavía no se capturó. |
 | T15-06 | Acceso Google no validado para el origen QA. | Media | Mensaje GSI de origen no autorizado en la revisión de login anterior. |
 
 ### Pendiente para cierre
@@ -59,7 +59,11 @@ La sesión QA autenticada se inspeccionó en 390×844 (móvil), 768×1024 (table
 - Validar Google OAuth cuando el origen QA esté autorizado.
 - Adjuntar capturas verificables exportadas para cada tamaño y revisar nuevamente los flujos afectados.
 
-La tarea permanece parcial; los hallazgos están registrados y ninguno se marca como corregido o aceptado. No se desplegaron cambios ni se tocó producción.
+La tarea permanece parcial; los hallazgos sin resolver están registrados y ninguno se acepta por omisión. No se desplegaron cambios ni se tocó producción.
+
+### Corrección de etiqueta accesible del buscador — 3 de diciembre de 2026
+
+Se añadió un `Tooltip` al control de búsqueda de prestadores para que lectores de pantalla tengan un nombre (“Buscar estilistas o servicios”), sin cambiar la acción ni la apariencia. El cambio está en PR #295, commit `d16b3f7`. `flutter test --no-pub --reporter expanded` en `apps/glow_client` pasó **170/170**. No se repitió la sesión visual autenticada, por lo que T15-05 queda corregido en código y pendiente de confirmación visual. Tarea 15 sigue **PARCIAL** por errores HTTP 500 en perfil/preferencias, fuente 404 y capturas/exportación pendientes.
 
 ## Mapa de pantallas a verificar después del acceso
 
