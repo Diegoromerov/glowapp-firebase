@@ -15,7 +15,7 @@ Se ponderan por igual las 16 tareas anteriores al dictamen. Una tarea completa v
 | Pendientes/no iniciadas | 0 | 0 |
 | **Total** | **16** | **14,5 de 16** |
 
-**Avance ponderado = (13 × 1 + 3 × 0,5 + 0 × 0) ÷ 16 = 90,625% (90,6%).** La Tarea 17 es el gate de dictamen y no se incluye en el denominador para evitar contarse a sí misma. La actualización se basa en Backend CI #700 y #710 exitosos, con PostgreSQL/PostGIS y sus verificaciones dependientes de base de datos. Después del commit #710 se repitieron las pruebas dirigidas locales de Auth: Flutter 10/10 y backend 14/14.
+**Avance ponderado = (13 × 1 + 3 × 0,5 + 0 × 0) ÷ 16 = 90,625% (90,6%).** La Tarea 17 es el gate de dictamen y no se incluye en el denominador para evitar contarse a sí misma. La actualización se basa en Backend CI #700 y #710 exitosos, con PostgreSQL/PostGIS y sus verificaciones dependientes de base de datos. En el commit `467ee5e` se repitieron las pruebas dirigidas locales de Auth: Flutter 10/10 y backend 14/14.
 
 ## Matriz de cierre
 
@@ -42,7 +42,7 @@ Se ponderan por igual las 16 tareas anteriores al dictamen. Una tarea completa v
 
 - QA API `/api/health`: HTTP 200, `env=staging`, PostgreSQL disponible, sin datos fabricados ni fallback en memoria. Las migraciones de identidad Firebase 212 y 213 aparecen registradas y con checksum coincidente con los archivos desplegados.
 - Cliente QA: HTTP 200.
-- Producción API: no respondió dentro del timeout de 15 segundos; no se hizo ningún cambio en producción.
+- Producción API: la solicitud de health check agotó el timeout de 15 segundos; no se hizo ningún cambio en producción.
 - Firebase CLI 15.34.1 no tiene una sesión válida (`Authentication Error: Your credentials are no longer valid`). Por eso siguen sin ejecutarse el CRUD Firestore autenticado remoto ni el flujo Firebase Auth positivo remoto.
 
 Esta evidencia no sustituye los recorridos remotos requeridos en las tareas 8 y 11, ni la revisión visual/capturas de la tarea 15. El estado y el 90,6% se mantienen sin cambios.
