@@ -15,6 +15,11 @@ function isLocalDemoAuthEnabled(env = process.env) {
   return ['development', 'test'].includes(environment) && env.ALLOW_DEMO_AUTH === 'true';
 }
 
+function isMockOAuthEnabled(env = process.env) {
+  const environment = String(env.NODE_ENV || '').toLowerCase();
+  return environment === 'test' || (environment === 'development' && env.ALLOW_MOCK_AUTH === 'true');
+}
+
 function canProvisionDemoAccount(email, env = process.env) {
   return isDemoEmail(email) && isLocalDemoAuthEnabled(env);
 }
@@ -30,6 +35,7 @@ function canBypassLoginPassword({ email, password, env = process.env }) {
 module.exports = {
   isDemoEmail,
   isLocalDemoAuthEnabled,
+  isMockOAuthEnabled,
   canProvisionDemoAccount,
   canBypassLoginPassword,
 };

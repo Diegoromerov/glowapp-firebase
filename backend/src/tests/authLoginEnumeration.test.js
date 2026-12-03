@@ -3,7 +3,7 @@ jest.mock('../config/db', () => ({
   pool: { query: (...args) => mockPoolQuery(...args) },
 }));
 
-const { login } = require('../controllers/authController');
+const { login, oauth } = require('../controllers/authController');
 
 const response = () => {
   const res = { statusCode: 200, body: null };
@@ -87,5 +87,32 @@ describe('F2-10/F2-12 — demo policy and inactive-account login', () => {
     expect(disabledResponse.body).toEqual(unknownResponse.body);
     expect(disabledResponse).toMatchObject({ statusCode: 401 });
     expect(disabledResponse.body).toEqual({ error: 'Credenciales inválidas' });
+  });
+
+  test('staging deshabilita OAuth sintetico aunque ALLOW_MOCK_AUTH este activo', async () => {
+    const original = {
+      nodeEnv: process.env.NODE_ENV,
+      allowMock: process.env.ALLOW_MOCK_AUTH,
+    };
+    process.env.NODE_ENV = 'staging';
+    process.env.ALLOW_MOCK_AUTH = 'true';
+
+    try {
+      const res = response();
+      await oauth({ body: {
+        email: 'fake@qa.invalid',
+        nombre: 'Fake QA',
+        auth_provider: 'GOOGLE',
+        provider_id: 'synthetic-google-id',
+      } }, res);
+
+      expect(res.statusCode).toBe(403);
+      expect(mockPoolQuery).not.toHaveBeenCalled();
+    } finally {
+      if (original.nodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = original.nodeEnv;
+      if (original.allowMock === undefined) delete process.env.ALLOW_MOCK_AUTH;
+      else process.env.ALLOW_MOCK_AUTH = original.allowMock;
+    }
   });
 });

@@ -2,6 +2,7 @@
 import 'package:glow_core/glow_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../services/firebase_email_auth_service.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -51,6 +52,26 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       _errorMessage = null;
       _message = null;
     });
+    if (FirebaseEmailAuthService.isEnabled) {
+      try {
+        await FirebaseEmailAuthService.instance
+            .sendPasswordResetEmail(_emailController.text.trim());
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _otpSent = false;
+          _message =
+              'Si el correo está registrado, recibirás instrucciones para restablecer la contraseña.';
+        });
+      } catch (error) {
+        if (!mounted) return;
+        setState(() {
+          _isLoading = false;
+          _errorMessage = mensajeHumano(error);
+        });
+      }
+      return;
+    }
     if (_otpSent) {
       _otpController.clear();
     }
@@ -221,7 +242,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                               Text(
                                 _otpSent
                                     ? 'Ingresa el código y tu nueva contraseña'
-                                    : 'Ingresa tu correo electrónico registrado para recibir un código OTP de recuperación.',
+                                    : (FirebaseEmailAuthService.isEnabled
+                                        ? 'Ingresa tu correo electrónico para recibir instrucciones de restablecimiento.'
+                                        : 'Ingresa tu correo electrónico registrado para recibir un código OTP de recuperación.'),
                                 style: const TextStyle(
                                   fontFamily: 'Inter',
                                   fontSize: 13.5,

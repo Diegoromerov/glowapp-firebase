@@ -7,8 +7,12 @@
 // la base. Peor: si el borrado fallaba, se seguía afirmando lo mismo.
 
 const mockPoolQuery = jest.fn();
+const mockPoolConnect = jest.fn();
 jest.mock('../config/db', () => ({
-  pool: { query: (...args) => mockPoolQuery(...args) },
+  pool: {
+    query: (...args) => mockPoolQuery(...args),
+    connect: (...args) => mockPoolConnect(...args),
+  },
 }));
 
 const mockDeleteBiometricData = jest.fn();
@@ -27,8 +31,13 @@ const respuesta = () => {
 
 beforeEach(() => {
   mockPoolQuery.mockReset();
+  mockPoolConnect.mockReset();
   mockDeleteBiometricData.mockReset();
   mockPoolQuery.mockResolvedValue({ rowCount: 1 });
+  mockPoolConnect.mockResolvedValue({
+    query: (...args) => mockPoolQuery(...args),
+    release: jest.fn(),
+  });
 });
 
 describe('T-111 — cierre de cuenta', () => {
@@ -54,9 +63,15 @@ describe('T-111 — cierre de cuenta', () => {
     expect(res.body.success).toBe(true);
     expect(res.body.biometric_records_deleted).toBe(9);
     expect(res.body.message).toMatch(/biométricos/i);
+    expect(res.body.message).toMatch(/cuenta fue desactivada/i);
+    expect(res.body.message).toMatch(/algunos registros.*pueden conservarse/i);
+    expect(res.body.message).not.toMatch(/todos tus datos personales.*eliminados/i);
 
     const sentencias = mockPoolQuery.mock.calls.map(([sql]) => sql).join(' ');
     expect(sentencias).toMatch(/UPDATE biometric_consents/);
+    expect(sentencias).toMatch(/foto_url = NULL/);
+    expect(sentencias).toMatch(/provider_id = \$3/);
+    expect(sentencias).toMatch(/email_verificado = FALSE/);
     expect(sentencias).toMatch(/UPDATE usuarios/);
   });
 

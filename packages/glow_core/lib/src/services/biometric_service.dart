@@ -282,11 +282,12 @@ class BiometricService {
         : <String, dynamic>{};
   }
 
+  /// Compatibility name: the endpoint exports the subject's full privacy dossier.
   static Future<Map<String, dynamic>> exportBiometricData() async {
     final baseUrl = await getBaseUrl();
     final token = await AuthService.getToken();
     if (token == null || token.isEmpty) {
-      throw Exception('Inicia sesión para exportar tus datos biométricos.');
+      throw Exception('Inicia sesión para exportar tus datos personales.');
     }
 
     final response = await http.get(
@@ -294,7 +295,7 @@ class BiometricService {
       headers: {'Authorization': 'Bearer $token'},
     ).timeout(const Duration(seconds: 30));
     if (response.statusCode != 200) {
-      throw Exception('No se pudieron exportar tus datos biométricos.');
+      throw Exception('No se pudieron exportar todos tus datos personales.');
     }
     final payload = response.body;
     if (kIsWeb) {

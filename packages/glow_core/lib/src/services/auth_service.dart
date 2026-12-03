@@ -18,6 +18,16 @@ class AuthLogoutResult {
   final bool localCleanupSucceeded;
 }
 
+class FirebaseApiAuthException implements Exception {
+  const FirebaseApiAuthException({required this.statusCode, required this.code});
+
+  final int statusCode;
+  final String code;
+
+  @override
+  String toString() => 'FirebaseApiAuthException($statusCode, $code)';
+}
+
 class AuthService {
   /// Estado de sesión cacheado en memoria.
   ///
@@ -156,6 +166,78 @@ class AuthService {
       }),
     ).timeout(const Duration(seconds: 25));
     return response.statusCode == 201;
+  }
+
+  /// Creates the PostgreSQL client identity for an already authenticated
+  /// Firebase UID. The API never receives or stores the Firebase password.
+  static Future<Map<String, dynamic>> registerFirebaseAccount({
+    required String idToken,
+    required String fullName,
+    String? phone,
+    String? ref,
+    required bool aceptaTerminos,
+    String versionTerminos = '2026-11-29',
+  }) async {
+    final baseUrl = await getBaseUrl();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/auth/firebase/register'),
+      headers: _jsonHeaders,
+      body: json.encode({
+        'idToken': idToken,
+        'full_name': fullName.trim(),
+        'phone': phone?.trim(),
+        'acepta_terminos': aceptaTerminos,
+        'version_terminos': versionTerminos,
+        if (ref != null && ref.trim().isNotEmpty) 'ref': ref.trim(),
+      }),
+    ).timeout(const Duration(seconds: 25));
+    final decoded = _decodeAuthResponse(response.body);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return decoded;
+    }
+    throw FirebaseApiAuthException(
+      statusCode: response.statusCode,
+      code: decoded['error']?.toString() ?? 'AUTH_UNAVAILABLE',
+    );
+  }
+
+  /// Exchanges a verified Firebase ID token for the canonical GlowApp API JWT.
+  /// Only the API JWT is persisted in secure storage; the password is never
+  /// stored by the client or sent to the GlowApp API.
+  static Future<Map<String, dynamic>> exchangeFirebaseIdToken(
+      String idToken) async {
+    final baseUrl = await getBaseUrl();
+    final response = await http.post(
+      Uri.parse('$baseUrl/api/auth/firebase/exchange'),
+      headers: _jsonHeaders,
+      body: json.encode({'idToken': idToken}),
+    ).timeout(const Duration(seconds: 25));
+    final decoded = _decodeAuthResponse(response.body);
+    if (response.statusCode != 200 ||
+        decoded['token'] is! String ||
+        decoded['user'] is! Map) {
+      throw FirebaseApiAuthException(
+        statusCode: response.statusCode,
+        code: decoded['error']?.toString() ?? 'AUTH_UNAVAILABLE',
+      );
+    }
+
+    await SecureStorageService().write('token', decoded['token'] as String);
+    marcarSesion(true);
+    await _persistUserIdentity(decoded['user']);
+    await FcmService.instance.registerToken();
+    return decoded;
+  }
+
+  static Map<String, dynamic> _decodeAuthResponse(String body) {
+    try {
+      final decoded = json.decode(body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } on FormatException {
+      // The HTTP response is not trusted as a session unless JSON is valid.
+    }
+    return const <String, dynamic>{};
   }
 
   static Future<Map<String, dynamic>?> login(

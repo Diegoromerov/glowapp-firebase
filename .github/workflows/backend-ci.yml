@@ -54,6 +54,9 @@ jobs:
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 
+      - name: Generate ephemeral test secrets
+        run: node -e "const fs=require('node:fs'); const crypto=require('node:crypto'); fs.appendFileSync(process.env.GITHUB_ENV, 'JWT_SECRET='+crypto.randomBytes(32).toString('hex')+'\nBIOMETRIC_ENCRYPTION_KEY='+crypto.randomBytes(32).toString('hex')+'\n');"
+
       - name: Instalar dependencias
         run: npm ci --legacy-peer-deps
 
@@ -79,54 +82,50 @@ jobs:
       - name: Pruebas que no necesitan infraestructura
         run: node --test src/tests/*.nodetest.js
 
+      - name: Firebase Auth, privacidad y borrado de cuenta
+        run: >-
+          npx jest
+          src/tests/firebaseAuthController.test.js
+          src/tests/firebaseAuthService.test.js
+          src/tests/firebaseAccountDeletionJob.test.js
+          src/tests/inactiveUserMultiSessionRevocation.test.js
+          src/tests/privacyExportService.test.js
+          src/tests/accountDeletionT111.test.js
+          src/tests/consentDeleteT111.test.js
+          src/tests/consentStateYF1f.test.js
+          src/tests/consentVersionYF1b.test.js
+          src/tests/migraciones.test.js
+          tests/deleteAccount.test.js
+          --runInBand --forceExit --verbose
+
       - name: Verificar lookup y alcance de tenant de API keys SaaS
-        env:
-          JWT_SECRET: fase7-api-key-verify-test-secret
         run: npx jest tests/saasApiKeyVerifyRoutes.test.js --runInBand --forceExit --verbose
 
       - name: El cliente puede confirmar el OTP de su propia cita
-        env:
-          JWT_SECRET: phase5-client-otp-regression-test-secret
         run: npx jest src/tests/clientConfirmOtpAuthorization.test.js --runInBand --forceExit --verbose
 
       - name: Invitaciones SaaS generan el ID requerido por PostgreSQL
-        env:
-          JWT_SECRET: saas-membership-regression-test-secret
         run: npx jest src/services/__tests__/saasMembershipService.test.js src/tests/saasMembershipLegacyAcceptance.test.js --runInBand --forceExit --verbose
 
       - name: El dashboard del propietario limita métricas a sus sedes
-        env:
-          JWT_SECRET: phase7-owner-dashboard-scope-test-secret
         run: npx jest src/controllers/__tests__/ownerDashboardTenantScope.test.js --runInBand --forceExit --verbose
 
       - name: Recuperación de tenant conserva el plan del salón
-        env:
-          JWT_SECRET: phase1-test-secret
         run: npx jest src/tests/saasBootstrapRoutes.test.js --runInBand --forceExit --verbose
 
       - name: Cuota de reservas directas y reservas agrupadas
-        env:
-          JWT_SECRET: fase7-booking-quota-test-secret
         run: npx jest src/tests/bookingControllerEligibility.test.js --runInBand --forceExit --verbose
 
       - name: Alertas SaaS no anuncian entrega externa no implementada
-        env:
-          JWT_SECRET: fase7-usage-alert-test-secret
         run: npx jest tests/saasUsageAlertDelivery.test.js --runInBand --forceExit --verbose
 
       - name: Checkout SaaS no activa planes sin configuración y pago confirmado
-        env:
-          JWT_SECRET: fase7-billing-fail-closed-test-secret
         run: npx jest tests/saasBillingFailClosed.test.js --runInBand --forceExit --verbose
 
       - name: Cancelación SaaS conserva acceso hasta fin de período y requiere suscripción activa
-        env:
-          JWT_SECRET: fase7-billing-cancel-test-secret
         run: npx jest src/routes/saasBillingRoutes.documents.test.js --runInBand --forceExit --verbose
 
       - name: Cancelación de renovación Wompi conserva el plan hasta el vencimiento
-        env:
-          JWT_SECRET: fase7-wompi-renewal-cancel-test-secret
         run: npx jest src/services/__tests__/wompiSaasBillingService.test.js --runInBand --forceExit --verbose
 
       - name: Preparar base de datos con RLS (prepareRlsDatabase.js)
@@ -175,7 +174,6 @@ jobs:
         env:
           # trust auth: sin password en la URL
           DATABASE_URL: postgres://app_rls_user@localhost:5432/glowtest
-          JWT_SECRET: test-secret-min-32-chars-long-enough-for-testing-only
           USE_PG_MEM: 'false'
         run: npx jest src/tests/contract/audience-binding.contract.test.js src/tests/contract/routersMontados.contract.test.js src/tests/contract/critical-endpoints.contract.test.js src/tests/hermesAgentSchema.contract.test.js --forceExit --verbose
 
@@ -189,7 +187,6 @@ jobs:
         env:
           DATABASE_URL: postgres://app_rls_user@localhost:5432/glowtest
           DATABASE_URL_ADMIN: postgres://postgres@localhost:5432/glowtest
-          JWT_SECRET: test-secret-min-32-chars-long-enough-for-testing-only
           USE_PG_MEM: 'false'
         run: |
           npx jest tests/pointsLedger.integration.test.js tests/auth.integration.test.js tests/saasMembershipConcurrency.integration.test.js tests/saasSalonMembershipRls.integration.test.js tests/saasFreeTrialExpiration.integration.test.js tests/salonResourceQuota.integration.test.js tests/saasDirectBookingQuota.integration.test.js tests/saasBookingControllerQuota.integration.test.js tests/saasExternalApi.integration.test.js tests/salonPublicEntitlement.integration.test.js tests/saasAuraQuota.integration.test.js --runInBand --forceExit --verbose
@@ -204,15 +201,12 @@ jobs:
         env:
           DATABASE_URL: postgres://app_rls_user@localhost:5432/glowtest
           DATABASE_URL_ADMIN: postgres://postgres@localhost:5432/glowtest
-          JWT_SECRET: test-secret-min-32-chars-long-enough-for-testing-only
           # NO usar 'test': backend/index.js solo llama app.listen cuando
           # NODE_ENV !== 'test'. Con 'test' el servidor nunca arranca y el curl
           # devuelve vacio (fallaba con JSONDecodeError, enmascarando la causa).
           NODE_ENV: staging
           PORT: 8081
-          # En staging/produccion el arranque falla cerrado sin esta clave, a
-          # proposito: la biometria no se deriva del JWT_SECRET. Valor de test.
-          BIOMETRIC_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          # El job genera una clave efimera separada de JWT_SECRET.
           # Sin esto, un job de pagos consulta una tabla ausente en la BD de CI y
           # tumba el proceso antes de que la prueba mida el catalogo.
           DISABLE_BACKGROUND_JOBS: 'true'

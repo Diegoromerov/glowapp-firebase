@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'dart:async';
 import '../../services/push_service.dart';
+import '../../services/firebase_email_auth_service.dart';
 import 'google_signin_button.dart'
     if (dart.library.js) 'google_signin_button_web.dart' as gis_button;
 
@@ -27,11 +28,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   static const String _googleClientId = String.fromEnvironment(
     'GOOGLE_WEB_CLIENT_ID',
-    defaultValue: String.fromEnvironment(
-      'GOOGLE_CLIENT_ID',
-      defaultValue:
-          '374223351186-0fukntsog02r0p1tofd2aju3c7lsr86j.apps.googleusercontent.com',
-    ),
+    defaultValue: '',
   );
 
   // En web: clientId Y serverClientId son requeridos para obtener el idToken.
@@ -114,18 +111,41 @@ class _LoginScreenState extends State<LoginScreen> {
     // Forzar limpieza de base url cache por si no se limpió en logout
     ApiService.resetCachedBaseUrl();
     try {
-      final result =
-          await AuthService.login(_emailCtrl.text.trim(), _passCtrl.text);
-      if (result != null && mounted) {
-        // Un solo camino de navegacion para todos los metodos de login.
-        // Antes esta rama podia desviar a la pantalla de seleccion de rol, que
-        // ya no existe: en la app cliente el rol es siempre cliente.
-        _navigateAfterLogin(result);
-      } else {
-        setState(() => _error = 'Credenciales incorrectas');
+      final result = await FirebaseEmailAuthService.instance.signIn(
+        email: _emailCtrl.text.trim(),
+        password: _passCtrl.text,
+      );
+      if (result.emailVerificationRequired && mounted) {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          '/auth/email-verification',
+          (_) => false,
+        );
+      } else if (result.session != null && mounted) {
+        _navigateAfterLogin(result.session!);
       }
-    } catch (e) {
-      setState(() => _error = mensajeHumano(e));
+    } on FirebaseEmailAuthException catch (error) {
+      // Keep LOCAL accounts working during migration without linking by email.
+      if (error.code == 'invalid-credentials' ||
+          error.code == 'firebase-account-not-found') {
+        try {
+          final legacy = await AuthService.login(
+            _emailCtrl.text.trim(),
+            _passCtrl.text,
+          );
+          if (legacy != null && mounted) {
+            _navigateAfterLogin(legacy);
+          } else if (mounted) {
+            setState(() => _error = 'Credenciales incorrectas');
+          }
+        } catch (_) {
+          if (mounted) setState(() => _error = 'Credenciales incorrectas');
+        }
+      } else if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = mensajeHumano(error));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -628,58 +648,61 @@ class _LoginScreenState extends State<LoginScreen> {
                               const SizedBox(height: 24),
 
                               // Separador para Social Logins
-                              Row(
-                                children: [
-                                  Expanded(
-                                      child: Divider(color: t.borderDefault)),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 16),
-                                    child: Text(
-                                      'o accede con',
-                                      style: TextStyle(
-                                          color: t.n400,
-                                          fontSize: 12,
-                                          fontFamily: 'CormorantGaramond'),
+                              if (_googleClientId.isNotEmpty)
+                                Row(
+                                  children: [
+                                    Expanded(
+                                        child: Divider(color: t.borderDefault)),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 16),
+                                      child: Text(
+                                        'o accede con',
+                                        style: TextStyle(
+                                            color: t.n400,
+                                            fontSize: 12,
+                                            fontFamily: 'CormorantGaramond'),
+                                      ),
                                     ),
-                                  ),
-                                  Expanded(
-                                      child: Divider(color: t.borderDefault)),
-                                ],
-                              ),
-                              const SizedBox(height: 20),
+                                    Expanded(
+                                        child: Divider(color: t.borderDefault)),
+                                  ],
+                                ),
+                              if (_googleClientId.isNotEmpty)
+                                const SizedBox(height: 20),
 
                               // Acceso social: solo Google.
                               // Facebook y Apple se retiraron: mostraban "disponible
                               // próximamente" (botón muerto) y Apple no tiene endpoint
                               // en el backend. Vuelven cuando funcionen de verdad.
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  // Google: botón OFICIAL de GIS en forma redonda
-                                  // (icono, 40x40, pastilla = círculo), a la
-                                  // altura de los círculos de 52 del diseño.
-                                  // Nada se apila encima: un iframe tapado u
-                                  // oculto no entrega clics, y el login queda
-                                  // muerto. Fuera de web, el botón propio llama
-                                  // a signIn().
-                                  if (googleOverlay != null)
-                                    Padding(
-                                      padding: const EdgeInsets.all(6),
-                                      child: googleOverlay,
-                                    )
-                                  else
-                                    _buildSocialButton(
-                                      icon: const Icon(Icons.g_mobiledata,
-                                          color: Color(0xFFC5A052), size: 32),
-                                      onTap: _isLoading
-                                          ? null
-                                          : () => _handleOAuth('GOOGLE'),
-                                      label: 'Google',
-                                      t: t,
-                                    ),
-                                ],
-                              ),
+                              if (_googleClientId.isNotEmpty)
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    // Google: botón OFICIAL de GIS en forma redonda
+                                    // (icono, 40x40, pastilla = círculo), a la
+                                    // altura de los círculos de 52 del diseño.
+                                    // Nada se apila encima: un iframe tapado u
+                                    // oculto no entrega clics, y el login queda
+                                    // muerto. Fuera de web, el botón propio llama
+                                    // a signIn().
+                                    if (googleOverlay != null)
+                                      Padding(
+                                        padding: const EdgeInsets.all(6),
+                                        child: googleOverlay,
+                                      )
+                                    else
+                                      _buildSocialButton(
+                                        icon: const Icon(Icons.g_mobiledata,
+                                            color: Color(0xFFC5A052), size: 32),
+                                        onTap: _isLoading
+                                            ? null
+                                            : () => _handleOAuth('GOOGLE'),
+                                        label: 'Google',
+                                        t: t,
+                                      ),
+                                  ],
+                                ),
                             ],
                           ),
                         ),

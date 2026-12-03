@@ -80,6 +80,7 @@ const adminMiddleware = async (req, res, next) => {
 const { processAssistantMessage, AI_USER_ID } = require('./src/services/geminiService');
 const { inicializarJobs } = require('./src/jobs/paymentJobs');
 const { iniciarRetencionBiometrica } = require('./src/jobs/biometricRetention');
+const { iniciarBorradosFirebasePendientes } = require('./src/jobs/firebaseAccountDeletion');
 
 const crypto = require('crypto');
 
@@ -622,9 +623,65 @@ app.get('/api/health', async (req, res) => {
     const r = await pool.query(
       'SELECT COUNT(*)::int AS registradas, MAX(applied_at) AS ultima FROM schema_migrations'
     );
+    const migrationName = '210_reject_inactive_users_for_existing_tokens.sql';
+    const migrationFile = path.join(__dirname, 'migrations', migrationName);
+    const expectedChecksum = crypto.createHash('sha256')
+      .update(fs.readFileSync(migrationFile))
+      .digest('hex')
+      .slice(0, 16);
+    const migrationRecord = await pool.query(
+      'SELECT checksum FROM schema_migrations WHERE filename = $1',
+      [migrationName],
+    );
+    const firebaseMigrationName = '212_firebase_identity_resolution.sql';
+    const firebaseMigrationFile = path.join(__dirname, 'migrations', firebaseMigrationName);
+    const firebaseExpectedChecksum = crypto.createHash('sha256')
+      .update(fs.readFileSync(firebaseMigrationFile))
+      .digest('hex')
+      .slice(0, 16);
+    const firebaseMigrationRecord = await pool.query(
+      'SELECT checksum FROM schema_migrations WHERE filename = $1',
+      [firebaseMigrationName],
+    );
+    const firebaseRegistrationMigrationName = '213_firebase_client_registration.sql';
+    const firebaseRegistrationMigrationFile = path.join(__dirname, 'migrations', firebaseRegistrationMigrationName);
+    const firebaseRegistrationExpectedChecksum = crypto.createHash('sha256')
+      .update(fs.readFileSync(firebaseRegistrationMigrationFile))
+      .digest('hex')
+      .slice(0, 16);
+    const firebaseRegistrationMigrationRecord = await pool.query(
+      'SELECT checksum FROM schema_migrations WHERE filename = $1',
+      [firebaseRegistrationMigrationName],
+    );
+    const firebaseDeletionMigrationName = '214_firebase_account_deletion_outbox.sql';
+    const firebaseDeletionMigrationFile = path.join(__dirname, 'migrations', firebaseDeletionMigrationName);
+    const firebaseDeletionExpectedChecksum = crypto.createHash('sha256')
+      .update(fs.readFileSync(firebaseDeletionMigrationFile))
+      .digest('hex')
+      .slice(0, 16);
+    const firebaseDeletionMigrationRecord = await pool.query(
+      'SELECT checksum FROM schema_migrations WHERE filename = $1',
+      [firebaseDeletionMigrationName],
+    );
     estadoMigraciones = {
       registradas: r.rows[0].registradas,
       ultima_aplicada: r.rows[0].ultima,
+      inactive_user_token_guard: {
+        registered: migrationRecord.rows.length === 1,
+        checksum_matches_deployed_file: migrationRecord.rows[0]?.checksum === expectedChecksum,
+      },
+      firebase_identity_resolution: {
+        registered: firebaseMigrationRecord.rows.length === 1,
+        checksum_matches_deployed_file: firebaseMigrationRecord.rows[0]?.checksum === firebaseExpectedChecksum,
+      },
+      firebase_client_registration: {
+        registered: firebaseRegistrationMigrationRecord.rows.length === 1,
+        checksum_matches_deployed_file: firebaseRegistrationMigrationRecord.rows[0]?.checksum === firebaseRegistrationExpectedChecksum,
+      },
+      firebase_account_deletion_outbox: {
+        registered: firebaseDeletionMigrationRecord.rows.length === 1,
+        checksum_matches_deployed_file: firebaseDeletionMigrationRecord.rows[0]?.checksum === firebaseDeletionExpectedChecksum,
+      },
     };
   } catch (_) {
     estadoMigraciones = { error: 'no se pudo leer schema_migrations' };
@@ -1993,6 +2050,8 @@ if (process.env.NODE_ENV !== 'test') {
         inicializarJobs();
         // T-111: purga diaria de escaneos que cumplieron el plazo del aviso
         iniciarRetencionBiometrica();
+        // Reintentos duraderos de borrado Firebase tras el commit local de cuenta.
+        iniciarBorradosFirebasePendientes();
         // F1-Logística: recovery de pedidos PAGADO sin fulfillment (cada 10 min)
         const { runFulfillmentRecovery } = require('./src/crons/fulfillmentRecoveryCron');
         setInterval(runFulfillmentRecovery, 10 * 60 * 1000); // 10 minutos

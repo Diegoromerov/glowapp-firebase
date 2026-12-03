@@ -101,6 +101,10 @@ function crearPool({ fallarEnDelete = false, filasPorTabla = 2 } = {}) {
         // Consentimiento revocado: precondición del endpoint de supresión.
         return { rows: [{ revoked_at: new Date() }], rowCount: 1 };
       }
+      if (norm.startsWith('SELECT TO_REGCLASS')) {
+        // El servicio canónico consulta la existencia de cada tabla opcional.
+        return { rows: [{ relation: params[0] }], rowCount: 1 };
+      }
       if (norm.startsWith('DELETE')) {
         if (fallarEnDelete) throw new Error('DB_ERROR_SIMULADO');
         return { rows: [], rowCount: filasPorTabla };
@@ -196,6 +200,9 @@ function montarEndpointBiometrico({ fallarEnDelete = false, reemplazarDelete = n
   const { router, registro } = crearFakeRouter();
   cargarModulo(ROUTE_BIO, {
     express: { Router: () => router },
+    crypto: require('node:crypto'),
+    '../config/jwt': { getJwtSecret: () => 'test-only-secret' },
+    '../config/db': { pool },
     '../utils/expressAsync': { wrapRouterAsync: () => {} },
     '../middleware/auth': { authMiddleware: (req, res, next) => next() },
     '../middleware/biometricConsent': mw,
@@ -227,9 +234,12 @@ function montarEndpointConsent({ fallarEnDelete = false, reemplazarDelete = null
   const { router, registro } = crearFakeRouter();
   cargarModulo(ROUTE_CONSENT, {
     express: { Router: () => router },
+    crypto: require('node:crypto'),
+    '../config/jwt': { getJwtSecret: () => 'test-only-secret' },
     '../utils/expressAsync': { wrapRouterAsync: () => {} },
     '../middleware/auth': { authMiddleware: (req, res, next) => next() },
     '../services/consentService': svc,
+    '../middleware/biometricConsent': { grantConsent: async () => ({}), VALID_CONSENT_TYPES: [] },
     // consentRoutes.js:11 hace `require('../config/db')`. Sin este stub el sandbox
     // lanzaba «require no soportado» y la ruta /data no llegaba a registrarse, así que
     // C1/C2/C3 fallaban sin llegar a ejercitar el handler.

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:glow_core/glow_core.dart';
+import '../services/firebase_email_auth_service.dart';
 
 /// Eliminación de la cuenta desde la app.
 ///
@@ -54,16 +55,20 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
 
       // La eliminación en backend ya fue confirmada; los fallos al cerrar la
       // sesión local/remota no deben presentarla como si hubiera fallado.
-      final logoutResult = await AuthService.logout();
+      final logoutResult = await FirebaseEmailAuthService.instance.logout();
+      final apiLogout = logoutResult.apiResult;
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil('/auth/login', (_) => false);
-      if (!logoutResult.localCleanupSucceeded ||
-          !logoutResult.logoutRequestSucceeded) {
+      if (!apiLogout.localCleanupSucceeded ||
+          !apiLogout.logoutRequestSucceeded ||
+          !logoutResult.firebaseSessionCleared) {
         final warnings = <String>[
-          if (!logoutResult.localCleanupSucceeded)
+          if (!apiLogout.localCleanupSucceeded)
             'La cuenta se eliminó, pero no se completó la limpieza local de la sesión.',
-          if (!logoutResult.logoutRequestSucceeded)
+          if (!apiLogout.logoutRequestSucceeded)
             'El servidor no confirmó el cierre de esta sesión.',
+          if (!logoutResult.firebaseSessionCleared)
+            'No se pudo cerrar la sesión de Firebase.',
         ];
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(warnings.join(' '))),
@@ -113,8 +118,9 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
                 SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Esta acción no se puede deshacer. Tu cuenta quedará cerrada '
-                    'y tus datos personales y biométricos se eliminarán.',
+                    'Esta acción no se puede deshacer. Tu cuenta se desactivará y '
+                    'se eliminarán tus datos biométricos. Algunos registros de '
+                    'reservas, compras o solicitudes pueden conservarse.',
                     style: TextStyle(
                       fontFamily: 'Inter',
                       fontSize: 14,
@@ -137,8 +143,9 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          _bullet('Se borran tu nombre, correo, teléfono y foto de perfil.'),
-          _bullet('Se revoca tu consentimiento biométrico y se eliminan los escaneos faciales.'),
+          _bullet('El perfil de cuenta se desactiva y se anonimiza.'),
+          _bullet('Se revoca el consentimiento biométrico y se eliminan los datos biométricos asociados.'),
+          _bullet('Algunos registros de reservas, compras o solicitudes pueden conservarse. Para consultar o solicitar la gestión de esos datos, escribe a privacidad@glowapp.co.'),
           _bullet('La sesión de este dispositivo se cerrará al completar la eliminación.'),
           _bullet('La cuenta eliminada no se puede recuperar. Si vuelves a GlowApp, tendrás que crear una cuenta nueva.'),
           const SizedBox(height: 14),

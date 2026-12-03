@@ -704,3 +704,23 @@ en 076).
 - La aceptación del cliente se escribe dentro de la transacción de creación de cuenta; cualquier error revierte ambas escrituras.
 - Es aditiva e idempotente; no altera registros existentes.
 
+## 212: resolución de identidad externa Firebase
+
+- Añade `usuario_auth_identities` para vincular de forma explícita el UID Firebase con `usuarios.id`, aislado por emisor/proyecto y sin usar email como clave de enlace.
+- Revoca acceso directo a la tabla para roles de aplicación; solo expone una función `SECURITY DEFINER` acotada que resuelve usuarios activos y registra último acceso.
+- Identidades revocadas, usuarios inactivos y tokens sin correo verificado no producen una identidad de negocio. No crea usuarios ni vincula por correo.
+- Aditiva; rollback después de retirar el endpoint, eliminando primero la función y tabla solo si no se necesitan las evidencias de vinculación.
+
+## 213: alta Firebase de cuentas cliente
+
+- Añade una función `SECURITY DEFINER` que crea en una sola transacción el usuario cliente sin contraseña local, el vínculo `(issuer, UID)` y la evidencia de aceptación de términos.
+- Es idempotente por UID/proyecto; un email ya asociado a un usuario de negocio produce conflicto y nunca vincula cuentas automáticamente.
+- Solo acepta el rol `CLIENTE` en el flujo HTTP y conserva tenant plataforma, huellas antifraude e instantánea de correo verificado/no verificado.
+- Aditiva; rollback tras retirar el endpoint, eliminando la función si no se requieren reintentos de altas.
+
+## 214: cola de borrado Firebase de cuentas
+
+- Persiste el UID que debe eliminarse de Firebase Auth en una outbox dentro de la transacción que anonimiza la cuenta local.
+- El worker procesa la outbox después del commit y conserva los fallos para reintento, sin escribir UID, correo ni respuestas del SDK en logs.
+- Solo `app_system` puede acceder a la tabla. Aditiva; retirar el worker antes de eliminar la outbox.
+
