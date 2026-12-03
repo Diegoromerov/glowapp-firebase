@@ -37,7 +37,8 @@ void main() {
     final src = registro.readAsStringSync();
     expect(src, contains('codigoInvitacionDeLaUrl'),
         reason: 'el registro tiene que leer el `?ref=` de la URL');
-    expect(src, contains('ref:'), reason: 'y pasarlo a AuthService.register');
+    expect(src, contains('referralCode:'),
+        reason: 'y pasarlo al registro de identidad Firebase');
   });
 
   test('la pantalla de invitación consume el endpoint y comparte', () {

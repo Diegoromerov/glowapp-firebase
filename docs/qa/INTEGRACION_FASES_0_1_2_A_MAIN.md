@@ -1,0 +1,51 @@
+# Integración de Fases 0, 1 y 2 hacia `main`
+
+**Fecha de corte:** 3 de diciembre de 2026 (America/Bogota)
+**Estado:** preparación en rama de integración; **no fusionado ni desplegado**.
+**Repositorio:** `Diegoromerov/glowapp-firebase`
+
+## Base y alcance
+
+- `main` consultado: `b77df442c1f00b1baf3c80b7ab8f7ed244f5db60`.
+- La rama QA parte de ese `main` y contiene cambios de Fase 2. Al iniciar esta integración, acumulaba 60 commits y un diff de 63 archivos (`+3.989/-191`); por eso no se promoverá a ciegas.
+- Fases 0 y 1 ya constan en el `main` base (`FASE_0_EJECUCION`, `FASE_1_EJECUCION` y el tablero del plan). No requieren copiar código de nuevo. El informe histórico de Fase 0 conserva el bloqueo de Melos observado al inicio; el tablero posterior registra su resolución y el cierre de Fase 0.
+- El cambio local de esta rama queda limitado a dos expectativas de pruebas que habían quedado obsoletas tras las implementaciones de Fase 2: el parámetro de invitación Firebase y el stub del exportador de privacidad en el sandbox de supresión.
+
+## Validación local de esta rama
+
+| Puerta | Resultado |
+|---|---|
+| Flutter analyze Cliente/Core (`--no-fatal-infos --no-fatal-warnings`) | Comando terminó con código 0. Reportó 472 issues en Cliente y 150 en Core; el comando permite warnings e infos, por lo que no equivale a análisis limpio. |
+| Flutter tests Cliente | 170/170 aprobadas tras actualizar la expectativa de `ref:` a `referralCode:`. |
+| Flutter tests Core | 114/114 aprobadas. |
+| Backend Node sin infraestructura | 165/165 aprobadas. |
+| Suites Jest pre-Postgres del workflow backend | 11 suites, 51/51 aprobadas. |
+| Suites Jest dirigidas a auth, privacidad, consentimiento y migraciones | 16 suites, 105/105 aprobadas tras añadir el stub local requerido por el arnés estático. |
+| Contrato OpenAPI | 479/479 operaciones cubiertas; artefacto en sincronía. |
+| Firestore Emulator | No ejecutado en este corte: la instalación temporal de dependencias no pudo acceder al registro npm (EACCES). |
+| Suites PostgreSQL/PostGIS del workflow | Pendientes: Docker Desktop no tiene motor activo y el intento local de iniciarlo no está disponible. No se sustituyeron por una base QA remota. |
+| Builds de release y despliegue | No ejecutados en este corte. |
+
+## Estado de publicación observado en Railway
+
+- La API `glowapp-api` de producción está conectada a `Diegoromerov/glowapp-firebase:main`, raíz `/backend`. Su último deployment observado fue sobre `b77df44` y figura **CRASHED** (2 de diciembre de 2026, 04:51 UTC). La causa no está disponible en el diagnóstico resumido; debe investigarse antes de otro despliegue.
+- El servicio Railway `glowapp-client` de producción usa `Diegoromerov/belleza-app:feat/split-client-provider-apps`, no este repositorio. Su último deployment observado figura **FAILED** (30 de octubre de 2026). Fusionar `glowapp-firebase:main` no desplegaría por sí mismo el Cliente en ese servicio.
+- En `glowapp-qa-audit/qa-isolated`, la API y el Cliente sí usan `qa/phase2-oauth-hardening-20261202`; sus deployments más recientes figuran **SUCCESS** (3 de diciembre de 2026, 03:00 UTC).
+- El workflow del Cliente en este repo ofrece builds/publicación manuales en Firebase Hosting. Un futuro despliegue debe elegir explícitamente el destino, generar artefactos con configuración de QA o producción correspondiente y mantener apagado el deploy durante validación.
+
+## Bloqueos de promoción
+
+El dictamen provisional de Fase 2 indica que la fase sigue abierta. Permanecen parciales las tareas 8, 11, 15 y 16; en particular, hay fallos HTTP 500 observados en preferencias y direcciones, verificaciones de cuenta/sesión incompletas y la regresión integral de PostgreSQL/PostGIS pendiente. No se acepta implícitamente el riesgo de una tarea por dejarla pendiente.
+
+El backend aplica migraciones SQL al iniciar. Esta rama incorpora migraciones `212_firebase_identity_resolution.sql` y `213_firebase_client_registration.sql`; un despliegue a producción puede mutar el esquema automáticamente. **No promover mientras falte la validación completa de migraciones sobre PostGIS y la aceptación de los hallazgos de Fase 2.**
+
+## Secuencia para reabrir el gate
+
+1. Cerrar o aceptar formalmente con propietario y riesgo las tareas 8, 11, 15 y 16; resolver los hallazgos de severidad alta/P1.
+2. Ejecutar las reglas Firestore en Emulator con el archivo QA y confirmar que el destino de reglas no sea producción.
+3. Obtener verde del workflow backend completo con PostgreSQL/PostGIS: migraciones, RLS, tenant, contratos e integración.
+4. Ejecutar CI Flutter para Cliente/Core, generar web y APK con configuración de QA y revisar los artefactos. Mantener `deploy=false`.
+5. Separar el diff de 63 archivos por unidad funcional (identidad/autenticación, privacidad/exportación/supresión y configuración/evidencia QA). Mantener reglas y configuración exclusivas de QA fuera del artefacto de producción. Abrir PRs hacia el `main` actualizado con sus dependencias declaradas; exigir checks verdes y revisión antes de fusionar.
+6. Recuperar y verificar la API Railway de producción, y confirmar el destino real de publicación del Cliente. Solo después de aceptar explícitamente producción, desplegar en una ventana controlada, comprobar health y flujos smoke, y conservar el commit/release anterior como punto de reversión.
+
+**Decisión de este corte:** Fases 0 y 1 ya están en `main`; la promoción de Fase 2 queda bloqueada por evidencia incompleta y puertas técnicas pendientes. No se hizo merge, no se publicaron reglas, no se ejecutaron migraciones remotas y no se desplegó a producción.

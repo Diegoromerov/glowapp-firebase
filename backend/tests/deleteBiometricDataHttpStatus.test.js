@@ -239,6 +239,7 @@ function montarEndpointConsent({ fallarEnDelete = false, reemplazarDelete = null
     '../utils/expressAsync': { wrapRouterAsync: () => {} },
     '../middleware/auth': { authMiddleware: (req, res, next) => next() },
     '../services/consentService': svc,
+    '../services/privacyExportService': { exportUserData: async () => ({}) },
     '../middleware/biometricConsent': { grantConsent: async () => ({}), VALID_CONSENT_TYPES: [] },
     // consentRoutes.js:11 hace `require('../config/db')`. Sin este stub el sandbox
     // lanzaba «require no soportado» y la ruta /data no llegaba a registrarse, así que
