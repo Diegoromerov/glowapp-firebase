@@ -726,3 +726,13 @@ Resultado: 14/14 aprobadas (exit code 0).
 ```
 
 Esto verifica en pruebas aisladas el gate sin sesión, el destino `/booking-tracking`, la validación de expiración de sesión y la caché de sesión. No equivale a recorrer los mismos flujos con una identidad QA en una sesión real de Android; esa fila de la matriz sigue pendiente.
+
+### Reintento de enlace y render QA — 2026-12-04
+
+En el Redmi Note 14 conectado, la captura de solo lectura posterior al aviso de apertura muestra Chrome en `glowapp-mobile-nav.web.app`, no el host QA `glow-client-qa-qa-isolated.up.railway.app`; en ese instante la actividad reanudada era Chrome. Por tanto, esta captura no acredita que la ficha QA 14 se haya abierto ni que GlowApp haya renderizado la ruta. El APK sigue instalado y Android informa el host QA como `verified`; no se lanzó otro intent ni se tocaron preferencias/permisos.
+
+Se comprobó de nuevo el artefacto remoto: `/.well-known/assetlinks.json` y `/provider-detail/14` responden HTTP 200. La petición directa a `/api/providers/14` requiere `X-App-Audience: client`; con ese encabezado la API devuelve HTTP 200 y los datos del fixture Studio Ana con tres servicios. Sin el encabezado, el gateway responde HTTP 400. Esto coincide con la cabecera que `ApiService.fetchProviderDetails` añade en la app.
+
+Se agregó `test/provider_detail_success_test.dart` con la forma exacta del payload QA y un cliente HTTP simulado. La prueba widget pasa **1/1** y verifica que la pantalla presenta Studio Ana, Balayage y su descripción, oculta el indicador de carga y consulta `/api/providers/14` con `X-App-Audience: client`. Esto demuestra el render de la pantalla con datos controlados, pero no sustituye el render nativo del APK ni confirma que un toque del App Link HTTPS haya navegado al perfil en Xiaomi.
+
+**Estado:** la integración API→widget está cubierta en test aislado; la evidencia física actual sigue inconclusa porque Chrome muestra otro origen. Continúan pendientes la observación en pantalla del enlace QA en el Xiaomi, los flujos interactivos de permisos y el recorrido de rutas privadas con sesión real controlada. No se modificó producción.
