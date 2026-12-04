@@ -251,3 +251,6 @@ Revalidación HTTP de Railway QA: `/`, `/main.dart.js` y `/.well-known/assetlink
 
 
 **Toque manual HTTPS Xiaomi (2026-12-04):** el usuario informa que al tocar la URL QA aparece el selector Android. La preferencia consultada por ADB continúa `Disabled`; todavía no se seleccionó GlowApp ni se comprobó apertura directa. Falta elegir GlowApp/«Siempre» si está disponible, repetir el toque y verificar el estado del dominio.
+
+
+**Aclaración de UI App Links Xiaomi (2026-12-04):** la ventana de `1 vínculo verificado` es informativa; su host aparece como `TextView` no interactivo y solo ofrece `Cancelar`. La opción de apertura está en la pantalla subyacente, que muestra `En un navegador`; cambiarla a GlowApp/esta aplicación es el paso que debe realizar el usuario. ADB sigue indicando host `Disabled`; no se forzó la preferencia.
