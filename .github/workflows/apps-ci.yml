@@ -554,18 +554,29 @@ jobs:
             --dart-define=APP_AUDIENCE=client
         working-directory: ${{ github.workspace }}
 
-      - name: Validate Android App Links host in the APK
+      - name: Validate Android App Links host and signing certificate
         if: steps.gs.outputs.ok == 'true'
         run: |
           set -euo pipefail
           apk="apps/glow_client/build/app/outputs/flutter-apk/app-release.apk"
           aapt="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
           dump="$RUNNER_TEMP/glow-client-android-manifest.txt"
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$dump"
           if ! grep -F 'android:host' "$dump" | grep -F "\"$APP_LINK_HOST\"" >/dev/null; then
             echo "::error::El APK no declara el host App Links esperado para $BUILD_CHANNEL."
             exit 1
           fi
+          raw_fingerprint="$("$apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+          if [[ ! "$raw_fingerprint" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "::error::No se pudo extraer la huella SHA-256 del APK firmado."
+            exit 1
+          fi
+          fingerprint="$(printf '%s' "$raw_fingerprint" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//')"
+          python3 apps/glow_client/tools/validate_assetlinks.py \
+            --assetlinks apps/glow_client/web/.well-known/assetlinks.json \
+            --fingerprint "$fingerprint" \
+            --package com.glowapp.glow_client
           echo "Host App Links del canal $BUILD_CHANNEL verificado en el APK."
         working-directory: ${{ github.workspace }}
 
