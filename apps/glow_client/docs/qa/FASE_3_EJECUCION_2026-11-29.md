@@ -479,3 +479,11 @@ En el Xiaomi, el APK existe en `/sdcard/Download/GlowApp-QA.apk`, pero `pm path 
 ### Contraste del intent-filter compilado — 2026-12-04
 
 Se inspeccionó el manifiesto binario del mismo APK QA que está en Descargas del Xiaomi. El filtro de enlaces HTTPS contiene `android:autoVerify=true` y el host exacto `glow-client-qa-qa-isolated.up.railway.app`, igual al sitio cuya declaración devuelve Google Digital Asset Links API. Esto descarta una discrepancia visible entre el host compilado, el dominio consultado y el JSON publicado. No explica por sí solo el estado `1024` en Android; permanece necesario comprobar la instalación en Xiaomi y obtener diagnóstico actualizado del verificador allí.
+
+### Revalidación visual web de rutas públicas — 2026-12-04
+
+En una pestaña IAB nueva contra Railway QA, las rutas de registro, login y recuperación de contraseña renderizaron sus formularios en captura visual. La ruta `/bienvenida-invitacion?codigo=QA-CHECK` mostró la invitación y el código; al pulsar «Continuar» la app navegó a `/home`. El registro y login permanecieron sin datos y no se enviaron formularios. La consola del navegador para la ruta de registro no registró errores ni advertencias en esta observación.
+
+**Corrección de interpretación:** el árbol de accesibilidad del navegador solo exponía «Enable accessibility», pero la captura visual mostraba la interfaz Flutter. Por ello, la observación anterior de «pantalla blanca» no queda reproducida por esta validación y el árbol accesible por sí solo no sustenta que la UI estuviera en blanco. La prueba se limita a este navegador IAB y a la vista visual; no demuestra render correcto en todos los navegadores ni cobertura adecuada de lector de pantalla.
+
+Al continuar desde la invitación, la pestaña llegó a Inicio y Perfil mostró una sesión que ya estaba presente en el contexto del navegador. No se introdujeron credenciales, no se editó el perfil y no se registraron identificadores personales en este informe. El origen de esa sesión no se determinó; este recorrido no se cuenta como prueba de autenticación QA controlada ni como evidencia de acceso aislado a datos QA. No se probaron decisiones de permisos en este navegador.
