@@ -737,6 +737,12 @@ Se agregó `test/provider_detail_success_test.dart` con la forma exacta del payl
 
 **Estado:** la integración API→widget está cubierta en test aislado; la evidencia física actual sigue inconclusa porque Chrome muestra otro origen. Continúan pendientes la observación en pantalla del enlace QA en el Xiaomi, los flujos interactivos de permisos y el recorrido de rutas privadas con sesión real controlada. No se modificó producción.
 
+### Verificación de `/my-bookings` sin sesión — 2026-12-04
+
+Se agregó `test/client_bookings_session_route_test.dart` para montar la pantalla real `ClientBookingsScreen` en la ruta `/my-bookings` en ambos estados. Resultado: **2/2 aprobadas** (`flutter test --no-pub test/client_bookings_session_route_test.dart`). Sin sesión, comprueba el mensaje de acceso y que no se solicita la lista. Con sesión simulada, comprueba la petición `/api/bookings/client`, el bearer token de prueba y `X-App-Audience: client`.
+
+Esta prueba cubre las dos ramas de la pantalla y el contrato HTTP con una sesión simulada; no prueba el deep link nativo en Android ni el inicio de sesión con una identidad QA real. La inspección visual del destino App Link y la sesión autenticada real permanecen pendientes en el Xiaomi.
+
 
 ### Reconsulta Android posterior - 2026-12-04
 
