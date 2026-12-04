@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from validate_assetlinks import certificate_fingerprint, validate
+from validate_assetlinks import certificate_fingerprint, validate, validate_fingerprint
 
 
 class ValidateAssetLinksTest(unittest.TestCase):
@@ -38,6 +38,32 @@ class ValidateAssetLinksTest(unittest.TestCase):
             ),
             self.fingerprint,
         )
+
+    def test_accepts_matching_apk_fingerprint(self):
+        self.write_declarations()
+        self.assertEqual(
+            validate_fingerprint(
+                self.assetlinks_path,
+                self.fingerprint.lower(),
+                "com.glowapp.glow_client",
+            ),
+            self.fingerprint,
+        )
+
+    def test_rejects_mismatched_apk_fingerprint(self):
+        self.write_declarations()
+        other_fingerprint = "00:" + ":".join(["00"] * 31)
+        with self.assertRaisesRegex(ValueError, "no declara la huella"):
+            validate_fingerprint(
+                self.assetlinks_path, other_fingerprint, "com.glowapp.glow_client"
+            )
+
+    def test_rejects_malformed_apk_fingerprint(self):
+        self.write_declarations()
+        with self.assertRaisesRegex(ValueError, "formato inválido"):
+            validate_fingerprint(
+                self.assetlinks_path, "not-a-fingerprint", "com.glowapp.glow_client"
+            )
 
     def test_rejects_certificate_not_declared(self):
         self.write_declarations("00:" + ":".join(["00"] * 31))
