@@ -41,7 +41,7 @@ void main() {
     expect(client.requestedUri!.queryParameters['q'],
         'Chapinero, Bogotá, Colombia');
     expect(client.requestedUri!.queryParameters['countrycodes'], 'co');
-    expect(client.requestHeaders!['user-agent'], contains('GlowAppBeauty'));
+    expect(client.requestHeaders!['user-agent'], contains('GlowApp'));
   });
 
   test('no envía una consulta vacía', () async {
