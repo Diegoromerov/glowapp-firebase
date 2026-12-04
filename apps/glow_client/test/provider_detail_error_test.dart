@@ -5,7 +5,8 @@ import 'package:glow_client/utils/provider_detail_error.dart';
 
 void main() {
   group('providerDetailLoadError', () {
-    test('treats a missing provider as not found, not as lost connectivity', () {
+    test('treats a missing provider as not found, not as lost connectivity',
+        () {
       final failure = providerDetailLoadError(Exception('No encontrado'));
 
       expect(failure.isNotFound, isTrue);
@@ -27,3 +28,4 @@ void main() {
     });
   });
 }
+
