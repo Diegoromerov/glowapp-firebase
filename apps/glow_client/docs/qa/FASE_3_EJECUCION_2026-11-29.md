@@ -715,3 +715,14 @@ Consulta de solo lectura al Redmi Note 14 (`auzdea6lvk5dojfu`): el paquete `com.
 Railway QA: deployment activo `44e7cd45-7bc5-48a3-aaa2-15010a1c5a9b` (`SUCCESS`, commit `76f2456`); los cinco servicios están en línea y la página raíz, `/provider-detail/14` y `/.well-known/assetlinks.json` responden HTTP 200. Son verificaciones de disponibilidad y asociación, no de la pantalla Flutter.
 
 **Estado:** la corrección pasa las pruebas focalizadas de rutas (42/42) y lógica simulada de permisos (15/15); la entrega Android del enlace se había confirmado anteriormente. Sigue pendiente la inspección visual de la ficha 14 abierta desde el Xiaomi y la matriz interactiva de permisos/rutas autenticadas descrita en el criterio de salida de Fase 3. No se modificaron permisos ni preferencias del teléfono; no se desplegó a producción.
+
+### Revalidación de guard de sesión y rutas privadas — 2026-12-04
+
+Desde `apps/glow_client` se ejecutó:
+
+```text
+flutter test --no-pub test/auth_gate_test.dart test/booking_tracking_ruta_test.dart test/profile_session_guard_test.dart test/session_cache_test.dart
+Resultado: 14/14 aprobadas (exit code 0).
+```
+
+Esto verifica en pruebas aisladas el gate sin sesión, el destino `/booking-tracking`, la validación de expiración de sesión y la caché de sesión. No equivale a recorrer los mismos flujos con una identidad QA en una sesión real de Android; esa fila de la matriz sigue pendiente.
