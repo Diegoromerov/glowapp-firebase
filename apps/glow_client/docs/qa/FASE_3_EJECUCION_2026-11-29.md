@@ -689,3 +689,29 @@ Se instaló el APK de la corrida `47418088523` en el AVD `Medium_Phone_API_35`. 
 En el AVD, el estado del host pasó de código específico `1024` a `none` tras restablecer e invocar el verificador Android (`pm reset-app-links` y `pm verify-app-links --re-verify`). Connectivity informa Wi-Fi `VALIDATED`, pero el estado seguía `none` en la consulta posterior y el proceso de emulación dejó de responder a ADB durante la revisión. El AVD QA se cerró; no se modificaron preferencias/permisos ni se lanzó un enlace en el Xiaomi. La ventana del emulador no admitió captura o interacción de escritorio.
 
 **Lectura:** la declaración del dominio y el certificado pasan la consulta de Digital Asset Links; el verificador del AVD no completó el resultado. La verificación de runtime de la ficha sigue pendiente; el resultado del AVD no invalida la asociación `verified` que ya se observó en el Xiaomi.
+
+### Revalidación de enlace y pruebas focalizadas — 2026-12-04
+
+Se reejecutó desde `apps/glow_client`:
+
+```text
+flutter test --no-pub test/deep_link_service_test.dart test/ruta_arranque_test.dart test/routes_contract_test.dart test/provider_detail_error_test.dart
+Resultado: 42/42 aprobadas (exit code 0).
+```
+
+La cobertura valida el parser de enlaces fríos/calientes, la preservación de `/provider-detail/{id}` ante el fragmento `#/home`, la clasificación pública de la ficha, el contrato de rutas y los errores de carga. No valida la navegación real del `Navigator` sobre el APK ni el render final en el Xiaomi.
+
+Desde `packages/glow_core` también se reejecutaron las suites de ubicación, consentimiento/privacidad biométrica y mensajes de permisos:
+
+```text
+flutter test --no-pub test/services/ubicacion_dispositivo_test.dart test/services/biometric_privacy_timeout_test.dart test/services/biometric_consent_fail_closed_test.dart test/permisos_test.dart
+Resultado: 15/15 aprobadas (exit code 0).
+```
+
+Estas pruebas validan la lógica simulada de permisos y los estados de consentimiento, pero no disparan los cuadros nativos de Android ni verifican la recuperación desde Ajustes en el Xiaomi.
+
+Consulta de solo lectura al Redmi Note 14 (`auzdea6lvk5dojfu`): el paquete `com.glowapp.glow_client` está instalado (`versionCode=1`), y `pm get-app-links` devuelve el host `glow-client-qa-qa-isolated.up.railway.app` como `verified`. En la consulta posterior, la actividad en primer plano era TikTok; el buffer acotado de logcat no contenía el dominio ni la ruta `/provider-detail/14`. Esto no contradice que el usuario informara que abrió el enlace, pero tampoco permite atribuir a esa ruta la actividad actualmente observada ni conocer qué pantalla renderizó.
+
+Railway QA: deployment activo `44e7cd45-7bc5-48a3-aaa2-15010a1c5a9b` (`SUCCESS`, commit `76f2456`); los cinco servicios están en línea y la página raíz, `/provider-detail/14` y `/.well-known/assetlinks.json` responden HTTP 200. Son verificaciones de disponibilidad y asociación, no de la pantalla Flutter.
+
+**Estado:** la corrección pasa las pruebas focalizadas de rutas (42/42) y lógica simulada de permisos (15/15); la entrega Android del enlace se había confirmado anteriormente. Sigue pendiente la inspección visual de la ficha 14 abierta desde el Xiaomi y la matriz interactiva de permisos/rutas autenticadas descrita en el criterio de salida de Fase 3. No se modificaron permisos ni preferencias del teléfono; no se desplegó a producción.
