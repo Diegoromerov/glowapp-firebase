@@ -736,3 +736,8 @@ Se comprobó de nuevo el artefacto remoto: `/.well-known/assetlinks.json` y `/pr
 Se agregó `test/provider_detail_success_test.dart` con la forma exacta del payload QA y un cliente HTTP simulado. La prueba widget pasa **1/1** y verifica que la pantalla presenta Studio Ana, Balayage y su descripción, oculta el indicador de carga y consulta `/api/providers/14` con `X-App-Audience: client`. Esto demuestra el render de la pantalla con datos controlados, pero no sustituye el render nativo del APK ni confirma que un toque del App Link HTTPS haya navegado al perfil en Xiaomi.
 
 **Estado:** la integración API→widget está cubierta en test aislado; la evidencia física actual sigue inconclusa porque Chrome muestra otro origen. Continúan pendientes la observación en pantalla del enlace QA en el Xiaomi, los flujos interactivos de permisos y el recorrido de rutas privadas con sesión real controlada. No se modificó producción.
+
+
+### Reconsulta Android posterior - 2026-12-04
+
+La consulta de solo lectura mas reciente al Redmi Note 14 (`auzdea6lvk5dojfu`) devuelve el host QA `verified`, `Verification link handling allowed: true` y `Selection state: Enabled` para `glow-client-qa-qa-isolated.up.railway.app`. Sin embargo, la actividad en primer plano es TikTok y el buffer acotado de los ultimos 2000 registros de logcat no contiene el host QA ni `/provider-detail/14`. No se lanzo un intent, no se abrio la app ni se alteraron ajustes/permisos. Esto confirma la configuracion de App Links de Android, pero no una apertura reciente ni el render de Studio Ana. Railway QA conserva `glow-client-qa` Online con deployment `SUCCESS` y sin trabajo pendiente.
