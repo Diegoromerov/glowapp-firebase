@@ -444,3 +444,10 @@ Al abrir el Cliente en el emulador Android 15, Android registró `ANR in com.glo
 - El Xiaomi conectado (`24117RN76L`, Android 16) conserva `/sdcard/Download/GlowApp-QA.apk` (126.450.218 bytes). `pm path com.glowapp.glow_client` no devolvió ruta: el paquete sigue sin instalarse. No se reintentó la instalación por ADB ni se eludió el aviso del sistema; queda abrir Files/Archivos → Descargas → `GlowApp-QA.apk` y confirmar la instalación en el teléfono.
 
 **Estado:** Fase 3 continúa parcial. La prueba física de rutas, App Links y permisos está bloqueada hasta instalar el APK; la causa de la pantalla blanca web aún no está aislada y requiere comparación en un navegador externo. Producción no se modificó.
+
+
+### Seguimiento de la pantalla web en blanco: revisión estática — 2026-12-04
+
+La inspección del código en la revisión del PR confirma que `runApp` se ejecuta después de una cadena de inicialización asíncrona: Firebase, preferencia de audiencia, hidratación de sesión, migración de identidad local, migración de reserva pendiente, carga/arranque de Crash Reporting, carga de consentimiento de Analytics y, si existe token, lectura del token antes del registro de push. Varias etapas consultan `SharedPreferences` o `flutter_secure_storage`; la hidratación de sesión limita su espera a 4 segundos, pero las migraciones y la ruta de carga/guardado del almacén de Crash Reporting no muestran un timeout explícito. La configuración web de `flutter_secure_storage` declara IndexedDB (`dbName: FlutterEncryptedStorage`).
+
+Esta cadena es una **causa candidata**, no una causa raíz demostrada: el aviso `app/idb-open: The connection was closed` aparece en la consola Firebase del navegador integrado, pero no hay trazas por etapa que demuestren cuál `await` se demora ni que ese aviso sea el mismo acceso de almacenamiento. No se cambió el código. Para aislarlo falta repetir en un navegador externo estable y medir cada etapa previa a `runApp`; el resultado no se generaliza a Chrome ni a usuarios hasta esa comprobación.
