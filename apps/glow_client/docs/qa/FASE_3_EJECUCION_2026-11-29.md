@@ -626,3 +626,10 @@ En la pestaña web existente de QA se observó `/#/ruta-inexistente-qa`. La app 
 Lectura de solo consulta del dispositivo `24117RN76L`: `com.glowapp.glow_client` está instalado como versión `1.0.0`; su certificado SHA-256 coincide con el anunciado por QA (`7F:26:…:47:5A`). Android informa el host QA en `verified`, pero la preferencia de usuario está `Disabled`. `pm resolve-activity` resuelve la URL HTTPS `/provider-detail/42` a `ResolverActivity` (`match=0x0`), mientras `glowapp://provider-detail/42` resuelve a `MainActivity` (`match=0x208000`, default). `POST_NOTIFICATIONS`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `CAMERA` y `RECORD_AUDIO` están `granted=false`. No se cambió la preferencia ni se concedieron permisos; no se lanzó el intent porque el teléfono tenía una app ajena a QA en primer plano.
 
 **Lectura del resultado:** el registro Android del esquema propio está bien y la asociación del dominio fue verificada, pero la preferencia elegida por el usuario bloquea la entrega directa HTTPS. ADB no sustituye el gesto de activar «Abrir enlaces compatibles» ni el toque real del enlace; la prueba manual sigue pendiente.
+
+
+### Instalación del APK más reciente en Xiaomi — 2026-12-04
+
+Con el dispositivo `24117RN76L` conectado y tras autorización previa para instalar/probar, `adb install -r GlowApp-QA.apk` devolvió `Success`. La extracción de solo lectura del `base.apk` instalado produjo SHA-256 `3B49E8547B867B1F8D04E0FB5355999654D0F885B0F897CF421BDE97004B0420`, idéntico al APK de GitHub Actions; `lastUpdateTime` del paquete es `2026-12-04 04:14:04`. No se abrió la app, no se inició una URL ni se cambiaron ajustes/permisos.
+
+Después de instalar, Android conserva el host QA `verified`, pero la elección del usuario `Disabled`. La resolución consultada sigue mostrando `ResolverActivity` para HTTPS y `MainActivity` como predeterminada para `glowapp://`. `POST_NOTIFICATIONS`, ubicación, cámara y micrófono permanecen denegados. La actualización asegura que la siguiente prueba manual use el artefacto exacto de la corrida `47300939760`; aún falta activar manualmente «Abrir enlaces compatibles» y observar el toque del URL.

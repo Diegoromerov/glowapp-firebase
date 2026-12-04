@@ -245,3 +245,6 @@ Revalidación HTTP de Railway QA: `/`, `/main.dart.js` y `/.well-known/assetlink
 
 
 **Reconsulta ADB Xiaomi (2026-12-04):** el paquete Cliente `1.0.0` está instalado y su certificado coincide con QA; Android declara host HTTPS `verified`, pero selección usuario `Disabled`. La URL HTTPS resuelve a `ResolverActivity`; `glowapp://provider-detail/42` resuelve a `MainActivity`. Ubicación, cámara, micrófono y notificaciones siguen denegados. No se alteraron ajustes ni permisos; queda el toque manual para habilitar enlaces y ejercitar capacidades.
+
+
+**Instalación controlada Xiaomi (2026-12-04):** con autorización previa, `adb install -r` actualizó el paquete QA; hash del `base.apk` extraído `3B49E8547B867B1F8D04E0FB5355999654D0F885B0F897CF421BDE97004B0420` coincide con el artefacto CI. La app no se abrió ni se cambiaron preferencias/permisos. El dominio continúa `verified`, selección de usuario `Disabled`; HTTPS resuelve a ResolverActivity y esquema propio a MainActivity. Restan el gesto manual y el toque del enlace.
