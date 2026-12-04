@@ -606,3 +606,11 @@ La Fase 3 sigue **PARCIAL** por las interacciones Android/web pendientes: activa
 #### Despliegue QA y verificación del artefacto — 2026-12-04
 
 Railway `qa-isolated` desplegó el commit `4de1e52af11162fcf20edae09b87e30e04e85aed` en deployment `e83fb59b-e9a4-4b78-af04-e0cb2d5deac0`, estado **SUCCESS**. GET de solo lectura a la raíz y `/main.dart.js` devolvió HTTP 200; el bundle (5,515,060 bytes) contiene el texto `OpenStreetMap contributors`, el dominio `openstreetmap.org` y la ruta `copyright`. Esto prueba que el cambio quedó incluido en el artefacto QA; todavía falta observarlo en pantalla y probar el toque al enlace desde Android. No se modificó producción.
+
+### Artefacto Android QA para validación manual — 2026-12-04
+
+GitHub Actions [47300939760](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/47300939760), ejecutado sobre `a8a91b3e358c97205f7b5d0fbeb244d27ac5d0fd` con `app=cliente`, `plataforma=android`, `canal=staging` y `deploy=false`, terminó **SUCCESS**. Analyze & Tests, build APK Release, validador de App Links (host y certificado) y subida de artefacto pasaron; los jobs de deploy y build no seleccionados fueron omitidos.
+
+El artefacto `glow-client-apk` se descargó como `GlowApp-QA.apk` (126.614.266 bytes). `apksigner verify` aprobó la firma v2; el certificado QA (`CN=GlowApp QA Client`) tiene SHA-256 `7F:26:36:DE:07:45:F9:AF:03:F5:10:DB:0B:C8:9E:8F:3E:03:6F:16:C6:CC:F1:5D:25:45:DA:0D:70:23:47:5A`, coincidente con el `assetlinks.json` QA observado. SHA-256 del archivo APK: `3B49E8547B867B1F8D04E0FB5355999654D0F885B0F897CF421BDE97004B0420`. El archivo quedó disponible en el equipo de auditoría bajo `D:\CodexWork\apk-qa\phase3-attribution\GlowApp-QA.apk` para instalación controlada.
+
+**Resultado:** el artefacto quedó listo, pero no prueba el runtime del teléfono. Sigue pendiente activar «Abrir enlaces compatibles» en el Xiaomi y tocar el enlace QA para registrar el destino observado. También faltan decisiones de permisos en contexto y rutas privadas con sesión controlada. No se desplegó a producción.
