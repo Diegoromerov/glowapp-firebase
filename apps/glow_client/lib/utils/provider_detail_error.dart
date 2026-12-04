@@ -1,3 +1,5 @@
+import 'package:glow_core/glow_core.dart' show mensajeHumano;
+
 class ProviderDetailLoadError {
   const ProviderDetailLoadError({
     required this.title,
@@ -11,10 +13,22 @@ class ProviderDetailLoadError {
 }
 
 ProviderDetailLoadError providerDetailLoadError(Object error) {
-  return const ProviderDetailLoadError(
-    title: 'Sin Conexión a Internet',
-    message:
-        'No pudimos cargar la información del profesional. Verifica tu conexión e intenta de nuevo.',
+  final normalized = error.toString().toLowerCase();
+  final isNotFound = normalized.contains('404') ||
+      normalized.contains('no encontrado') ||
+      normalized.contains('not found');
+
+  if (isNotFound) {
+    return const ProviderDetailLoadError(
+      title: 'Profesional no encontrado',
+      message: 'No encontramos este profesional.',
+      isNotFound: true,
+    );
+  }
+
+  return ProviderDetailLoadError(
+    title: 'No pudimos cargar el perfil',
+    message: mensajeHumano(error),
     isNotFound: false,
   );
 }
