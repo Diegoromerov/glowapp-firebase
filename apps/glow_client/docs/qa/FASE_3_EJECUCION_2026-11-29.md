@@ -378,24 +378,33 @@ El Xiaomi sigue conectado y conserva `/sdcard/Download/GlowApp-QA.apk`, pero `pm
 
 El plan pide una matriz ruta × plataforma × sesión y otra permiso × decisión × alternativa. La siguiente separación registra las aserciones de código y prueba, junto a lo que sigue sin recorrido en dispositivo.
 
-#### Matriz de rutas y sesión
+#### Matriz ruta × plataforma × sesión
 
-| Caso | Contrato cubierto por tests | Evidencia dinámica/plataforma |
-|---|---|---|
-| Inicio sin URI | `ruta_arranque_test.dart`: sin ruta se abre el inicio. | Android emulator: MainActivity abre; destino Flutter y sesión no se comprobaron visualmente. Xiaomi pendiente de instalación. |
-| Acceso y registro | `deep_link_service_test.dart` y `ruta_arranque_test.dart`: enlaces a autenticación y registro limpio se traducen a rutas públicas. | Sin recorrido interactivo en web ni móvil. |
-| Invitación | Tests verifican que el código sobrevive en el enlace móvil, el fragmento web y `/register?ref=`. | Sin alta interactiva ni validación de sesión invitada en plataforma. |
-| Prestador | Tests cubren ruta limpia, esquema propio, query y fragmento web; una ficha pública no debe exigir sesión. | El host HTTPS no se asocia con la app en el emulador: estado Android `1024`, el enlace abre Chrome. Xiaomi pendiente. |
-| Seguimiento de cita | Tests comprueban destino según ID y descartan enlaces sin ID; datos personales requieren sesión. | Sin sesión real QA ni destino inspeccionado en pantalla. |
-| Enlace desconocido/retirado | Tests verifican que se ignora con seguridad y no expulsa al usuario. | Falta probar con sesión presente/ausente en web y Android. |
+| Ruta/caso | Estado de sesión | Web | Android emulator | Xiaomi | iOS |
+|---|---|---|---|---|---|
+| Inicio sin URI | Sin sesión | Test de arranque: abre inicio; UI de navegador pendiente. | MainActivity inicia; destino Flutter y pantalla no verificados. | N/V: app no instalada. | Condicional a que iOS sea canal de distribución. |
+| Login/registro | Sin sesión | Tests cubren rutas públicas y registro limpio; recorrido visual pendiente. | Ruta visual no probada. | N/V: app no instalada. | Condicional. |
+| Login/registro | Sesión presente | Destino de sesión no probado en navegador. | N/V. | N/V: app no instalada. | Condicional. |
+| Invitación | Sin sesión | Tests conservan código por URL limpia y fragmento web; UI pendiente. | N/V; no se comprobó el destino de la invitación. | N/V: app no instalada. | Condicional. |
+| Invitación | Sesión presente | Comportamiento con sesión activa N/V. | N/V. | N/V: app no instalada. | Condicional. |
+| Ficha de prestador | Sin sesión | Tests: ruta limpia, esquema propio, query y fragmento; ficha pública. | HTTPS no abre la app: Android da estado `1024` y resuelve a Chrome. Esquema propio no probado en runtime. | N/V: app no instalada. | Condicional. |
+| Ficha de prestador | Sesión presente | Test declara ficha pública; flujo de sesión real N/V. | N/V. | N/V: app no instalada. | Condicional. |
+| Seguimiento de cita con ID | Sin sesión | Test mapea ID; los datos personales requieren sesión. | N/V en pantalla. | N/V: app no instalada. | Condicional. |
+| Seguimiento de cita con ID | Sesión presente | Destino con sesión autenticada N/V. | N/V. | N/V: app no instalada. | Condicional. |
+| Enlace desconocido/retirado | Sin sesión | Tests verifican ignorar enlace y no romper la app; navegador no probado. | N/V. | N/V: app no instalada. | Condicional. |
+| Enlace desconocido/retirado | Sesión presente | Tests verifican que el enlace no expulsa al usuario; navegador no probado. | N/V. | N/V: app no instalada. | Condicional. |
 
-#### Matriz de permisos y alternativa
+La matriz recoge contratos de `deep_link_service_test.dart`, `ruta_arranque_test.dart` y `routes_contract_test.dart`; no presenta sus aserciones como recorridos visuales. La suite focalizada completa fue 59/59 aprobada. En el emulador, el único recorrido runtime observado es el inicio de MainActivity y la resolución fallida del enlace HTTPS QA.
 
-| Capacidad | Contexto de solicitud en código | Alternativa/estado revisado | Recorrido real |
-|---|---|---|---|
-| Ubicación | Al cargar prestadores se consulta permiso existente; el botón «Mi ubicación» solicita permiso por gesto. | Si falta permiso, la búsqueda conserva centro y entrada manual; web no dispara prompt en carga. | No se probaron aceptar, rechazar, denegar permanentemente ni recuperar desde ajustes. |
-| Notificaciones | Inicio/login/registro llaman `PushService.iniciar()` con `solicitarPermiso=false`; el botón en Ajustes sí lo solicita. | Código omite registro si no está autorizado y explica cómo revisar el permiso. | No se activó el botón ni se probaron las respuestas del SO/navegador. |
-| Cámara | `CaptureScreen` verifica consentimiento biométrico antes de inicializar cámara; el controlador usa `enableAudio: false`. | Sin consentimiento, muestra explicación y no toca la cámara. | Prompt, rechazo, denegación permanente y recuperación pendientes en Xiaomi; también falta comprobar cámara sin hardware. |
-| Biometría local | Activación explícita desde Ajustes; exige biometría enrolada y verifica antes de guardar la preferencia. | Si no hay biometría disponible, no habilita el acceso. | Sin huella/rostro QA enrolado en el emulador y sin recorrido físico. |
+#### Matriz permiso × decisión × alternativa
+
+| Capacidad | Contexto/alternativa revisados en código | Aceptar | Rechazar | Denegación permanente | Recuperar en Ajustes |
+|---|---|---|---|---|---|
+| Ubicación | La carga de prestadores consulta el permiso existente; «Mi ubicación» solicita por gesto. Sin permiso se conserva centro y búsqueda manual. | N/V dinámico | N/V dinámico | N/V dinámico | N/V dinámico |
+| Notificaciones | Inicio/login/registro no solicitan; el botón en Ajustes sí. Si no se autoriza, se omite el registro push. | N/V dinámico | N/V dinámico | N/V dinámico | N/V dinámico |
+| Cámara | `CaptureScreen` revisa consentimiento antes de iniciar cámara; sin consentimiento explica y sale. `enableAudio: false`. | N/V dinámico | N/V dinámico | N/V dinámico | N/V dinámico |
+| Biometría local | Opt-in explícito en Ajustes; exige biometría disponible y autenticación exitosa antes de guardar preferencia. | N/V dinámico | N/V dinámico | N/V dinámico | N/V dinámico |
+
+En Android emulator, AppOps mostró ubicación, notificaciones, cámara y micrófono sin conceder después del arranque; esto acredita solo el estado inicial. No se verificaron los diálogos ni las alternativas después de una decisión. No se ejecutó prueba biométrica; el estado de enrolamiento del emulador no se comprobó. iOS queda condicionado a confirmar que sea canal de distribución.
 
 El emulador muestra permisos peligrosos sin conceder tras abrir la app, pero ese estado inicial no demuestra el comportamiento de aceptación/rechazo. El APK sigue en Descargas del Xiaomi; el paquete no aparece instalado. iOS queda condicionado a que forme parte del canal de distribución.
