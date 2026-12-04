@@ -465,8 +465,7 @@ Railway glowapp-qa-audit / qa-isolated no tiene cambios staged ni trabajo pendie
 
 ### Alcance de la prueba automática de permisos web — 2026-12-04
 
-La inspección de apps/glow_client/tools/test_permissions_policy.py muestra que el test solo lee apps/glow_client/firebase.json y valida los valores de Permissions-Policy para microphone=(self), camera=(self) y geolocation=(self). No ejecuta Flutter ni solicita permisos; tampoco cubre aceptación, rechazo, denegación permanente, recuperación desde ajustes ni permisos Android/iOS. Por tanto, ese test sirve como gate de encabezado web y no como evidencia de que los flujos de permisos funcionen en runtime. Las comprobaciones de decisión y alternativa permanecen pendientes en navegador/dispositivo.
-
+El test `apps/glow_client/tools/test_permissions_policy.py` verifica ahora la política en `firebase.json` y `nginx.conf`; Railway QA responde HTTP 200 e incluye el encabezado esperado. No solicita permisos ni cubre aceptación, rechazo, denegación permanente, recuperación desde ajustes o permisos Android/iOS. Por tanto, confirma la política HTTP publicada, pero no prueba los flujos de decisión y alternativa en runtime. Las comprobaciones de decisiones permanecen pendientes en navegador/dispositivo.
 
 ### Revalidación de certificado y Digital Asset Links de Railway QA — 2026-12-04
 
@@ -501,3 +500,9 @@ Railway `qa-isolated` desplegó el commit `d23026713b4ec8d4d25fdc83f2bca9d9e8103
 Con temporales de Flutter dirigidos a `D:\CodexWork\flutter-temp` para no depender del espacio limitado en C:, se ejecutaron `test/deep_link_service_test.dart`, `test/routes_contract_test.dart` y `test/provider_detail_error_test.dart`: **33/33 pruebas aprobadas**. Las suites cubren aceptación por canal, enlaces de prestador/reserva/invitación/autenticación, enlaces desconocidos, destinos registrados y los mensajes de error 404 frente a error de transporte. La prueba automatizada no sustituye el recorrido Android con el instalador, App Links runtime ni decisiones de permisos.
 
 Reconsulta ADB 2026-12-04: el Xiaomi Android 16 sigue conectado (`24117RN76L`), pero `pm path com.glowapp.glow_client` no devolvió paquete instalado. La APK QA sigue requiriendo que el usuario acepte la instalación desde Archivos/Descargas; hasta entonces no se ejecutan pruebas físicas ni se concede permiso alguno.
+
+### Permissions-Policy en Railway QA — 2026-12-04
+
+La inspección de respuesta HEAD de `https://glow-client-qa-qa-isolated.up.railway.app/` confirmó HTTP 200 y el encabezado `Permissions-Policy: geolocation=(self), camera=(self), microphone=(self), payment=(self)`. El hallazgo era una diferencia de canal: el valor ya estaba en `firebase.json` para Firebase Hosting, pero el Dockerfile de Railway usa Nginx y su configuración carecía del header.
+
+Se agregó el mismo encabezado a `apps/glow_client/nginx.conf` y se extendió `tools/test_permissions_policy.py` para verificar ambos canales. El test Python pasó. Railway `qa-isolated` desplegó el commit `2b5ae308e7b5df8825f0a8e3752f399a7217711d` (deployment `c2ab0c42-7456-40b4-9326-339d76518aa2`) en SUCCESS; los cinco servicios están Online y sin issues. La respuesta HTTP live incluye el header esperado. Esto valida la política publicada, no la aceptación/rechazo de permisos por el navegador ni los permisos nativos Android.
