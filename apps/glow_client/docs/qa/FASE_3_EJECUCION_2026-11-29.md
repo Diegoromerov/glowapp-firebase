@@ -619,3 +619,10 @@ El artefacto `glow-client-apk` se descargó como `GlowApp-QA.apk` (126.614.266 b
 ### Inspección visual de ruta desconocida — 2026-12-04
 
 En la pestaña web existente de QA se observó `/#/ruta-inexistente-qa`. La app renderizó la interfaz del mapa de inicio, sin pantalla blanca ni error visible, mientras la URL conservó el fragmento desconocido. La sesión de esa pestaña no se pudo establecer de forma independiente y el plan no fija si ese fallback silencioso a Inicio es el resultado esperado. Se registra como comportamiento observado, no como aceptación de la ruta ni como prueba de sesión ausente/presente. Falta decidir el contrato de fallback y revalidarlo con un contexto de sesión controlado.
+
+
+### Estado ADB del Xiaomi conectado — 2026-12-04
+
+Lectura de solo consulta del dispositivo `24117RN76L`: `com.glowapp.glow_client` está instalado como versión `1.0.0`; su certificado SHA-256 coincide con el anunciado por QA (`7F:26:…:47:5A`). Android informa el host QA en `verified`, pero la preferencia de usuario está `Disabled`. `pm resolve-activity` resuelve la URL HTTPS `/provider-detail/42` a `ResolverActivity` (`match=0x0`), mientras `glowapp://provider-detail/42` resuelve a `MainActivity` (`match=0x208000`, default). `POST_NOTIFICATIONS`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `CAMERA` y `RECORD_AUDIO` están `granted=false`. No se cambió la preferencia ni se concedieron permisos; no se lanzó el intent porque el teléfono tenía una app ajena a QA en primer plano.
+
+**Lectura del resultado:** el registro Android del esquema propio está bien y la asociación del dominio fue verificada, pero la preferencia elegida por el usuario bloquea la entrega directa HTTPS. ADB no sustituye el gesto de activar «Abrir enlaces compatibles» ni el toque real del enlace; la prueba manual sigue pendiente.

@@ -242,3 +242,6 @@ Revalidación HTTP de Railway QA: `/`, `/main.dart.js` y `/.well-known/assetlink
 
 
 **Observación visual de ruta desconocida (2026-12-04):** `/#/ruta-inexistente-qa` en QA mostró el mapa de inicio, sin blanco ni error visible, pero mantuvo el fragmento desconocido. No se pudo atribuir la sesión del navegador ni hay criterio de aceptación definido para ese fallback; se mantiene como observado/pendiente, no aprobado.
+
+
+**Reconsulta ADB Xiaomi (2026-12-04):** el paquete Cliente `1.0.0` está instalado y su certificado coincide con QA; Android declara host HTTPS `verified`, pero selección usuario `Disabled`. La URL HTTPS resuelve a `ResolverActivity`; `glowapp://provider-detail/42` resuelve a `MainActivity`. Ubicación, cámara, micrófono y notificaciones siguen denegados. No se alteraron ajustes ni permisos; queda el toque manual para habilitar enlaces y ejercitar capacidades.
