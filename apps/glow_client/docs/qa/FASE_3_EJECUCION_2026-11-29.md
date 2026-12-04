@@ -633,3 +633,10 @@ Lectura de solo consulta del dispositivo `24117RN76L`: `com.glowapp.glow_client`
 Con el dispositivo `24117RN76L` conectado y tras autorización previa para instalar/probar, `adb install -r GlowApp-QA.apk` devolvió `Success`. La extracción de solo lectura del `base.apk` instalado produjo SHA-256 `3B49E8547B867B1F8D04E0FB5355999654D0F885B0F897CF421BDE97004B0420`, idéntico al APK de GitHub Actions; `lastUpdateTime` del paquete es `2026-12-04 04:14:04`. No se abrió la app, no se inició una URL ni se cambiaron ajustes/permisos.
 
 Después de instalar, Android conserva el host QA `verified`, pero la elección del usuario `Disabled`. La resolución consultada sigue mostrando `ResolverActivity` para HTTPS y `MainActivity` como predeterminada para `glowapp://`. `POST_NOTIFICATIONS`, ubicación, cámara y micrófono permanecen denegados. La actualización asegura que la siguiente prueba manual use el artefacto exacto de la corrida `47300939760`; aún falta activar manualmente «Abrir enlaces compatibles» y observar el toque del URL.
+
+
+### Toque manual App Link HTTPS en Xiaomi — 2026-12-04
+
+Después de abrir la pantalla de Ajustes de enlaces predeterminados, el usuario tocó el enlace QA `https://glow-client-qa-qa-isolated.up.railway.app/provider-detail/42` y observó el selector Android. ADB consultado después del reporte aún muestra el host QA como `verified`, selección `Disabled` y la página `InstalledAppOpenByDefaultActivity` en primer plano. El esquema propio `glowapp://` sigue resolviendo a `MainActivity`. No se eligió ninguna opción desde ADB ni se declaró éxito de App Links HTTPS.
+
+**Siguiente paso:** el usuario debe seleccionar GlowApp en el selector y, si ofrece «Siempre», elegirla; después se repite el enlace y se registra si abre directo. La decisión se verifica con `pm get-app-links` antes de actualizar el estado de la matriz.
