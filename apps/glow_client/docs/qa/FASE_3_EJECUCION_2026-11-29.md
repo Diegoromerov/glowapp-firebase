@@ -431,3 +431,7 @@ El emulador muestra permisos peligrosos sin conceder tras abrir la app, pero ese
 ### Instalación QA en Xiaomi — 2026-12-03
 
 El dispositivo `24117RN76L` está conectado por ADB. Se confirmó que `/sdcard/Download/GlowApp-QA.apk` existe (126.450.218 bytes) y que el paquete `com.glowapp.glow_client` aún no está instalado. Se extrajo una copia local del APK para la instalación por ADB; Android respondió `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`. No se eludió la restricción y no se instaló la aplicación. Para continuar, el usuario debe abrir Archivos → Descargas → `GlowApp-QA.apk` y aceptar la instalación/permiso solicitado por Android. Hasta entonces, los recorridos de App Links y permisos en Xiaomi siguen N/V.
+
+### Observación del emulador Android — 2026-12-03
+
+Al intentar reabrir el Cliente en el emulador Android 15 ya conectado, la pantalla alcanzó a mostrar el formulario de registro, cubierta por el aviso del sistema «System UI isn't responding». La jerarquía de UI confirmó el diálogo del sistema; no se atribuye a un fallo de GlowApp. Tras esperar, el aviso persistió. Se reinició únicamente el emulador QA; posteriormente `sys.boot_completed` quedó vacío, `pm list packages` y `dumpsys activity` informaron que los servicios `package` y `activity` no estaban disponibles. La interacción dinámica en el emulador queda N/V hasta que Android arranque completamente. No se concedió ningún permiso ni se completó registro o autenticación durante este intento.
