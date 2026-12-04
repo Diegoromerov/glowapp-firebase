@@ -739,9 +739,9 @@ Se agregó `test/provider_detail_success_test.dart` con la forma exacta del payl
 
 ### Verificación de `/my-bookings` sin sesión — 2026-12-04
 
-Se agregó `test/client_bookings_session_route_test.dart` para montar la pantalla real `ClientBookingsScreen` en la ruta `/my-bookings` en ambos estados. Resultado: **2/2 aprobadas** (`flutter test --no-pub test/client_bookings_session_route_test.dart`). Sin sesión, comprueba el mensaje de acceso y que no se solicita la lista. Con sesión simulada, comprueba la petición `/api/bookings/client`, el bearer token de prueba y `X-App-Audience: client`.
+Se agregaron `test/client_bookings_session_route_test.dart` y `test/deep_link_host_session_test.dart` para verificar las rutas de citas y el `DeepLinkHost`. Resultado combinado: **4/4 aprobadas** (`flutter test --no-pub test/deep_link_host_session_test.dart test/client_bookings_session_route_test.dart`). Un enlace privado sin sesión redirige a login; con sesión simulada conserva el ID de reserva y abre su ruta. `/my-bookings` sin sesión muestra el acceso a login y no solicita citas; con sesión simulada pide `/api/bookings/client` con bearer token de prueba y `X-App-Audience: client`.
 
-Esta prueba cubre las dos ramas de la pantalla y el contrato HTTP con una sesión simulada; no prueba el deep link nativo en Android ni el inicio de sesión con una identidad QA real. La inspección visual del destino App Link y la sesión autenticada real permanecen pendientes en el Xiaomi.
+Estas pruebas verifican la navegación del host y el contrato de pantalla/API bajo estados de sesión controlados; no prueban el inicio de sesión con identidad QA real ni el render Android del App Link. La inspección visual del destino en Xiaomi y la sesión autenticada real permanecen pendientes.
 
 
 ### Reconsulta Android posterior - 2026-12-04
