@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'package:glow_core/glow_core.dart';
+import '../services/address_geocoder.dart';
 import '../utils/home_ranking.dart';
 import '../utils/map_clustering.dart';
 import '../widgets/home_results_sheet.dart';
@@ -20,6 +21,8 @@ import '../services/deep_link_service.dart';
 import 'package:glow_core/glowguide/config/client_guide.dart';
 import '../widgets/chip_club.dart';
 import '../arranque_ruta.dart';
+
+enum _LocationHelpChoice { dismiss, openSettings, enterAddress }
 
 class ProvidersScreen extends StatefulWidget {
   const ProvidersScreen({super.key});
@@ -391,10 +394,14 @@ class _ProvidersScreenState extends State<ProvidersScreen>
 
       case EstadoUbicacion.denegada:
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
               'Sin acceso a tu ubicación. Puedes escribir tu dirección para '
               'buscar cerca de ti.',
+            ),
+            action: SnackBarAction(
+              label: 'Escribir dirección',
+              onPressed: _showManualLocationPicker,
             ),
           ),
         );
@@ -402,9 +409,13 @@ class _ProvidersScreenState extends State<ProvidersScreen>
 
       case EstadoUbicacion.noDisponible:
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
               'No pudimos obtener tu ubicación. Busca por dirección o barrio.',
+            ),
+            action: SnackBarAction(
+              label: 'Escribir dirección',
+              onPressed: _showManualLocationPicker,
             ),
           ),
         );
@@ -419,18 +430,24 @@ class _ProvidersScreenState extends State<ProvidersScreen>
     required String textoAccion,
     required Future<bool> Function() alAccionar,
   }) async {
-    final abrirAjustes = await showDialog<bool>(
+    final decision = await showDialog<_LocationHelpChoice>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(titulo),
         content: Text(mensaje),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.pop(ctx, _LocationHelpChoice.dismiss),
             child: const Text('Ahora no'),
           ),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(ctx, _LocationHelpChoice.enterAddress),
+            child: const Text('Escribir dirección'),
+          ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () =>
+                Navigator.pop(ctx, _LocationHelpChoice.openSettings),
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primary),
             child: Text(textoAccion),
           ),
@@ -438,8 +455,10 @@ class _ProvidersScreenState extends State<ProvidersScreen>
       ),
     );
 
-    if (abrirAjustes == true) {
+    if (decision == _LocationHelpChoice.openSettings) {
       await alAccionar();
+    } else if (decision == _LocationHelpChoice.enterAddress) {
+      _showManualLocationPicker();
     }
   }
 
@@ -472,6 +491,11 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                 const Text(
                   'No pudimos acceder a tu GPS. Por favor escribe tu dirección, barrio o ciudad:',
                   style: TextStyle(fontSize: 14, color: Colors.black54),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'La búsqueda consulta OpenStreetMap (Nominatim) con el texto ingresado; no necesita acceder al GPS.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
                 ),
                 const SizedBox(height: 16),
                 TextField(
@@ -523,14 +547,12 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                         });
 
                         try {
-                          // Obtener coordenadas a partir de texto - usando getCurrentPosition como fallback
                           final position =
-                              await Geolocator.getCurrentPosition();
+                              await geocodeColombianAddress(address);
                           if (context.mounted) {
                             Navigator.pop(context);
                             setState(() {
-                              _userLocation =
-                                  LatLng(position.latitude, position.longitude);
+                              _userLocation = position;
                             });
                             _mapController.move(_userLocation!, 13.5);
                             _loadProviders();
@@ -541,9 +563,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                           });
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                                content: Text(
-                                    'No pudimos localizar esa dirección. Intenta otra.')),
+                            SnackBar(content: Text(e.toString())),
                           );
                         }
                       },

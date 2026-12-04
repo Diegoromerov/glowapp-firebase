@@ -524,3 +524,12 @@ Revisión estática complementaria: `apps/glow_client/lib/services/push_service.
 ### Reintento aislado de App Links en Pixel 9 AVD — 2026-12-04
 
 Se revalidó el Pixel 9 AVD con la APK instalada y la misma firma QA `7F:26:…:47:5A`. Antes de reiniciar la verificación, Android guardaba `1024`; tras `pm reset-app-links` y `pm verify-app-links --re-verify`, el estado quedó `none` y `resolve-activity` continuó devolviendo `ResolverActivity`. No se fuerza `approved` ni se cambia el estado de selección del usuario, porque eso falsearía la prueba de asociación automática. Durante el arranque en frío el emulador registró ANR de varios servicios del sistema; tras cerrar el emulador se mantuvo conectado el Xiaomi. El resultado AVD es no verificable por ahora; en cambio, el Xiaomi sí declara el host `verified` pero conserva la preferencia `Disabled` observada arriba.
+
+
+### Corrección del selector manual de ubicación — 2026-12-04
+
+La revisión estática detectó que el diálogo «Buscar» pedía una dirección, pero su acción llamaba `Geolocator.getCurrentPosition()`; además, el selector manual no tenía un punto de entrada accesible desde los estados `denegada` y `noDisponible`. Esto podía volver a pedir GPS y hacía que la alternativa manual anunciada no cumpliera su función.
+
+Se corrigió el flujo: esos estados ahora ofrecen «Escribir dirección»; los diálogos de ubicación bloqueada/apagada ofrecen tanto ajustes como entrada manual; el texto ingresado se consulta en OpenStreetMap Nominatim, restringido a Colombia, y la interfaz informa que transmite ese texto al proveedor externo y no accede al GPS. La respuesta de geocodificación valida HTTP, resultados y coordenadas. No se envió ninguna dirección real durante la auditoría.
+
+Verificación local: tests de geocodificación 5/5; suite combinada de geocodificación, deep links, contrato de rutas y error de detalle 38/38. `flutter analyze` focalizado no registró errores; también reportó 12 advertencias y 41 observaciones de estilo, principalmente en `providers_screen.dart`. `git diff --check` no reporta problemas. La búsqueda con Nominatim no se ha validado contra el servicio en vivo ni en Xiaomi. Este cambio aún no está desplegado en Railway QA ni integrado a `main`; las pruebas Android de permisos y App Links siguen pendientes de interacción manual.

@@ -219,3 +219,6 @@ Bootstrap, analyze, tests, web release y APK release quedaron aprobados en CI. R
 - No enviar correos/notificaciones a usuarios reales ni efectuar cargos, reembolsos o borrados de producción.
 - En staging/sandbox, usar identidades y datos QA con autorización y limpieza acordada.
 - Si un escenario no puede probarse sin riesgo productivo, registrar N/V y el acceso seguro requerido; no simular un PASA.
+
+
+**Actualización 2026-12-04:** corregida la alternativa de búsqueda manual de ubicación en cliente: ahora está enlazada desde estados sin permiso/GPS, geocodifica el texto explícitamente en Nominatim restringido a Colombia y explica el envío del texto al proveedor. Verificación local: suite combinada 38/38; analyzer focalizado sin errores, con advertencias e infos de estilo. Pendiente validación dinámica de geocodificación y permisos en QA/dispositivo. El cambio está en preparación para PR #315 y no se ha desplegado ni integrado.
