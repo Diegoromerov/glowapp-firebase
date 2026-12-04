@@ -251,3 +251,11 @@ Verificación HTTP de destinos desde Windows:
 - Railway QA `/` y `/api/health` responden HTTP 200. La respuesta de Railway no incluye `Permissions-Policy`; esta revisión no repitió la interacción de micrófono/cámara del navegador.
 
 Pendientes actualizados: obtener el resultado del reintento del APK; cotejar su firma con la huella QA; instalar y probar App Links/permisos en Android con autorización del teléfono; configurar la cuenta de servicio de Hosting QA y las credenciales web QA; publicar un preview cuyo `init.json` identifique `glowapp-qa-audit`; y resolver el certificado/assetlinks live por separado. No se publicó Firebase Hosting ni se tocó producción.
+
+### Resultado final del APK Android QA — 2026-12-03
+
+La corrida [47233922487](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/47233922487) terminó SUCCESS tras reintentar la compilación que había encontrado HTTP 429 en Maven Central. El artefacto `glow-client-apk` contiene `app-release.apk` (126.450.218 bytes); el manifest declara `com.glowapp.glow_client`, versionName `1.0.0`, target SDK 36 y host App Links QA.
+
+`apksigner verify --print-certs` confirmó firma APK v2 y certificado `CN=GlowApp QA Client`. Su SHA-256 es `7F:26:36:DE:07:45:F9:AF:03:F5:10:DB:0B:C8:9E:8F:3E:03:6F:16:C6:CC:F1:5D:25:45:DA:0D:70:23:47:5A`. La verificación HTTP de Railway QA publicada arriba muestra el mismo certificado. Esto prueba la coincidencia criptográfica del APK con la declaración QA, pero no sustituye Android Digital Asset Links Verification ni la apertura del enlace desde un teléfono.
+
+El teléfono está conectado por ADB, pero la prueba instalada de App Links y permisos sigue pendiente: no se ha instalado este artefacto ni se aceptó un aviso nuevo en el dispositivo durante esta corrida. Mantener pendientes los recorridos de apertura HTTPS y los permisos de ubicación, cámara, voz y notificaciones hasta que se completen en el teléfono.
