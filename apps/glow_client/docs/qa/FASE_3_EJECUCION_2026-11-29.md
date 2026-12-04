@@ -614,3 +614,8 @@ GitHub Actions [47300939760](https://github.com/Diegoromerov/glowapp-firebase/ac
 El artefacto `glow-client-apk` se descargó como `GlowApp-QA.apk` (126.614.266 bytes). `apksigner verify` aprobó la firma v2; el certificado QA (`CN=GlowApp QA Client`) tiene SHA-256 `7F:26:36:DE:07:45:F9:AF:03:F5:10:DB:0B:C8:9E:8F:3E:03:6F:16:C6:CC:F1:5D:25:45:DA:0D:70:23:47:5A`, coincidente con el `assetlinks.json` QA observado. SHA-256 del archivo APK: `3B49E8547B867B1F8D04E0FB5355999654D0F885B0F897CF421BDE97004B0420`. El archivo quedó disponible en el equipo de auditoría bajo `D:\CodexWork\apk-qa\phase3-attribution\GlowApp-QA.apk` para instalación controlada.
 
 **Resultado:** el artefacto quedó listo, pero no prueba el runtime del teléfono. Sigue pendiente activar «Abrir enlaces compatibles» en el Xiaomi y tocar el enlace QA para registrar el destino observado. También faltan decisiones de permisos en contexto y rutas privadas con sesión controlada. No se desplegó a producción.
+
+
+### Inspección visual de ruta desconocida — 2026-12-04
+
+En la pestaña web existente de QA se observó `/#/ruta-inexistente-qa`. La app renderizó la interfaz del mapa de inicio, sin pantalla blanca ni error visible, mientras la URL conservó el fragmento desconocido. La sesión de esa pestaña no se pudo establecer de forma independiente y el plan no fija si ese fallback silencioso a Inicio es el resultado esperado. Se registra como comportamiento observado, no como aceptación de la ruta ni como prueba de sesión ausente/presente. Falta decidir el contrato de fallback y revalidarlo con un contexto de sesión controlado.

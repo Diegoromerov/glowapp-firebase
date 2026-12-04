@@ -239,3 +239,6 @@ Revalidación HTTP de Railway QA: `/`, `/main.dart.js` y `/.well-known/assetlink
 **Confirmación QA 2026-12-04:** Railway `qa-isolated` desplegó `4de1e52` con SUCCESS; raíz y bundle devolvieron 200 y el JavaScript contiene la atribución OSM y los fragmentos del enlace de copyright. La comprobación de artefacto no reemplaza la validación visual y manual en Xiaomi. Producción no se tocó.
 
 **Artefacto QA Android para runtime manual (2026-12-04):** CI `47300939760` en `a8a91b3e358c97205f7b5d0fbeb244d27ac5d0fd` pasó análisis/pruebas, build APK Release, validación del host App Links y certificado, y upload. APK SHA-256 `3B49E8547B867B1F8D04E0FB5355999654D0F885B0F897CF421BDE97004B0420`; certificado QA coincide con el `assetlinks.json`. Deploy quedó desactivado. Falta observar en Xiaomi el enlace HTTPS con «Abrir enlaces compatibles» activado y completar las interacciones de permisos/rutas; Fase 3 continúa parcial.
+
+
+**Observación visual de ruta desconocida (2026-12-04):** `/#/ruta-inexistente-qa` en QA mostró el mapa de inicio, sin blanco ni error visible, pero mantuvo el fragmento desconocido. No se pudo atribuir la sesión del navegador ni hay criterio de aceptación definido para ese fallback; se mantiene como observado/pendiente, no aprobado.
