@@ -461,3 +461,8 @@ La lectura conjunta de `deep_link_service.dart`, `deep_link_host.dart`, `main.da
 ### Revalidación del entorno QA aislado — 2026-12-04
 
 Railway glowapp-qa-audit / qa-isolated no tiene cambios staged ni trabajo pendiente; los cinco servicios reportan último deployment SUCCESS. El cliente glow-client-qa sirve el commit 4ce7adb256895c75f0f30b5fc8794910f1537a04 (deployment d1f6d466-ae41-4e34-97ef-6b72eeb0956e). GET / del cliente y GET /api/health de glowapp-api-qa respondieron HTTP 200; el health reporta env=staging y commit 532b9b5e52b5dd412f896db547916e69cf9c107e. Esto confirma disponibilidad de los endpoints QA, no el render de Flutter, la autenticación visual, App Links ni los permisos en el dispositivo. Producción no se modificó.
+
+
+### Alcance de la prueba automática de permisos web — 2026-12-04
+
+La inspección de apps/glow_client/tools/test_permissions_policy.py muestra que el test solo lee apps/glow_client/firebase.json y valida los valores de Permissions-Policy para microphone=(self), camera=(self) y geolocation=(self). No ejecuta Flutter ni solicita permisos; tampoco cubre aceptación, rechazo, denegación permanente, recuperación desde ajustes ni permisos Android/iOS. Por tanto, ese test sirve como gate de encabezado web y no como evidencia de que los flujos de permisos funcionen en runtime. Las comprobaciones de decisión y alternativa permanecen pendientes en navegador/dispositivo.
