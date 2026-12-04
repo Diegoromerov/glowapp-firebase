@@ -225,3 +225,6 @@ Bootstrap, analyze, tests, web release y APK release quedaron aprobados en CI. R
 
 
 **Validación Android 2026-12-04:** CI `47289107823` (Analyze & Tests + APK Android) SUCCESS. El APK QA con la firma ya instalada se copió e instaló en el Xiaomi; el host se mantiene `verified`, pero Android deja la selección del usuario en `Disabled` y el dispositivo muestra la guía inicial. App Links runtime y decisiones de permisos siguen pendientes de toques manuales.
+
+
+Revalidación HTTP de Railway QA: `/`, `/main.dart.js` y `/.well-known/assetlinks.json` devuelven 200; el bundle contiene el geocodificador Nominatim y `assetlinks.json` publica la misma huella que el APK instalado. No se transmitió dirección.
