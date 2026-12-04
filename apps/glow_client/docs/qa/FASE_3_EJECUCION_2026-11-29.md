@@ -374,6 +374,13 @@ El Xiaomi sigue conectado y conserva `/sdcard/Download/GlowApp-QA.apk`, pero `pm
 
 
 
+### Entrega de App Link con selección de usuario en emulador — 2026-12-04
+
+Para separar el filtro de la app del verificador automático, se activó temporalmente la selección de usuario solo en el emulador Android 15. Con esa selección, una URL HTTPS QA `/register?ref=QA-CHECK` se entregó a `com.glowapp.glow_client/.MainActivity`. Esto demuestra que el filtro permite entregar el enlace cuando el usuario elige GlowApp; no confirma el destino Flutter ni la verificación de dominio.
+
+La selección manual se restauró inmediatamente a deshabilitada. La consulta final `pm get-app-links --user cur` volvió a mostrar dominio en estado `1024` y selección `Disabled`, por lo que la prueba automática sigue fallando y el emulador quedó sin la excepción manual. Android documenta que la selección de usuario y la verificación del dominio son estados separados ([comandos ADB oficiales](https://developer.android.com/tools/adb)).
+
+
 ### Matrices de Fase 3 — 2026-12-03
 
 El plan pide una matriz ruta × plataforma × sesión y otra permiso × decisión × alternativa. La siguiente separación registra las aserciones de código y prueba, junto a lo que sigue sin recorrido en dispositivo.
