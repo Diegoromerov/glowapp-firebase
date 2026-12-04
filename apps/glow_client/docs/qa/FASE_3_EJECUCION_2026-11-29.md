@@ -405,6 +405,17 @@ La matriz recoge contratos de `deep_link_service_test.dart`, `ruta_arranque_test
 | Cámara | `CaptureScreen` revisa consentimiento antes de iniciar cámara; sin consentimiento explica y sale. `enableAudio: false`. | N/V dinámico | N/V dinámico | N/V dinámico | N/V dinámico |
 | Biometría local | Opt-in explícito en Ajustes; exige biometría disponible y autenticación exitosa antes de guardar preferencia. | N/V dinámico | N/V dinámico | N/V dinámico | N/V dinámico |
 
+#### Estados de carga, vacío, offline y error
+
+| Escenario | Evidencia automatizada/estática | Estado dinámico |
+|---|---|---|
+| Enlace/fragmento vacío | Tests de enlace y arranque verifican que no rompe ni crea una ruta accidental. | UI de error/carga no observada en plataforma. |
+| Ruta desconocida o retirada | Tests la ignoran con seguridad. | Web y Android con/sin sesión pendientes. |
+| Sin conexión al resolver un enlace | No se encontró prueba dedicada de desconexión en la suite focalizada revisada. | N/V. |
+| Ubicación sin permiso | Código mantiene búsqueda manual y centro por defecto. | Rechazo y estado offline no simulados en dispositivo. |
+| Cámara sin consentimiento o no disponible | Código espera consentimiento y muestra alternativa si falta cámara. | Permisos denegados/cámara no disponible no comprobados en dispositivo. |
+| Carga/vacío/error de destino | La suite estática no acredita estos estados en ejecución visual. | Pendiente recorrido web y Android autenticado/no autenticado. |
+
 En Android emulator, AppOps mostró ubicación, notificaciones, cámara y micrófono sin conceder después del arranque; esto acredita solo el estado inicial. No se verificaron los diálogos ni las alternativas después de una decisión. No se ejecutó prueba biométrica; el estado de enrolamiento del emulador no se comprobó. iOS queda condicionado a confirmar que sea canal de distribución.
 
 El emulador muestra permisos peligrosos sin conceder tras abrir la app, pero ese estado inicial no demuestra el comportamiento de aceptación/rechazo. El APK sigue en Descargas del Xiaomi; el paquete no aparece instalado. iOS queda condicionado a que forme parte del canal de distribución.
