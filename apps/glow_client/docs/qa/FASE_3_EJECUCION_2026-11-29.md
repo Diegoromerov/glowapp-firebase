@@ -466,3 +466,12 @@ Railway glowapp-qa-audit / qa-isolated no tiene cambios staged ni trabajo pendie
 ### Alcance de la prueba automática de permisos web — 2026-12-04
 
 La inspección de apps/glow_client/tools/test_permissions_policy.py muestra que el test solo lee apps/glow_client/firebase.json y valida los valores de Permissions-Policy para microphone=(self), camera=(self) y geolocation=(self). No ejecuta Flutter ni solicita permisos; tampoco cubre aceptación, rechazo, denegación permanente, recuperación desde ajustes ni permisos Android/iOS. Por tanto, ese test sirve como gate de encabezado web y no como evidencia de que los flujos de permisos funcionen en runtime. Las comprobaciones de decisión y alternativa permanecen pendientes en navegador/dispositivo.
+
+
+### Revalidación de certificado y Digital Asset Links de Railway QA — 2026-12-04
+
+Se inspeccionó el APK QA copiado desde Descargas del Xiaomi, sin instalarlo. `apksigner verify --print-certs` confirmó firma APK v2 válida; `aapt dump badging` identificó el paquete `com.glowapp.glow_client`, versión `1.0.0` (versionCode 1), targetSdk 36. La huella SHA-256 del certificado es `7F:26:36:DE:07:45:F9:AF:03:F5:10:DB:B0:C8:9E:8F:3E:03:6F:16:C6:CC:F1:5D:25:45:DA:0D:70:23:47:5A`.
+
+La API oficial de Digital Asset Links de Google, consultada para `https://glow-client-qa-qa-isolated.up.railway.app` y la relación `delegate_permission/common.handle_all_urls`, devolvió una declaración para `com.glowapp.glow_client` con esa misma huella SHA-256. Esto confirma que Google puede leer la declaración publicada y que coincide con el certificado del APK inspeccionado. No invalida el estado Android `1024` ya observado en el emulador ni demuestra que Android verifique el dominio o entregue los enlaces automáticamente.
+
+En el Xiaomi, el APK existe en `/sdcard/Download/GlowApp-QA.apk`, pero `pm path com.glowapp.glow_client` sigue sin encontrar el paquete. No se instaló. Siguen pendientes la instalación aceptada desde Files, la revisión de estado App Links en el Xiaomi, la apertura de enlaces con y sin sesión, y las decisiones reales de permisos. La asociación automática permanece **no aprobada** hasta resolver el `1024` en Android.
