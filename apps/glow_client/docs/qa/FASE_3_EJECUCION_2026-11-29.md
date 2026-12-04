@@ -107,18 +107,28 @@ La configuración raíz `firebase.client.json` referencia estas reglas e índice
 - El flujo de acceso del Cliente sigue usando `/api/auth/*` y el backend conserva bcrypt/Postgres y JWT propios. La inspección estática actual confirma que `main.dart` sí llama a `Firebase.initializeApp` con opciones inyectadas al build y que existe uso funcional de Firebase Messaging/FCM. No aparecen usos de `FirebaseAuth` ni de `FirebaseFirestore`/`cloud_firestore` en el código de `apps/glow_client/lib` o `packages/glow_core/lib`: por tanto, Auth y Firestore siguen sin integrar en los flujos Cliente aunque sus dependencias estén declaradas.
 - El preview existente de Firebase Hosting continúa identificando el proyecto live glowapp-client. Faltan secretos QA de GitHub Actions para publicar un preview Hosting aislado; el guard impide fallback al proyecto live. No se desplegó Firebase Hosting live.
 
-## Pendientes para cerrar fase 3
+## Estado de cierre de Fase 3 — actualizado 2026-12-04
 
-1. Cargar una clave QA persistente en GitHub Actions (`QA_KEYSTORE_BASE64`, `QA_KEYSTORE_PASSWORD`, `QA_KEY_ALIAS`, `QA_KEY_PASSWORD`), generar un APK y cotejar su huella contra staging. El workflow ya rechaza builds QA con clave ausente y evita claves aleatorias.
-2. Separar o seleccionar las declaraciones App Links por canal antes de incluir la huella QA en el archivo compartido: el certificado QA no debe quedar autorizado en el dominio live sin una decisión explícita. Conservar la huella actual `89:3D:…:8C:BB` hasta confirmar su dueño.
-3. Confirmar que el certificado del APK distribuido en producción es el del keystore configurado (o confirmar la huella Play App Signing si aplica), configurar `KEYSTORE_BASE64` y sus tres credenciales, y actualizar `assetlinks.json` con esa huella. El nuevo gate live comprobará automáticamente la coincidencia antes del deploy. Hoy producción devuelve `[]` y la firma no está lista.
-4. Configurar la firma QA persistente, reconstruir el APK con los permisos de voz actuales e instalarlo en el Android conectado. Verificar App Links y permisos del SO en estados concedido, denegado y denegado permanentemente. `adb` y el dispositivo están disponibles; hoy falta un APK QA con firma estable.
-5. Comprobar manualmente mapa, cámara, voz y notificaciones. Validar iOS Universal Links si iOS entra en el alcance y se confirma la distribución.
-6. Hacer una prueba interactiva de Google Sign-In y confirmar el retorno del popup OAuth; Chrome headless tras el commit 9ff3e10 ya cargó la app sin errores CSP, con CanvasKit y Roboto locales en HTTP 200.
-7. Configurar en GitHub Actions los secretos Firebase QA necesarios para Hosting staging (`QA_CLIENT_FIREBASE_*`, `QA_GOOGLE_WEB_CLIENT_ID`, `QA_FCM_VAPID_KEY` y, cuando aplique, la configuración Android QA); compilar un preview aislado y comprobar que `/__/firebase/init.json` identifica `glowapp-qa-audit`. El Cliente de Railway ya compila contra ese proyecto, pero no actualiza el preview Firebase Hosting.
-8. Email/Password ya está habilitado en `glowapp-qa-audit` y se verificó con una cuenta temporal descartada. Falta integrar Firebase Auth en el flujo del Cliente: hoy sigue usando Postgres/bcrypt y JWT propios. Definir compatibilidad o restablecimiento antes de migrar cuentas existentes.
-9. La regla QA versionada permite el contrato de perfil comprobado en Emulator; falta publicar/verificar la versión activa remota con acceso de despliegue y después integrar Firestore en el cliente. El error remoto previo se probó con cuerpos incompletos (`roles` omitido o plural), que no satisfacen el esquema activo (`role` singular y campos exactos). No existe uso funcional de Firestore en Cliente demostrado.
+### Criterios QA completados con evidencia CI
 
+- **Firma QA persistente y APK reproducible:** los secretos `QA_KEYSTORE_BASE64`, `QA_KEYSTORE_PASSWORD`, `QA_KEY_ALIAS` y `QA_KEY_PASSWORD` existen en el entorno `glowapp-qa-audit / qa-isolated`. El run [47253709946](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/47253709946) completó el build Android QA.
+- **Separación de Android App Links por canal:** se selecciona el asset QA para preview/staging y `[]` para live hasta conocer su certificado de distribución. Analyze & Tests, Web y Android pasaron en el run [47253709946](https://github.com/Diegoromerov/glowapp-firebase/actions/runs/47253709946), ejecutado con `deploy=false`.
+- **Coincidencia de certificado QA:** comparación independiente del APK descargado y el `assetlinks.json` del artefacto web: coincidencia exacta `7F2636DE0745F9AF03F510DBB0C89E8F3E036F16C6CCF15D2545DA0D7023475A`. Firma v2 válida. El artefacto contiene configuración del proyecto Firebase QA y el host API QA.
+
+### Pendiente para cerrar la validación interactiva QA
+
+1. **Instalar en Android físico y probar App Links/permisos del sistema.** El teléfono `24117RN76L` aparece conectado, pero Cliente no está instalado y una instalación anterior terminó `INSTALL_FAILED_USER_RESTRICTED`. No se volvió a forzar. El intento alternativo con AVD Pixel_9 tampoco llegó a registrar un dispositivo ADB. Se necesita permitir la instalación USB en el teléfono o completar manualmente el aviso, y repetir apertura de enlaces con la app instalada, además de permisos concedidos/denegados para ubicación, cámara, micrófono y notificaciones.
+2. **Ejercitar mapa, cámara, voz y notificaciones en el dispositivo.** Las inspecciones estáticas confirman que los permisos se piden desde acciones explícitas; aún falta observar los prompts y el comportamiento de concesión/denegación en Android real. iOS Universal Links queda condicionado a que iOS entre en distribución; el proyecto no tiene associated domains.
+
+### Pendiente de publicación Hosting QA y cobertura Google
+
+3. **Publicar un preview Firebase Hosting que use exclusivamente QA.** El entorno GitHub `glowapp-qa-audit / qa-isolated` no contiene `QA_CLIENT_FIREBASE_SERVICE_ACCOUNT`; tampoco están `QA_GOOGLE_WEB_CLIENT_ID` ni `QA_FCM_VAPID_KEY`. Firebase CLI local mostró que la sesión caducó; `login --reauth` falló al contactar `https://auth.firebase.tools/attest`. La comprobación previa observó 404 en el Hosting por defecto de `glowapp-qa-audit`; no se publicó contenido en este turno. El deploy solo debe ejecutarse después de completar autenticación y comprobar que `__/firebase/init.json` identifique `glowapp-qa-audit`.
+4. **Google Sign-In y Web Push:** permanecen sin prueba interactiva mientras falten el cliente OAuth QA y la clave VAPID, respectivamente.
+
+### Dependencias del plan general, fuera del cierre funcional de navegación/permisos
+
+- **Firebase Authentication y Firestore en Cliente:** las revisiones de código previas no encontraron uso funcional de `FirebaseAuth` ni `cloud_firestore`; el Cliente sigue autenticando contra la API propia con Postgres/bcrypt y JWT. La habilitación del proveedor Email/Password en Firebase y las reglas Firestore no equivalen a integrar estos servicios en el Cliente. Retomar como trabajo explícito de integración del plan general, con estrategia de compatibilidad para cuentas existentes.
+- **Firma y App Links live:** la aplicación sigue en desarrollo y no está publicada en Google Play. No se conoce certificado de distribución live; `assetlinks.live.json` queda vacío y la publicación live continúa protegida. Es requisito de lanzamiento, no impedimento para validar los App Links QA.
 ## Revisión de aislamiento de Firebase Hosting — 2026-11-30
 
 **Hallazgo:** el job de preview Cliente tomaba la cuenta de servicio de producción y `projectId: glowapp-client`, incluso cuando el bundle se compilaba con la configuración Firebase QA. El preview publicado previamente confirmó el problema: `__/firebase/init.json` identifica `glowapp-client`.
