@@ -17,6 +17,7 @@ import '../utils/home_ranking.dart';
 import '../utils/map_clustering.dart';
 import '../widgets/home_results_sheet.dart';
 import '../widgets/auth_gate.dart';
+import '../widgets/osm_attribution_layer.dart';
 import '../services/deep_link_service.dart';
 import 'package:glow_core/glowguide/config/client_guide.dart';
 import '../widgets/chip_club.dart';
@@ -2407,7 +2408,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                   },
                 ),
                 children: [
-                  if (MapTileConfig.enabled)
+                  if (MapTileConfig.enabled) ...[
                     TileLayer(
                     urlTemplate:
                         'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -2466,7 +2467,9 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                         child: tileWidget,
                       );
                     },
-                  ),
+                    ),
+                    const OsmAttributionLayer(),
+                  ],
                   // Marcadores Joya de prestadores en el mapa + marcador de ubicación del usuario
                   MarkerLayer(
                     markers: [

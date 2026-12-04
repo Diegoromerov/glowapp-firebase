@@ -592,3 +592,13 @@ Sobre el checkout con commit `34e58d2`, la regresión `deep_link_service_test.da
 Revalidación HTTP independiente: `/`, `/main.dart.js` y `/.well-known/assetlinks.json` responden HTTP 200; la política incluye `geolocation`, `camera`, `microphone` y `payment` para el origen. El bundle incluye `nominatim.openstreetmap.org`, y Digital Asset Links anuncia el paquete Cliente con la huella QA exacta del APK. La búsqueda manual todavía no se invocó ni se transmitió texto de dirección.
 
 En el Xiaomi, la asociación de dominio continúa verificada por Android, pero la selección del usuario sigue `Disabled`; los permisos de ubicación, cámara, notificaciones y micrófono siguen `granted=false`. No hay evidencia nueva de una interacción manual. Producción no se modificó.
+
+### Revalidación ampliada y atribución OSM — 2026-12-04
+
+En el checkout de auditoría, el conjunto de pruebas de Cliente (atribución OSM, enlaces profundos, contrato de rutas, AuthGate, pantalla de seguimiento y geocodificación) terminó **44/44 aprobadas**. En `glow_core`, ubicación, mapeo de permisos y consentimiento/privacidad biométrica terminaron **15/15 aprobadas**. `dart analyze` sobre el nuevo widget de atribución y su test terminó sin incidencias. La ejecución de análisis sobre las dos pantallas completas devolvió advertencias/observaciones de estilo; no se reportaron errores de compilación.
+
+Se agregó la atribución visible `© OpenStreetMap contributors`, enlazada a la página de copyright de OSM, en el mapa de prestadores y en el mapa de seguimiento, solo cuando se muestran mosaicos OSM. El test confirma que el texto de atribución permanece visible en el overlay.
+
+**Riesgo residual del geocodificador:** la app consulta Nominatim directamente con acción manual del usuario y un User-Agent identificable; no implementa autocompletado. La [política oficial de Nominatim](https://operations.osmfoundation.org/policies/nominatim/) limita la API pública a un máximo de una solicitud por segundo por aplicación, requiere atribución y que la app pueda cambiar de servicio cuando OSMF lo solicite. El endpoint actual sigue codificado en el cliente, sin proxy, caché ni cambio remoto del proveedor; antes de ampliar tráfico debe resolverse ese punto. No se envió ninguna consulta real a Nominatim ni una dirección personal durante esta revalidación.
+
+La Fase 3 sigue **PARCIAL** por las interacciones Android/web pendientes: activar App Links en el Xiaomi y observar el enlace, ejecutar decisiones reales de permisos, y recorrer rutas privadas con sesión controlada. No se hizo despliegue a producción.
