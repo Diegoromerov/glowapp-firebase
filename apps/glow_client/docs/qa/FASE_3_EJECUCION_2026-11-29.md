@@ -372,3 +372,30 @@ El endpoint `/.well-known/assetlinks.json` del host QA respondió HTTP 200 con J
 
 El Xiaomi sigue conectado y conserva `/sdcard/Download/GlowApp-QA.apk`, pero `pm list packages com.glowapp.glow_client` no devuelve el paquete. El usuario debe aceptar la instalación desde Files para probar allí enlaces y permisos. La instalación del emulador no concede permisos peligrosos: cámara, ubicación, micrófono y notificaciones continúan sin permiso, y sus recorridos interactivos siguen pendientes.
 
+
+
+### Matrices de Fase 3 — 2026-12-03
+
+El plan pide una matriz ruta × plataforma × sesión y otra permiso × decisión × alternativa. La siguiente separación registra las aserciones de código y prueba, junto a lo que sigue sin recorrido en dispositivo.
+
+#### Matriz de rutas y sesión
+
+| Caso | Contrato cubierto por tests | Evidencia dinámica/plataforma |
+|---|---|---|
+| Inicio sin URI | `ruta_arranque_test.dart`: sin ruta se abre el inicio. | Android emulator: MainActivity abre; destino Flutter y sesión no se comprobaron visualmente. Xiaomi pendiente de instalación. |
+| Acceso y registro | `deep_link_service_test.dart` y `ruta_arranque_test.dart`: enlaces a autenticación y registro limpio se traducen a rutas públicas. | Sin recorrido interactivo en web ni móvil. |
+| Invitación | Tests verifican que el código sobrevive en el enlace móvil, el fragmento web y `/register?ref=`. | Sin alta interactiva ni validación de sesión invitada en plataforma. |
+| Prestador | Tests cubren ruta limpia, esquema propio, query y fragmento web; una ficha pública no debe exigir sesión. | El host HTTPS no se asocia con la app en el emulador: estado Android `1024`, el enlace abre Chrome. Xiaomi pendiente. |
+| Seguimiento de cita | Tests comprueban destino según ID y descartan enlaces sin ID; datos personales requieren sesión. | Sin sesión real QA ni destino inspeccionado en pantalla. |
+| Enlace desconocido/retirado | Tests verifican que se ignora con seguridad y no expulsa al usuario. | Falta probar con sesión presente/ausente en web y Android. |
+
+#### Matriz de permisos y alternativa
+
+| Capacidad | Contexto de solicitud en código | Alternativa/estado revisado | Recorrido real |
+|---|---|---|---|
+| Ubicación | Al cargar prestadores se consulta permiso existente; el botón «Mi ubicación» solicita permiso por gesto. | Si falta permiso, la búsqueda conserva centro y entrada manual; web no dispara prompt en carga. | No se probaron aceptar, rechazar, denegar permanentemente ni recuperar desde ajustes. |
+| Notificaciones | Inicio/login/registro llaman `PushService.iniciar()` con `solicitarPermiso=false`; el botón en Ajustes sí lo solicita. | Código omite registro si no está autorizado y explica cómo revisar el permiso. | No se activó el botón ni se probaron las respuestas del SO/navegador. |
+| Cámara | `CaptureScreen` verifica consentimiento biométrico antes de inicializar cámara; el controlador usa `enableAudio: false`. | Sin consentimiento, muestra explicación y no toca la cámara. | Prompt, rechazo, denegación permanente y recuperación pendientes en Xiaomi; también falta comprobar cámara sin hardware. |
+| Biometría local | Activación explícita desde Ajustes; exige biometría enrolada y verifica antes de guardar la preferencia. | Si no hay biometría disponible, no habilita el acceso. | Sin huella/rostro QA enrolado en el emulador y sin recorrido físico. |
+
+El emulador muestra permisos peligrosos sin conceder tras abrir la app, pero ese estado inicial no demuestra el comportamiento de aceptación/rechazo. El APK sigue en Descargas del Xiaomi; el paquete no aparece instalado. iOS queda condicionado a que forme parte del canal de distribución.
