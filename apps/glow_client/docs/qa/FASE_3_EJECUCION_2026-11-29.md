@@ -550,3 +550,37 @@ Tras actualizar, Android aún informa el host QA `verified` y la autorización d
 ### Revalidación web posterior al despliegue móvil — 2026-12-04
 
 Railway QA respondió HTTP 200 en `/`, `/main.dart.js` (5.514.161 bytes) y `/.well-known/assetlinks.json`. El JavaScript publicado contiene `nominatim.openstreetmap.org`, confirmando que el servicio geocodificador quedó incluido en el build desplegado. No se ejecutó una consulta a Nominatim ni se transmitió una dirección. La política HTTP sigue incluyendo geolocation, camera, microphone y payment para el mismo origen. El `assetlinks.json` publicado conserva `com.glowapp.glow_client`, la relación `delegate_permission/common.handle_all_urls` y la huella `7F:26:…:47:5A`, que coincide con el APK actualizado del Xiaomi. La resolución de links desde el dispositivo aún depende de habilitar el vínculo en Ajustes; esto no se infiere de la respuesta HTTP ni de la huella coincidente.
+
+### Matrices consolidadas de salida de Fase 3 — 2026-12-04
+
+Las matrices siguientes distinguen contratos cubiertos por pruebas, comportamiento observado en QA y filas que todavía requieren decisión o interacción humana. Una prueba unitaria del mapeador no demuestra que Android o iOS entregue el enlace al proceso; un permiso instalado como `granted=false` tampoco demuestra el diálogo ni la recuperación.
+
+#### Ruta × plataforma × sesión
+
+| Ruta/entrada | Web QA sin sesión | Web QA con sesión | Android QA sin sesión | Android QA con sesión | Estado/evidencia |
+|---|---|---|---|---|---|
+| `/auth/login`, `/auth/register`, `/auth/forgot-password` | Login/registro/recuperación renderizaron en IAB; no se enviaron formularios | No se probó con sesión controlada | El parser reconoce las rutas como públicas; entrega desde App Links pendiente | Pendiente | Parcial: contrato y vista web, sin envío/auth E2E |
+| `/bienvenida-invitacion?codigo=…` y `glowapp://invite?ref=…` | Invitación con código renderizó y conservó el parámetro; «Continuar» llegó a `/home` en una sesión preexistente cuyo origen no se estableció | Sesión no controlada; no se atribuye el resultado a ella | El parser conserva el código; invocación en el Xiaomi pendiente | Pendiente | Parcial: test de parser + vista web; sin atribuir autenticación |
+| `/provider-detail/{id}` / HTTPS App Link | Ruta pública; ID inexistente mostró «Profesional no encontrado»; no hay ficha QA válida (`count=0`) para éxito | No requiere sesión según contrato | Dominio `verified`, pero selección de usuario `Disabled`; Android muestra `ResolverActivity`, por lo que no se confirmó entrega directa | Igual | Parcial: manifest/DAL/artefacto coinciden; falta habilitar «Abrir enlaces compatibles» y tocar un link |
+| `glowapp://provider-detail/{id}` | No aplica como URL web | No aplica | Parser cubierto; AVD previo resolvió el esquema a MainActivity; no se hizo recorrido interactivo equivalente en Xiaomi | Pendiente | Contrato probado, entrega real en Xiaomi no verificada |
+| `/booking-tracking/{id}` y `/my-bookings` | El contrato marca ambas rutas como privadas; UI con sesión ausente no recorrida | Pendiente | Parser exige sesión; destino tras llegada pendiente | Pendiente | Pendiente E2E, incluyendo redirección/retorno al destino tras login |
+| Ruta inexistente / URL interna `/#/home` | El contrato ignora enlaces no reconocidos; ejecución visual con sesión controlada pendiente | Pendiente | No se ha probado el intent real en dispositivo | Pendiente | Pruebas automatizadas; inspección Android actual no demuestra esta fila |
+| iOS Universal Links | No aplica | No aplica | No aplica | No aplica | Condicionado a decidir distribución iOS; faltan Associated Domains y dispositivo iOS |
+
+#### Permiso × decisión × alternativa
+
+| Capacidad | Concedido | Denegado | Denegado permanentemente / restringido | Alternativa y evidencia actual |
+|---|---|---|---|---|
+| Ubicación | Código usa coordenadas y centra/recarga; no probado interactivo | Mensaje y acción «Escribir dirección» en código; no probado interactivo | Explica bloqueo y ofrece Ajustes o «Escribir dirección»; no probado interactivo | Centro predeterminado y búsqueda manual. La búsqueda envía el texto escrito a Nominatim; no se usó dirección real |
+| Notificaciones | Arranque registra token si ya tiene permiso; estado de concesión de Xiaomi no observado | El permiso no se pide al inicio; solicitud explícita desde Ajustes | Respuesta de Settings distingue estado `denied`; recuperación/cambio de Ajustes no probado | Se puede continuar usando la app sin pedir permiso en el arranque. El Xiaomi conserva `POST_NOTIFICATIONS granted=false` |
+| Cámara | Inicialización tras consentimiento biométrico; no probado interactivo | Mensaje/alternativa de cámara denegada no validado dinámicamente | Recuperación desde Ajustes no probada | Cámara no debe bloquear las pantallas que no requieren captura; falta confirmar en dispositivo |
+| Micrófono/voz | Solicitud ligada a activar el control de voz; no probado interactivamente | Feedback dinámico no probado | Código ofrece guía para Ajustes cuando el navegador indica bloqueo/restricción; no probada | En web se ajustó Permissions-Policy; el IAB no pudo consultar estados. Xiaomi conserva `RECORD_AUDIO granted=false` |
+| Biometría | Requiere opt-in y soporte del sistema; no probado | No probado | No probado | La revisión estática no reemplaza el ciclo real del sistema |
+
+**Reconsulta del Xiaomi tras el mensaje «listo»:** ADB confirma que el APK QA está instalado, el dominio HTTPS figura `verified` y `Verification link handling allowed: true`; la preferencia del usuario todavía muestra `Disabled` para el host. Los cuatro permisos consultados (`POST_NOTIFICATIONS`, `ACCESS_FINE_LOCATION`, `CAMERA`, `RECORD_AUDIO`) continúan `granted=false`. No se forzó la selección del enlace ni se concedieron permisos por ADB.
+
+### Pruebas automatizadas del contrato de ubicación — 2026-12-04
+
+Se agregó `packages/glow_core/test/services/ubicacion_dispositivo_test.dart` con un `GeolocatorPlatform` simulado. Las seis pruebas pasaron: consultar ubicación con permiso pendiente o bloqueado no solicita permiso; la acción explícita solicita una sola vez; una negativa se conserva como estado denegado; el GPS apagado termina sin consultar ni pedir permiso; y el permiso concedido devuelve las coordenadas recibidas. La primera ejecución no encontró espacio temporal en C; al dirigir `TEMP` y `TMP` a `D:\CodexWork\flutter-temp`, el test pasó 6/6; la corrida combinada de ubicación, mensajes/códigos de permiso y consentimiento biométrico terminó 13/13. `dart analyze test/services/ubicacion_dispositivo_test.dart` no encontró incidencias. Estas pruebas verifican la lógica de la app, no sustituyen el prompt real del Xiaomi ni el flujo web.
+
+**Criterio de salida:** Fase 3 sigue **PARCIAL**. Para cerrar se necesita: (1) habilitar en el Xiaomi «Abrir enlaces compatibles» y observar que un URL QA abre la app; (2) tocar las acciones de ubicación, voz, cámara y notificaciones y registrar aceptar, denegar y, cuando aplique, bloqueo/recuperación; (3) validar entrada a rutas privadas sin y con sesión controlada; y (4) decidir si iOS forma parte de este canal. Sin esos pasos manuales no se declara completa la matriz. No hubo publicación a producción.

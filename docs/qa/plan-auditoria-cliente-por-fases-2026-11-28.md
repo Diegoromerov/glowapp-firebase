@@ -228,3 +228,6 @@ Bootstrap, analyze, tests, web release y APK release quedaron aprobados en CI. R
 
 
 Revalidación HTTP de Railway QA: `/`, `/main.dart.js` y `/.well-known/assetlinks.json` devuelven 200; el bundle contiene el geocodificador Nominatim y `assetlinks.json` publica la misma huella que el APK instalado. No se transmitió dirección.
+
+
+**Prueba de permiso de ubicación 2026-12-04:** se añadió un test de contrato a `glow_core` con `GeolocatorPlatform` simulado: 6/6 casos pasan para no solicitar permiso en consulta pasiva, denegación, bloqueo, servicio apagado y acceso concedido. Junto con mensajes/códigos de permiso y consentimiento biométrico, la corrida combinada terminó 13/13; `dart analyze` focalizado no encontró incidencias. Esto reduce el riesgo lógico, pero no cubre el diálogo nativo. En la reconsulta del Xiaomi el host App Links continúa `Disabled` y los cuatro permisos permanecen sin conceder; se requieren los toques manuales descritos en el informe detallado de Fase 3.
