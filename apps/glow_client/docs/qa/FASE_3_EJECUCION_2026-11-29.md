@@ -360,3 +360,15 @@ Smoke HTTP posterior al despliegue: `/`, `/auth/login`, `/auth/register?ref=QA-A
 ### Preparación de instalación por Files — 2026-12-03
 
 ADB volvió a detectar el teléfono Xiaomi (uzdea6lvk5dojfu). Se verificó el APK QA y su certificado SHA-256 coincide con el assetlinks QA. El APK se copió a /sdcard/Download/GlowApp-QA.apk y se abrió la app Google Files en el dispositivo. La comprobación pm list packages com.glowapp.glow_client no encontró el paquete instalado, así que copiar el archivo y abrir Files no cuentan como instalación. Sigue pendiente que el usuario abra Descargas, toque el APK y acepte el permiso/confirmación de Android; no se intentó eludir INSTALL_FAILED_USER_RESTRICTED.
+
+
+### Revalidación Android emulada de App Links — 2026-12-03
+
+Se instaló el APK QA verificado en un emulador Android 15 (API 35). La actividad `com.glowapp.glow_client/.MainActivity` pasa a primer plano al iniciarse. El emulador no sustituye la validación final en el Xiaomi (Android 16).
+
+La comprobación de App Links no aprobó el dominio: `pm get-app-links --user cur` muestra `glow-client-qa-qa-isolated.up.railway.app: 1024`, el estado del usuario mantiene el host deshabilitado y una URL HTTPS del host resolvió a Chrome, no a la app. Tras restablecer el estado y solicitar la reverificación, el mismo error persistió tras más de un minuto. Android documenta los códigos desde 1024 como errores específicos del verificador, distintos de `verified`; el resultado sigue fallando y no se considera una asociación válida ([guía oficial de Android](https://developer.android.com/training/app-links/verify-applinks)).
+
+El endpoint `/.well-known/assetlinks.json` del host QA respondió HTTP 200 con JSON válido, paquete `com.glowapp.glow_client` y huella SHA-256 `7F:26:36:DE:07:45:F9:AF:03:F5:10:DB:B0:C8:9E:8F:3E:03:6F:16:C6:CC:F1:5D:25:45:DA:0D:70:23:47:5A`, igual a la firma del APK instalado. Por tanto, quedan por investigar el fallo del verificador Android y la resolución de enlaces; no se forzó la aprobación manual del dominio.
+
+El Xiaomi sigue conectado y conserva `/sdcard/Download/GlowApp-QA.apk`, pero `pm list packages com.glowapp.glow_client` no devuelve el paquete. El usuario debe aceptar la instalación desde Files para probar allí enlaces y permisos. La instalación del emulador no concede permisos peligrosos: cámara, ubicación, micrófono y notificaciones continúan sin permiso, y sus recorridos interactivos siguen pendientes.
+
