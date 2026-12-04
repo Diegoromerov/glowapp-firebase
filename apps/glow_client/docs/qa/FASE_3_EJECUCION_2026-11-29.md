@@ -456,3 +456,8 @@ Esta cadena es una **causa candidata**, no una causa raíz demostrada: el aviso 
 ### Revisión del contrato de rutas desconocidas — 2026-12-04
 
 La lectura conjunta de `deep_link_service.dart`, `deep_link_host.dart`, `main.dart` y `deep_link_service_test.dart` confirma que un enlace no reconocido devuelve `null` y el host lo ignora para preservar la pantalla/sesión actual; una ruta no registrada enviada al `onGenerateRoute` cae en `ProvidersScreen`. Los tests existentes cubren intencionalmente ese comportamiento. No se confirma un defecto funcional de «ruta desconocida en blanco»; la comprobación dinámica de destinos sigue pendiente por disponibilidad del navegador/dispositivo. El comentario inicial de `deep_link_service.dart` que promete «siempre hay destino» no coincide con el contrato probado, por lo que se registra como documentación de código desactualizada (P3), sin cambio funcional.
+
+
+### Revalidación del entorno QA aislado — 2026-12-04
+
+Railway glowapp-qa-audit / qa-isolated no tiene cambios staged ni trabajo pendiente; los cinco servicios reportan último deployment SUCCESS. El cliente glow-client-qa sirve el commit 4ce7adb256895c75f0f30b5fc8794910f1537a04 (deployment d1f6d466-ae41-4e34-97ef-6b72eeb0956e). GET / del cliente y GET /api/health de glowapp-api-qa respondieron HTTP 200; el health reporta env=staging y commit 532b9b5e52b5dd412f896db547916e69cf9c107e. Esto confirma disponibilidad de los endpoints QA, no el render de Flutter, la autenticación visual, App Links ni los permisos en el dispositivo. Producción no se modificó.
