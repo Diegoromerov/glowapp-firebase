@@ -747,3 +747,16 @@ Estas pruebas verifican la navegación del host y el contrato de pantalla/API ba
 ### Reconsulta Android posterior - 2026-12-04
 
 La consulta de solo lectura mas reciente al Redmi Note 14 (`auzdea6lvk5dojfu`) devuelve el host QA `verified`, `Verification link handling allowed: true` y `Selection state: Enabled` para `glow-client-qa-qa-isolated.up.railway.app`. Sin embargo, la actividad en primer plano es TikTok y el buffer acotado de los ultimos 2000 registros de logcat no contiene el host QA ni `/provider-detail/14`. No se lanzo un intent, no se abrio la app ni se alteraron ajustes/permisos. Esto confirma la configuracion de App Links de Android, pero no una apertura reciente ni el render de Studio Ana. Railway QA conserva `glow-client-qa` Online con deployment `SUCCESS` y sin trabajo pendiente.
+
+### Revalidación posterior del destino QA — 2026-12-04
+
+En esta sesión se repitieron las pruebas enfocadas en enlaces privados, citas autenticadas y detalle de prestador:
+
+```text
+flutter test --no-pub test/deep_link_host_session_test.dart test/client_bookings_session_route_test.dart test/provider_detail_success_test.dart
+Resultado: 5/5 aprobadas (exit code 0).
+```
+
+El entorno Railway `qa-isolated` continúa con los cinco servicios Online, sin fallos recientes y sin trabajo pendiente. El deployment actual del cliente `c5734a88-7505-448a-9750-f8155ec3123f`, commit `c32b95c`, está en `SUCCESS`. La URL raíz del cliente, `/provider-detail/14` y el API `/api/health` responden HTTP 200; `GET /api/providers/14` también responde 200 con `X-App-Audience: client`.
+
+Estas comprobaciones confirman despliegue y disponibilidad del dato de Studio Ana, pero no el render visual en el navegador del usuario ni en el Xiaomi. En esta sesión no había una pestaña de Cloud Desktop ni ADB disponible para observarlos; el usuario indicó que abrió el enlace, pero no se recibió una captura de la pantalla del destino. El hallazgo previo de pantalla blanca en navegador permanece abierto y no se atribuye a CSP/Firebase sin una reproducción con consola visible. Producción no se modificó.
