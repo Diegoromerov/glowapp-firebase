@@ -426,3 +426,8 @@ La matriz recoge contratos de `deep_link_service_test.dart`, `ruta_arranque_test
 En Android emulator, AppOps mostró ubicación, notificaciones, cámara y micrófono sin conceder después del arranque; esto acredita solo el estado inicial. No se verificaron los diálogos ni las alternativas después de una decisión. No se ejecutó prueba biométrica; el estado de enrolamiento del emulador no se comprobó. iOS queda condicionado a confirmar que sea canal de distribución.
 
 El emulador muestra permisos peligrosos sin conceder tras abrir la app, pero ese estado inicial no demuestra el comportamiento de aceptación/rechazo. El APK sigue en Descargas del Xiaomi; el paquete no aparece instalado. iOS queda condicionado a que forme parte del canal de distribución.
+
+
+### Instalación QA en Xiaomi — 2026-12-03
+
+El dispositivo `24117RN76L` está conectado por ADB. Se confirmó que `/sdcard/Download/GlowApp-QA.apk` existe (126.450.218 bytes) y que el paquete `com.glowapp.glow_client` aún no está instalado. Se extrajo una copia local del APK para la instalación por ADB; Android respondió `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`. No se eludió la restricción y no se instaló la aplicación. Para continuar, el usuario debe abrir Archivos → Descargas → `GlowApp-QA.apk` y aceptar la instalación/permiso solicitado por Android. Hasta entonces, los recorridos de App Links y permisos en Xiaomi siguen N/V.
