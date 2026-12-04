@@ -310,6 +310,8 @@ Revalidación HTTP desde Windows: Railway QA devolvió 200 en `/`, `/main.dart.j
 
 La API pública de Google Digital Asset Links devolvió la relación `delegate_permission/common.handle_all_urls` para `https://glow-client-qa-qa-isolated.up.railway.app`, el paquete `com.glowapp.glow_client` y el SHA-256 `7F:26:36:DE:07:45:F9:AF:03:F5:10:DB:B0:C8:9E:8F:3E:03:6F:16:C6:CC:F1:5D:25:45:DA:0D:70:23:47:5A`, coincidente con el APK QA. Esto prueba la declaración remota que Google ve; no sustituye la verificación OS ni la apertura desde un dispositivo Android con el APK instalado.
 
+Revalidación local del APK descargado: `apksigner verify --verbose --print-certs` reporta firma APK v2 válida, un signer `CN=GlowApp QA Client` y certificado SHA-256 `7F:26:36:DE:07:45:F9:AF:03:F5:10:DB:B0:C8:9E:8F:3E:03:6F:16:C6:CC:F1:5D:25:45:DA:0D:70:23:47:5A`. `aapt dump badging` confirma package `com.glowapp.glow_client`, version `1.0.0` y target SDK 36. La huella coincide exactamente con `assetlinks.json` servido y con la respuesta de Google; el bloqueo restante es la instalación restringida en el teléfono.
+
 El dominio predeterminado `https://glowapp-qa-audit.web.app/` y `/__/firebase/init.json` devuelven 404. El workflow web `47250888819` terminó con éxito al validar configuración y construir, pero su job Deploy quedó omitido (`deploy=false`). El PR [#315](https://github.com/Diegoromerov/glowapp-firebase/pull/315) sigue `OPEN` y `DRAFT`, dirigido a `integration/f0-f2-qa-consolidated`; no reporta checks del PR. Ninguno de estos resultados supone que Firebase Hosting QA esté publicado ni que el cambio esté integrado a `main`.
 
 ### Revisión estática de permisos y enlaces iOS — 2026-12-03
