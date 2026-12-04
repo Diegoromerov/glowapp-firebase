@@ -269,3 +269,15 @@ El deployment Railway `be5bf896-1612-4e09-9467-568a89e0dc3f`, en `qa-isolated`, 
 Con autorización del usuario, se intentó instalar el artefacto en el teléfono conectado por ADB; Android respondió `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`. `pm list packages` confirma que `com.glowapp.glow_client` sigue sin instalarse. Por lo tanto, quedan sin verificar en el teléfono la aprobación OS de App Links, apertura real desde URL HTTPS y los flujos interactivos de ubicación, cámara, micrófono/voz y notificaciones. La siguiente acción requerida es aceptar la instalación/permiso USB en el teléfono o habilitar la instalación por USB desde ajustes de desarrollador; después repetir `adb install` y completar esas pruebas.
 
 No se hizo despliegue a Firebase Hosting ni a producción.
+
+### Revalidación del aislamiento del preview Firebase — 2026-12-03
+
+Se consultaron desde Windows el dominio del proyecto QA, el preview Firebase antiguo y el servicio Railway QA:
+
+- `https://glowapp-qa-audit.web.app/` y `/__/firebase/init.json` responden HTTP 404. No hay un Hosting QA publicado en el dominio predeterminado del proyecto.
+- El preview `https://glowapp-client--staging-kqjhojz2.web.app/` responde HTTP 200, pero `/__/firebase/init.json` declara `projectId=glowapp-client` y el app ID Web live `1:634593218804:web:c7fd6b92799072f9e04ea1`. Ese preview sigue inicializando Firebase de producción y no es apto para pruebas QA autenticadas o con datos.
+- La respuesta del preview antiguo publica `Permissions-Policy: geolocation=(self), camera=(self), microphone=(self), payment=(self)`. El header permite esas capacidades al sitio; no demuestra que los prompts del navegador ni las operaciones de sensores funcionen.
+- Railway QA responde HTTP 200 en `/`, `/main.dart.js`, `/auth/login`, `/bienvenida-invitacion?codigo=QA-CHECK` y `/.well-known/assetlinks.json`. El bundle contiene los identificadores de proyecto Firebase QA y API QA; el assetlinks conserva el paquete `com.glowapp.glow_client` y la huella del APK QA. `/api/health` responde HTTP 200 al seguir su redirección.
+- `npx firebase-tools@latest login:list` no produjo respuesta durante 90 segundos en este entorno y se interrumpió; por tanto, no se obtuvo una sesión CLI utilizable ni se publicó contenido.
+
+**Acción segura:** no autenticar usuarios QA ni enviar datos desde el preview `glowapp-client--staging-kqjhojz2.web.app`. Para completar el canal Firebase, configurar en el entorno `glowapp-qa-audit / qa-isolated` los secretos QA ausentes (`QA_CLIENT_FIREBASE_SERVICE_ACCOUNT`, `QA_GOOGLE_WEB_CLIENT_ID` y `QA_FCM_VAPID_KEY`, además de comprobar que los valores `QA_CLIENT_FIREBASE_*` correspondan al proyecto `glowapp-qa-audit`); después publicar solo el canal `staging` del proyecto QA y verificar `/__/firebase/init.json` antes de cualquier inicio de sesión. No se modificó Firebase Hosting live ni la configuración del preview existente.
