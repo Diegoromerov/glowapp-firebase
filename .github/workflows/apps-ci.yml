@@ -280,9 +280,12 @@ jobs:
             --dart-define=API_URL="$API_URL" \
             --dart-define=APP_AUDIENCE=client
           # Flutter web build no conserva siempre carpetas ocultas del source.
-          # App Links exige que este archivo llegue intacto al artefacto Hosting.
-          mkdir -p build/web/.well-known
-          cp web/.well-known/assetlinks.json build/web/.well-known/assetlinks.json
+          # App Links debe pertenecer al canal y no compartir el certificado QA
+          # con el dominio live.
+          python3 tools/select_assetlinks.py \
+            --channel "$BUILD_CHANNEL" \
+            --source-directory web/.well-known \
+            --destination build/web/.well-known/assetlinks.json
           test -s build/web/.well-known/assetlinks.json
         working-directory: ${{ github.workspace }}
 
@@ -562,6 +565,11 @@ jobs:
           aapt="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
           apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
           dump="$RUNNER_TEMP/glow-client-android-manifest.txt"
+          assetlinks="$RUNNER_TEMP/glow-client-assetlinks.json"
+          python3 apps/glow_client/tools/select_assetlinks.py \
+            --channel "$BUILD_CHANNEL" \
+            --source-directory apps/glow_client/web/.well-known \
+            --destination "$assetlinks"
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$dump"
           if ! grep -F 'android:host' "$dump" | grep -F "\"$APP_LINK_HOST\"" >/dev/null; then
             echo "::error::El APK no declara el host App Links esperado para $BUILD_CHANNEL."
@@ -574,7 +582,7 @@ jobs:
           fi
           fingerprint="$(printf '%s' "$raw_fingerprint" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//')"
           python3 apps/glow_client/tools/validate_assetlinks.py \
-            --assetlinks apps/glow_client/web/.well-known/assetlinks.json \
+            --assetlinks "$assetlinks" \
             --fingerprint "$fingerprint" \
             --package com.glowapp.glow_client
           echo "Host App Links del canal $BUILD_CHANNEL verificado en el APK."

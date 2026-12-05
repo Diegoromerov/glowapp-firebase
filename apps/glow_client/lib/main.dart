@@ -4,10 +4,11 @@
 import 'dart:async';
 import 'dart:ui';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:app_links/app_links.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:glow_core/glow_core.dart' hide AppUpdateGate;
 import 'firebase_options.dart';
@@ -70,6 +71,25 @@ void main() async {
   DeepLinkService.capturarUrlDeArranque();
 
   WidgetsFlutterBinding.ensureInitialized();
+
+  // El enlace nativo inicial debe conocerse antes de construir Home. Esa
+  // pantalla decide si inicia el tour en `initState`; si espera a que
+  // DeepLinkHost consulte AppLinks después del primer frame, el tour puede
+  // navegar a Home y pisar el destino compartido.
+  if (!kIsWeb) {
+    try {
+      final enlaceInicial =
+          await AppLinks().getInitialLink().timeout(const Duration(seconds: 2));
+      DeepLinkService.registrarEnlaceNativoInicial(enlaceInicial);
+    } on TimeoutException {
+      // El listener de enlaces en caliente seguirá activo si el plugin responde
+      // después del timeout; el arranque no queda bloqueado.
+      DeepLinkService.registrarEnlaceNativoInicial(null);
+    } catch (error) {
+      DeepLinkService.registrarEnlaceNativoInicial(null);
+      if (kDebugMode) debugPrint('AppLinks inicial no disponible: $error');
+    }
+  }
 
   // Ítem 56 — NO forzar el árbol de semántica.
   //

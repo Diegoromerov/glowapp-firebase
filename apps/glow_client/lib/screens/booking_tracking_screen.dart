@@ -10,6 +10,7 @@ import 'package:web_socket_channel/web_socket_channel.dart'
 import 'chat_screen.dart';
 import 'package:glow_core/glow_core.dart';
 import '../services/map_tile_config.dart';
+import '../widgets/osm_attribution_layer.dart';
 
 class BookingTrackingScreen extends StatefulWidget {
   final Map<String, dynamic> booking;
@@ -228,11 +229,13 @@ class _BookingTrackingScreenState extends State<BookingTrackingScreen>
                 initialZoom: 15,
               ),
               children: [
-                if (MapTileConfig.enabled)
+                if (MapTileConfig.enabled) ...[
                   TileLayer(
                   urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                   userAgentPackageName: 'com.beautyapp.map',
-                ),
+                  ),
+                  const OsmAttributionLayer(),
+                ],
                 MarkerLayer(
                   markers: [
                     Marker(
