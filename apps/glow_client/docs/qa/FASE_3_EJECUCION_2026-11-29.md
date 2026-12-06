@@ -875,3 +875,12 @@ Esta comprobación acredita disponibilidad HTTP y configuración de cabeceras en
 La revisión de `onGenerateRoute` encontró que `startsWith('/provider-detail')` también capturaba nombres desconocidos como `/provider-detailing` y `/provider-detail-14`, tratándolos como IDs de prestador. Se limitó el caso a la ruta exacta `/provider-detail` y sus subrutas `/provider-detail/...`; esas rutas desconocidas ya continúan al fallback general. Se agregaron casos de regresión para aceptar la ruta y subruta válidas y rechazar tres prefijos cercanos.
 
 Verificación: `ruta_arranque_test.dart` **10/10**, `deep_link_service_test.dart` **30/30** y `provider_detail_error_test.dart` **2/2**; total focalizado **42/42**. `git diff --check` pasó. `flutter analyze` reporta una advertencia preexistente por `_StubScreen` sin uso en `lib/main.dart:663`; no reporta errores. El render del fallback desconocido y la navegación de URL en el Xiaomi continúan pendientes de prueba interactiva.
+
+
+### Solicitud de notificaciones solo desde acción explícita — 2026-12-06
+
+La inspección del flujo de autenticación mostró que `AuthService` llama `FcmService.registerToken()` después de iniciar sesión. `FcmService` usaba `getToken()` sin verificar el permiso en cada llamada; Firebase documenta que `getToken()` puede solicitar permiso si aún no está concedido ([guía oficial de Firebase Messaging para Flutter](https://firebase.google.com/docs/cloud-messaging/flutter/get-started)). Eso permitía que un login disparara el prompt de notificaciones antes de que la persona lo eligiera desde Ajustes.
+
+Se añadió una puerta compartida: la consulta de permiso no solicita acceso y el registro FCM solo continúa si el estado ya es `authorized` o `provisional`. `denied`, `notDetermined` y errores al consultar el estado terminan sin llamar al registro. El `PushService` de Cliente conserva el pedido explícito desde el botón de Ajustes.
+
+Verificación: prueba de la puerta **5/5**; suite completa de `glow_core` **125/125**; `firebase_email_auth_service_test.dart` **11/11**; analyzer focalizado **sin incidencias**. Estas pruebas confirman la lógica de decisión; aún falta observar el prompt real y la recuperación desde Ajustes en el Xiaomi.
