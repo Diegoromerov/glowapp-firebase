@@ -854,3 +854,8 @@ En este entorno de trabajo el disco `D:` no está montado. Se instaló Android P
 ### Reejecución de pruebas focalizadas — 2026-12-06
 
 Tras restaurar en este equipo el caché Dart/Flutter que apuntaba a un D: ausente, se ejecutó en `apps/glow_client` la suite de sesión y rutas: `deep_link_host_session_test.dart`, `client_bookings_session_route_test.dart`, `provider_detail_success_test.dart`, `auth_gate_test.dart`, `booking_tracking_ruta_test.dart`, `profile_session_guard_test.dart` y `session_cache_test.dart`. Resultado: **19/19 pruebas aprobadas**. `flutter pub get --enforce-lockfile` mantuvo las dependencias del lockfile; el estado Git quedó limpio tras la ejecución. Estas pruebas simuladas no sustituyen la prueba Android interactiva ni una sesión QA autenticada real.
+
+
+### Prueba aislada del ciclo de permiso de ubicación — 2026-12-06
+
+Se ejecutó `packages/glow_core/test/services/ubicacion_dispositivo_test.dart`: **6/6 aprobadas**. Los casos cubren estado pendiente sin solicitud pasiva, permiso bloqueado, solicitud explícita con denegación, servicio de ubicación apagado y resultado con acceso concedido. Son pruebas unitarias con `GeolocatorPlatform` simulado; no abren diálogos del sistema ni prueban cámara, micrófono o notificaciones en un dispositivo.
