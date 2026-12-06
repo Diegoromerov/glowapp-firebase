@@ -18,17 +18,32 @@ void main() {
     final mainDart = File('lib/main.dart').readAsStringSync();
 
     final registradas = <String>{
-          ...RegExp(r"'(/[A-Za-z0-9_/\-]+)'\s*:").allMatches(mainDart).map((m) => m.group(1)!),
-          ...RegExp(r"case\s+'(/[A-Za-z0-9_/\-]+)'").allMatches(mainDart).map((m) => m.group(1)!),
-          // Pattern-matching cases: case final String ruta when ruta.startsWith('/prefix'):
-          ...RegExp(r"ruta\.startsWith\('(/[A-Za-z0-9_/\-]+)'\)").allMatches(mainDart).map((m) => m.group(1)!),
-        };
+      ...RegExp(r"'(/[A-Za-z0-9_/\-]+)'\s*:")
+          .allMatches(mainDart)
+          .map((m) => m.group(1)!),
+      ...RegExp(r"case\s+'(/[A-Za-z0-9_/\-]+)'")
+          .allMatches(mainDart)
+          .map((m) => m.group(1)!),
+      // Pattern-matching cases: case final String ruta when ruta.startsWith('/prefix'):
+      ...RegExp(r"ruta\.startsWith\('(/[A-Za-z0-9_/\-]+)'\)")
+          .allMatches(mainDart)
+          .map((m) => m.group(1)!),
+    };
+
+    // Dynamic provider-detail routes are registered in onGenerateRoute behind
+    // a predicate, not as a literal `case '/provider-detail'`.
+    if (RegExp(
+      r"case final String ruta when esRutaDetallePrestador\(ruta\):",
+    ).hasMatch(mainDart)) {
+      registradas.add('/provider-detail');
+    }
 
     final referidas = <String, List<String>>{};
     final patron = RegExp(
         r"(?:pushNamed|pushReplacementNamed|pushNamedAndRemoveUntil)\(\s*(?:context\s*,\s*)?'(/[A-Za-z0-9_/\-]+)'");
 
-    for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) {
+    for (final f
+        in Directory('lib').listSync(recursive: true).whereType<File>()) {
       if (!f.path.endsWith('.dart')) continue;
       for (final m in patron.allMatches(f.readAsStringSync())) {
         referidas.putIfAbsent(m.group(1)!, () => []).add(f.path);
