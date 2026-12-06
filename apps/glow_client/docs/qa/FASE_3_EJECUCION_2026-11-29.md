@@ -780,3 +780,17 @@ Se consultaron únicamente los nombres de secretos del entorno GitHub `glowapp-q
 El PR [#315](https://github.com/Diegoromerov/glowapp-firebase/pull/315) sigue abierto como borrador contra `integration/f0-f2-qa-consolidated`; el commit actual `5e0165e` contiene solo documentación QA agregada en esta rama. La última corrida de workflow observada (`47418088523`) corresponde al APK QA previo, no al commit actual de documentación.
 
 **Pendiente para seguir:** abrir el enlace `https://glow-client-qa-qa-isolated.up.railway.app/provider-detail/14#/home` y dejar GlowApp visible en el Xiaomi. Para completar los permisos nativos, una vez en la app hay que tocar «Mi ubicación», habilitar notificaciones desde Perfil → Ajustes, probar voz desde Chat y cámara desde el flujo de consentimiento biométrico; registrar concesión/denegación y recuperación cuando aplique. El recorrido privado requiere una identidad QA válida. El preview Firebase Hosting QA requiere que el propietario configure las tres credenciales QA faltantes o un mecanismo OIDC equivalente, y después verificar `/__/firebase/init.json` contra `glowapp-qa-audit` antes de publicar.
+
+### Restauración de Railway QA y revalidación de rutas — 2026-12-06
+
+Se observó un redeploy del cliente y del API en `qa-isolated`. El cliente `glow-client-qa` y la API `glowapp-api-qa` quedaron Online/SUCCESS; Redis y ambas instancias PostgreSQL también están Online. Sin modificar datos ni variables de Railway, se comprobó con `X-App-Audience: client`: `GET /api/health`, `/api/providers` y `/api/providers/14` devuelven HTTP 200. El health reporta `status=OK`, PostgreSQL disponible, `servingFabricatedData=false`, `memoryFallbackAllowed=false` y 84 migraciones registradas; los cuatro checks de migración Firebase consultados coinciden con los archivos desplegados. El cliente responde HTTP 200 en `/`, `/provider-detail/14` y `/.well-known/assetlinks.json`.
+
+La corrida focalizada desde `apps/glow_client` terminó **19/19 aprobadas** en 24 s:
+
+```text
+flutter test --no-pub test/deep_link_host_session_test.dart test/client_bookings_session_route_test.dart test/provider_detail_success_test.dart test/auth_gate_test.dart test/booking_tracking_ruta_test.dart test/profile_session_guard_test.dart test/session_cache_test.dart
+```
+
+Estas pruebas cubren el parser/host de deep links, gates de sesión, destino de reserva y detalle de prestador con HTTP simulado; no son un inicio de sesión Firebase ni un recorrido interactivo en el Xiaomi. Logs de runtime de la API durante este redeploy sí registraron que un job de maduración no encuentra `wallet_ledger_events`; las rutas públicas verificadas y el health siguieron respondiendo 200. Es una incidencia de fondo para una revisión aparte, no evidencia de que las rutas privadas funcionen con una cuenta real.
+
+Al terminar las pruebas, ADB ya no detectaba el Xiaomi; no se concedieron permisos ni se relanzó la app. Siguen pendientes los diálogos nativos y recuperación de ubicación/cámara/micrófono/notificaciones, una ruta privada con sesión QA real y el retorno al destino tras autenticación. El preview Firebase Hosting QA, Google Sign-In y Web Push continúan condicionados por las credenciales QA faltantes documentadas arriba. Producción no se tocó.
