@@ -859,3 +859,12 @@ Tras restaurar en este equipo el caché Dart/Flutter que apuntaba a un D: ausent
 ### Prueba aislada del ciclo de permiso de ubicación — 2026-12-06
 
 Se ejecutó `packages/glow_core/test/services/ubicacion_dispositivo_test.dart`: **6/6 aprobadas**. Los casos cubren estado pendiente sin solicitud pasiva, permiso bloqueado, solicitud explícita con denegación, servicio de ubicación apagado y resultado con acceso concedido. Son pruebas unitarias con `GeolocatorPlatform` simulado; no abren diálogos del sistema ni prueban cámara, micrófono o notificaciones en un dispositivo.
+
+
+### Revalidación runtime QA — 2026-12-06
+
+Railway `qa-isolated` informa **5/5 servicios Online**, cero fallos recientes, cero alertas y ningún trabajo pendiente. El deployment activo de `glow-client-qa` (`be9e59a2-6bda-4a82-9797-5339e5d40b50`) está en `SUCCESS`; el entorno no tiene cambios de configuración staged.
+
+Se consultaron por GET el cliente `/`, `/provider-detail/14`, `/.well-known/assetlinks.json` y el API `/api/health`, `/api/providers/14` con `X-App-Audience: client`: los cinco respondieron **HTTP 200**. Las respuestas HTML y Asset Links incluyen `Permissions-Policy: geolocation=(self), camera=(self), microphone=(self), payment=(self)`.
+
+Esta comprobación acredita disponibilidad HTTP y configuración de cabeceras en QA; no acredita el render actual en el Xiaomi, el destino Flutter de un App Link, los diálogos/decisiones nativas ni una sesión autenticada. En esta sesión, `C:\Android\Sdk\platform-tools\adb.exe devices -l` no detectó dispositivos conectados. La matriz dinámica de navegación y permisos continúa parcial; no se tocó producción.
