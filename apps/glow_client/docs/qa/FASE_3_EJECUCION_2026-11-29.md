@@ -868,3 +868,10 @@ Railway `qa-isolated` informa **5/5 servicios Online**, cero fallos recientes, c
 Se consultaron por GET el cliente `/`, `/provider-detail/14`, `/.well-known/assetlinks.json` y el API `/api/health`, `/api/providers/14` con `X-App-Audience: client`: los cinco respondieron **HTTP 200**. Las respuestas HTML y Asset Links incluyen `Permissions-Policy: geolocation=(self), camera=(self), microphone=(self), payment=(self)`.
 
 Esta comprobación acredita disponibilidad HTTP y configuración de cabeceras en QA; no acredita el render actual en el Xiaomi, el destino Flutter de un App Link, los diálogos/decisiones nativas ni una sesión autenticada. En esta sesión, `C:\Android\Sdk\platform-tools\adb.exe devices -l` no detectó dispositivos conectados. La matriz dinámica de navegación y permisos continúa parcial; no se tocó producción.
+
+
+### Ajuste de límites de ruta — 2026-12-06
+
+La revisión de `onGenerateRoute` encontró que `startsWith('/provider-detail')` también capturaba nombres desconocidos como `/provider-detailing` y `/provider-detail-14`, tratándolos como IDs de prestador. Se limitó el caso a la ruta exacta `/provider-detail` y sus subrutas `/provider-detail/...`; esas rutas desconocidas ya continúan al fallback general. Se agregaron casos de regresión para aceptar la ruta y subruta válidas y rechazar tres prefijos cercanos.
+
+Verificación: `ruta_arranque_test.dart` **10/10**, `deep_link_service_test.dart` **30/30** y `provider_detail_error_test.dart` **2/2**; total focalizado **42/42**. `git diff --check` pasó. `flutter analyze` reporta una advertencia preexistente por `_StubScreen` sin uso en `lib/main.dart:663`; no reporta errores. El render del fallback desconocido y la navegación de URL en el Xiaomi continúan pendientes de prueba interactiva.

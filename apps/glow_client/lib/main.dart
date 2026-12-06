@@ -278,6 +278,12 @@ String rutaDeArranque([Uri? url]) {
   return '/home';
 }
 
+/// Identifica el detalle solo en su ruta exacta o en un subsegmento.
+/// Evita que rutas desconocidas como `/provider-detailing` se interpreten
+/// como una ficha y generen una petición a la API con un id inválido.
+bool esRutaDetallePrestador(String ruta) =>
+    ruta == '/provider-detail' || ruta.startsWith('/provider-detail/');
+
 class GlowClientApp extends ConsumerWidget {
   const GlowClientApp({super.key});
 
@@ -575,7 +581,7 @@ class GlowClientApp extends ConsumerWidget {
           // viene en el nombre de la ruta, no en `arguments`. Antes caía en
           // `default` (null) y la pantalla abría con id vacío → petición a
           // `/api/providers/` y pantalla en blanco.
-          case final String ruta when ruta.startsWith('/provider-detail'):
+          case final String ruta when esRutaDetallePrestador(ruta):
             final args = settings.arguments as Map<String, dynamic>?;
             final partes = ruta.split('/').where((p) => p.isNotEmpty).toList();
             final idDeLaRuta = partes.length > 1 ? partes.last : '';
