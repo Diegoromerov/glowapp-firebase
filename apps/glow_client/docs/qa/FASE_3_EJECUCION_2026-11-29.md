@@ -816,3 +816,18 @@ La pestaña existente `https://glow-client-qa-qa-isolated.up.railway.app/#/auth/
 La sesión local de Firebase CLI ya es operativa para Hosting: `login:list` muestra `diegomartinromero@gmail.com` y `hosting:sites:list --project glowapp-qa-audit` devuelve el sitio `glowapp-qa-audit`. Sin embargo, el sitio existe pero aún no contiene una publicación: las solicitudes GET a `/`, `/__/firebase/init.json` y `/__/firebase/init.js` respondieron HTTP 404. `apps:list WEB --project glowapp-qa-audit` falló al enumerar las apps web; no se logró verificar un `appId` desde esta operación.
 
 No se publicó contenido ni se cambió Firebase. La autenticación CLI válida corrige el bloqueo anterior de credenciales caducadas para consultar Hosting, pero no basta para desplegar el artefacto: el workflow QA continúa condicionado a `QA_CLIENT_FIREBASE_SERVICE_ACCOUNT`. La configuración Firebase básica QA está presente; siguen faltando OAuth web y VAPID para probar Google Sign-In y Web Push. Producción no se modificó.
+
+### Firebase Hosting QA publicado y dominio Auth restaurado — 2026-12-05 (hora Colombia)
+
+La autenticación local de Firebase CLI quedó operativa. `apps:list WEB --project glowapp-qa-audit` identifica la app web `glow-client-qa` (`1:590711049422:web:02b7c9d47d46a0ae12d49f`). Se generó el build web desde `apps/glow_client` con configuración QA y API `glowapp-api-qa-qa-isolated.up.railway.app`; la configuración efectiva servida informa `projectId=glowapp-qa-audit`, el app ID anterior y el bucket `glowapp-qa-audit.firebasestorage.app`. No se registra la API key en este informe.
+
+Se publicó únicamente un canal temporal de Firebase Hosting para inspección QA:
+
+- URL: `https://glowapp-qa-audit--qa-phase3-20261205-dqiq71ze.web.app`
+- Canal: `qa-phase3-20261205`; vence el 2026-12-12 22:17 UTC.
+- GET `/`, `/__/firebase/init.json`, `/firebase-messaging-sw.js`, `/.well-known/assetlinks.json` y `/main.dart.js`: HTTP 200.
+- El JSON de inicialización confirma el proyecto y app QA indicados arriba. La publicación `live` del sitio QA no se cambió; el canal `live` mantiene su fecha de release anterior. No se desplegó a `glowapp-client` ni a producción.
+
+Durante la operación de preview, Firebase CLI agregó automáticamente el hostname temporal a `authorizedDomains` de Firebase Authentication. Se retiró de inmediato únicamente ese hostname y se verificó que la lista quedó en sus dos dominios originales: `glowapp-qa-audit.firebaseapp.com` y `glowapp-qa-audit.web.app`. Por ello, el preview está aprobado como verificación de contenido/configuración, pero Firebase Auth en el hostname temporal no está autorizado; no se debe usar ese enlace para alta/login. No se añadió el dominio Railway ni otro origen a la lista sin una autorización específica.
+
+Railway `qa-isolated` se revalidó mediante el conector: 5/5 servicios Online, cero fallos recientes y sin trabajo pendiente. GET a cliente `/`, `/provider-detail/14`, `/.well-known/assetlinks.json` y API `/api/health`: HTTP 200. En esta reconsulta `adb devices -l` no muestra un teléfono conectado; por tanto, no se repitió inspección visual ni prueba interactiva Android. Las pruebas de permisos, sesión autenticada real y recuperación de destino permanecen pendientes. La lectura CUA de la pestaña Chrome expiró y no se usa como evidencia de estado visual.
