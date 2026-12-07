@@ -232,6 +232,27 @@ void main() {
     expect(exchanges, 1);
   });
 
+  test('keeps API session rejection distinct from Firebase bad credentials',
+      () async {
+    final service = FirebaseEmailAuthService(
+      gateway: _FakeGateway(verified),
+      pendingRegistrationStore: _FakePendingStore(),
+      exchangeToken: (_) async => throw const FirebaseApiAuthException(
+        statusCode: 401,
+        code: 'INVALID_CREDENTIALS',
+      ),
+    );
+
+    await expectLater(
+      service.signIn(email: verified.email, password: 'fake-password'),
+      throwsA(isA<FirebaseEmailAuthException>().having(
+        (error) => error.code,
+        'code',
+        'api-session-rejected',
+      )),
+    );
+  });
+
   test(
       'retry for an existing email authenticates before idempotent provisioning',
       () async {

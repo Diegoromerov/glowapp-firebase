@@ -99,6 +99,19 @@ void main() {
   });
 
   group('el enlace compartido sobrevive al router', () {
+    test('el enlace nativo frío se registra antes de construir Home', () {
+      final inicial = Uri.https(
+        DeepLinkService.host,
+        '/provider-detail/14',
+      );
+
+      DeepLinkService.registrarEnlaceNativoInicial(inicial);
+
+      expect(DeepLinkService.enlaceNativoInicialResuelto, isTrue);
+      expect(DeepLinkService.enlaceNativoInicial, inicial);
+      expect(DeepLinkService.huboEnlaceProfundo, isTrue);
+    });
+
     // Medido con CDP sobre producción: el link del perfil terminaba en el home
     // porque Flutter reescribe la URL como `/provider-detail/3#/home` y el
     // fragmento (ruta interna) tapaba el path del enlace.

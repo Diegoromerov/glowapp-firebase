@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:glow_core/glow_core.dart';
 import 'chat_screen.dart';
 import '../widgets/auth_gate.dart';
+import '../utils/provider_detail_error.dart';
 
 class ProviderDetailScreen extends StatefulWidget {
   final String providerId;
@@ -539,6 +540,7 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
   Map<String, dynamic>? details;
   bool isLoading = true;
   bool hasError = false;
+  ProviderDetailLoadError? _loadError;
 
   String selectedCategory = 'Todos';
   Map<String, List<Map<String, dynamic>>> _categorizedServices = {};
@@ -558,6 +560,7 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
           details = cached;
           isLoading = false;
           hasError = false;
+          _loadError = null;
         });
         _categorizeServices((cached['services'] as List<dynamic>? ?? [])
             .cast<Map<String, dynamic>>());
@@ -566,6 +569,7 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
         setState(() {
           isLoading = true;
           hasError = false;
+          _loadError = null;
         });
       }
     }
@@ -579,6 +583,7 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
           details = data;
           isLoading = false;
           hasError = false;
+          _loadError = null;
         });
         _categorizeServices((data['services'] as List<dynamic>? ?? [])
             .cast<Map<String, dynamic>>());
@@ -591,9 +596,11 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
     } catch (e) {
       if (mounted) {
         if (details == null) {
+          final failure = providerDetailLoadError(e);
           setState(() {
             isLoading = false;
             hasError = true;
+            _loadError = failure;
           });
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -1129,12 +1136,17 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
                     color: Color(0xFFFAF6EE),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.wifi_off_rounded,
-                      size: 48, color: Color(0xFFC5A052)),
+                  child: Icon(
+                    _loadError?.isNotFound == true
+                        ? Icons.person_search_outlined
+                        : Icons.wifi_off_rounded,
+                    size: 48,
+                    color: const Color(0xFFC5A052),
+                  ),
                 ),
                 const SizedBox(height: 20),
-                const Text(
-                  'Sin Conexión a Internet',
+                Text(
+                  _loadError?.title ?? 'No pudimos cargar el perfil',
                   style: TextStyle(
                     fontFamily: 'CormorantGaramond',
                     fontSize: 22,
@@ -1143,8 +1155,9 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'No pudimos cargar la información del profesional. Verifica tu conexión e intenta de nuevo.',
+                Text(
+                  _loadError?.message ??
+                      'No pudimos cargar la información del profesional. Inténtalo de nuevo.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: 'Inter',

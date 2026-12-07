@@ -64,4 +64,17 @@ void main() {
       expect(rutaDeArranque(Uri.parse('https://x.app/#')), '/home');
     });
   });
+
+  group('esRutaDetallePrestador', () {
+    test('acepta la ruta exacta y sus subrutas', () {
+      expect(esRutaDetallePrestador('/provider-detail'), isTrue);
+      expect(esRutaDetallePrestador('/provider-detail/14'), isTrue);
+    });
+
+    test('no confunde rutas desconocidas con el detalle del prestador', () {
+      expect(esRutaDetallePrestador('/provider-detailing'), isFalse);
+      expect(esRutaDetallePrestador('/provider-detail-14'), isFalse);
+      expect(esRutaDetallePrestador('/provider-details/14'), isFalse);
+    });
+  });
 }

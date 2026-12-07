@@ -45,6 +45,20 @@ class DeepLinkService {
   /// reescriba. Se llena con [capturarUrlDeArranque] al inicio de `main()`.
   static Uri? _urlDeArranque;
 
+  /// Intent nativo frío consultado antes de `runApp`, para que Home pueda
+  /// decidir correctamente si omite el tour antes de su primer `initState`.
+  static Uri? _enlaceNativoInicial;
+  static bool _enlaceNativoInicialResuelto = false;
+
+  static Uri? get enlaceNativoInicial => _enlaceNativoInicial;
+  static bool get enlaceNativoInicialResuelto => _enlaceNativoInicialResuelto;
+
+  static void registrarEnlaceNativoInicial(Uri? uri) {
+    _enlaceNativoInicial = uri;
+    _enlaceNativoInicialResuelto = true;
+    if (uri != null && mapear(uri) != null) _huboEnlaceProfundo = true;
+  }
+
   /// Verdadero cuando la app se abrió con un enlace que sí era nuestro.
   ///
   /// Lo consulta el tour de bienvenida: si alguien llega desde un enlace

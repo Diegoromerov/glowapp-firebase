@@ -45,4 +45,24 @@ void main() {
     expect(analyze.indexOf('if (!await hasConsent())'),
         lessThan(analyze.indexOf("/api/biometric/analyze")));
   });
+
+  test('camera initialization waits until current biometric consent is checked',
+      () {
+    final screen =
+        File('../../apps/glow_client/lib/screens/capture_screen.dart')
+            .readAsStringSync()
+            .replaceAll('\r\n', '\n');
+    final startCapture = screen.substring(
+      screen.indexOf('Future<void> _arrancarCaptura()'),
+      screen.indexOf('/// Devuelve `true` solo si se puede capturar.'),
+    );
+
+    expect(
+      startCapture,
+      contains('final autorizado = await _verificarConsentimiento();'),
+    );
+    expect(startCapture, contains('if (!mounted || !autorizado) return;'));
+    expect(startCapture.indexOf('_verificarConsentimiento()'),
+        lessThan(startCapture.indexOf('_initializeCamera()')));
+  });
 }

@@ -527,5 +527,157 @@ router.get('/terms', async (req, res) => {
   }
 });
 
+/**
+ * @route GET /api/consent/export
+ * @description Exporta todos los datos personales del usuario (Ley 1581 Art. 15 - Derecho de acceso)
+ * @access Private
+ * @returns {Object} Dossier completo del usuario
+ */
+router.get('/export', authMiddleware, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const requestId = crypto.randomUUID();
+
+    // Log de auditoría
+    await pool.query(`INSERT INTO biometric_consent_audit
+      (user_id, consent_id, request_id, event_type, consent_type, granted, state_after)
+      VALUES ($1, 'DATA_EXPORT', $2, 'EXPORT_REQUESTED', 'all', FALSE, $3::jsonb)`,
+    [userId, requestId, JSON.stringify({ requested_at: new Date().toISOString() })]);
+
+    const safeQuery = async (query, params) => {
+      const client = await pool.connect();
+      try {
+        const result = await client.query(query, params);
+        return result;
+      } catch (error) {
+        return { rows: [] };
+      } finally {
+        client.release();
+      }
+    };
+
+    // Recopilar datos de todos los subsistemas en paralelo
+    const [
+      profileRes,
+      bookingsRes,
+      ordersRes,
+      consentsRes,
+      biometricConsentsRes,
+      accessLogsRes,
+      auditEventsRes,
+      reviewsRes,
+      walletRes,
+      notificationsRes,
+      devicesRes,
+      referralsRes,
+      analyticsRes,
+    ] = await Promise.all([
+      // Perfil usuario
+      safeQuery(`SELECT id, email, nombre, phone, rol, onboarding_completo, creado_en, foto_url, is_active
+        FROM usuarios WHERE id = $1`, [userId]),
+
+      // Reservas
+      safeQuery(`SELECT b.*, s.name as service_name, p.business_name as provider_name
+        FROM bookings b
+        LEFT JOIN services s ON s.id = b.service_id
+        LEFT JOIN perfiles_prestador p ON p.id = b.provider_id
+        WHERE b.client_id = $1 ORDER BY b.scheduled_at DESC`, [userId]),
+
+      // Pedidos tienda
+      safeQuery(`SELECT o.*, d.producto_id, d.cantidad, d.precio_unitario_pagado, pr.nombre as product_name
+        FROM pedidos_tienda o
+        LEFT JOIN detalles_pedido_tienda d ON d.pedido_id = o.id
+        LEFT JOIN productos pr ON pr.id = d.producto_id
+        WHERE o.comprador_id = $1 ORDER BY o.creado_en DESC`, [userId]),
+
+      // Consentimientos Habeas Data
+      safeQuery(`SELECT * FROM academy_consentimientos WHERE provider_id = $1`, [userId]),
+
+      // Consentimientos biométricos
+      safeQuery(`SELECT id, consent_type, granted, granted_at, revoked_at, purpose, version_terms,
+        explicit_authorization, document_sha256, terms_snapshot, created_at
+        FROM biometric_consents WHERE user_id = $1`, [userId]),
+
+      // Logs de acceso biométrico
+      safeQuery(`SELECT event_type, consent_type, granted, happened_at, state_after
+        FROM biometric_consent_audit WHERE user_id = $1 ORDER BY happened_at DESC LIMIT 100`, [userId]),
+
+      // Eventos de auditoría biométrica
+      safeQuery(`SELECT event_type, consent_type, granted, happened_at, state_after
+        FROM biometric_consent_audit WHERE user_id = $1 ORDER BY happened_at DESC LIMIT 100`, [userId]),
+
+      // Reseñas
+      safeQuery(`SELECT r.*, b.service_name, p.business_name as provider_name
+        FROM reviews r
+        LEFT JOIN bookings b ON b.id = r.booking_id
+        LEFT JOIN perfiles_prestador p ON p.id = r.provider_id
+        WHERE r.client_id = $1 ORDER BY r.created_at DESC`, [userId]),
+
+      // Billetera
+      safeQuery(`SELECT * FROM provider_wallet WHERE provider_id = $1`, [userId]),
+
+      // Notificaciones push (tokens)
+      safeQuery(`SELECT fcm_token, device_os, creado_en FROM usuarios WHERE id = $1`, [userId]),
+
+      // Dispositivos (desde audit)
+      safeQuery(`SELECT DISTINCT state_after->>'user_agent' as user_agent, happened_at
+        FROM biometric_consent_audit WHERE user_id = $1 AND state_after->>'user_agent' IS NOT NULL`, [userId]),
+
+      // Referidos
+      safeQuery(`SELECT * FROM referidos WHERE cliente_id = $1 OR prestador_id = $1`, [userId]),
+
+      // Analítica
+      safeQuery(`SELECT event_name, screen_name, created_at FROM analytics_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, [userId]),
+    ]);
+
+    // Construir dossier completo
+    const dossier = {
+      exportado_en: new Date().toISOString(),
+      request_id: requestId,
+      sujeto: {
+        id: profileRes.rows[0]?.id,
+        email: profileRes.rows[0]?.email,
+        nombre: profileRes.rows[0]?.nombre,
+        phone: profileRes.rows[0]?.phone,
+        rol: profileRes.rows[0]?.rol,
+        onboarding_completo: profileRes.rows[0]?.onboarding_completo,
+        creado_en: profileRes.rows[0]?.creado_at,
+        activo: profileRes.rows[0]?.is_active,
+      },
+      reservas: bookingsRes.rows,
+      pedidos_tienda: ordersRes.rows,
+      consentimientos_habeas_data: consentsRes.rows,
+      consentimientos_biometricos: biometricConsentsRes.rows,
+      logs_acceso_biometrico: accessLogsRes.rows,
+      eventos_auditoria_biometrico: auditEventsRes.rows,
+      resenas: reviewsRes.rows,
+      billetera: walletRes.rows,
+      tokens_push: notificationsRes.rows[0] || null,
+      dispositivos_conocidos: devicesRes.rows,
+      referidos: referralsRes.rows,
+      analitica: analyticsRes.rows,
+    };
+
+    // Log de éxito
+    await pool.query(`INSERT INTO biometric_consent_audit
+      (user_id, consent_id, request_id, event_type, consent_type, granted, state_after)
+      VALUES ($1, 'DATA_EXPORT', $2, 'EXPORT_COMPLETED', 'all', FALSE, $3::jsonb)`,
+    [userId, requestId, JSON.stringify({ tables_exported: Object.keys(dossier).length, request_id: requestId })]);
+
+    // Respuesta con headers para descarga
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="glowapp-export-${userId}-${Date.now()}.json"`);
+    res.json(dossier);
+
+  } catch (error) {
+    console.error('Error GET /consent/export:', error.message, error.stack);
+    res.status(500).json({
+      error: 'export_failed',
+      message: 'No se pudo exportar la información personal.',
+      detail: error.message
+    });
+  }
+});
+
 wrapRouterAsync(router);
 module.exports = router;

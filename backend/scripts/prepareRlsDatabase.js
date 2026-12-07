@@ -132,8 +132,11 @@ const MIGRACIONES_BASE_NUEVA = [
   // carrier_accounts (160 le agrega la FK), 162 routing rules, 163 devoluciones
   // (FK a envios), 164 extiende webhook_events (tabla de 130), 167 DANE, 168 seeds.
   // Todas idempotentes: van también en MIGRACIONES_ARRANQUE para bases ya pobladas.
+  '090_add_metadata_to_pedidos_tienda.sql',
   '092_add_envios_and_estado_timestamps.sql',
+  '093_add_structured_address_to_pedidos.sql',
   '094_create_zonas_envio.sql',
+  '095_extend_transactions_for_store_orders.sql',
   '161_create_carrier_accounts.sql',
   '160_extend_envios_multi_carrier.sql',
   '162_create_shipping_routing_rules.sql',
@@ -171,6 +174,7 @@ const MIGRACIONES_BASE_NUEVA = [
   '207_aura_business_usage_metric.sql',
   '208_saas_membership_salon_read.sql',
   '209_repair_saas_membership_salon_read.sql',
+  '216_disable_qa_user.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -308,8 +312,12 @@ const MIGRACIONES_ARRANQUE = [
   // (FK a envios), 164 extiende webhook_events (tabla de 130), 167 DANE, 168 seeds.
   // Todas idempotentes: van también en MIGRACIONES_ARRANQUE para bases ya pobladas.
   '130_completar_esquema_base_cliente.sql',
+  '083_user_delivery_addresses.sql',
+  '090_add_metadata_to_pedidos_tienda.sql',
   '092_add_envios_and_estado_timestamps.sql',
+  '093_add_structured_address_to_pedidos.sql',
   '094_create_zonas_envio.sql',
+  '095_extend_transactions_for_store_orders.sql',
   '161_create_carrier_accounts.sql',
   '160_extend_envios_multi_carrier.sql',
   '162_create_shipping_routing_rules.sql',
@@ -347,6 +355,7 @@ const MIGRACIONES_ARRANQUE = [
   '207_aura_business_usage_metric.sql',
   '208_saas_membership_salon_read.sql',
   '209_repair_saas_membership_salon_read.sql',
+  '216_disable_qa_user.sql',
   ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {
