@@ -785,6 +785,38 @@ exports.deleteAccount = async (req, res) => {
       });
     }
 
+    // 2–3. FORCE RLS oculta la fila al rol de runtime normal. Revocar el
+    // consentimiento y anonimizar la cuenta dentro de una transacción de
+    // sistema; de otro modo el UPDATE podía afectar cero filas y aun así
+    // responder que la cuenta fue eliminada.
+    // La anonimización corre en la MISMA transacción de la petición, no en otra
+    // conexión.
+    //
+    // Antes iba por `runAsSystem`, que abre una conexión nueva — y ahí estaba el
+    // 502: la transacción del request ya tenía un bloqueo sobre la fila de
+    // `usuarios` (la auditoría de `deleteBiometricData` inserta con clave ajena a
+    // esa fila), así que el UPDATE de la segunda conexión esperaba a que la
+    // primera terminara; y la primera solo termina cuando la respuesta sale, que
+    // espera al UPDATE. Un abrazo mortal que Railway cortaba a los 30 s.
+    //
+    // Escalar el rol aquí es seguro: `SET LOCAL ROLE` dura lo que la transacción.
+    const clienteDeLaPeticion = tenantRouting.getActiveClient();
+    const conPrivilegios = clienteDeLaPeticion
+      ? async (fn) => {
+          await clienteDeLaPeticion.query('SET LOCAL ROLE app_system');
+          return fn(clienteDeLaPeticion);
+        }
+      : (fn) => tenantRouting.runAsSystem({ pool }, fn);
+
+    const firebaseUid = await conPrivilegios(async (client) => {
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      const linked = await client.query(
+        `SELECT subject FROM usuario_auth_identities WHERE user_id = $1 AND provider = 'FIREBASE'`,
+        [userId]
+      );
+      return linked.rows?.[0]?.subject || null;
+    });
+
     // 1.5. Eliminar datos de usuario en subsistemas (Ley 1581 Art. 15 - Derecho de supresión)
     await conPrivilegios(async (client) => {
       await client.query('SET LOCAL lock_timeout = \'5s\'');
@@ -823,38 +855,6 @@ exports.deleteAccount = async (req, res) => {
 
       // Direcciones de entrega
       await client.query(`DELETE FROM user_delivery_addresses WHERE user_id = $1`, [userId]).catch(() => {});
-    });
-
-    // 2–3. FORCE RLS oculta la fila al rol de runtime normal. Revocar el
-    // consentimiento y anonimizar la cuenta dentro de una transacción de
-    // sistema; de otro modo el UPDATE podía afectar cero filas y aun así
-    // responder que la cuenta fue eliminada.
-    // La anonimización corre en la MISMA transacción de la petición, no en otra
-    // conexión.
-    //
-    // Antes iba por `runAsSystem`, que abre una conexión nueva — y ahí estaba el
-    // 502: la transacción del request ya tenía un bloqueo sobre la fila de
-    // `usuarios` (la auditoría de `deleteBiometricData` inserta con clave ajena a
-    // esa fila), así que el UPDATE de la segunda conexión esperaba a que la
-    // primera terminara; y la primera solo termina cuando la respuesta sale, que
-    // espera al UPDATE. Un abrazo mortal que Railway cortaba a los 30 s.
-    //
-    // Escalar el rol aquí es seguro: `SET LOCAL ROLE` dura lo que la transacción.
-    const clienteDeLaPeticion = tenantRouting.getActiveClient();
-    const conPrivilegios = clienteDeLaPeticion
-      ? async (fn) => {
-          await clienteDeLaPeticion.query('SET LOCAL ROLE app_system');
-          return fn(clienteDeLaPeticion);
-        }
-      : (fn) => tenantRouting.runAsSystem({ pool }, fn);
-
-    const firebaseUid = await conPrivilegios(async (client) => {
-      await client.query("SET LOCAL lock_timeout = '5s'");
-      const linked = await client.query(
-        `SELECT subject FROM usuario_auth_identities WHERE user_id = $1 AND provider = 'FIREBASE'`,
-        [userId]
-      );
-      return linked.rows?.[0]?.subject || null;
     });
 
     const deletion = await conPrivilegios(async (client) => {
