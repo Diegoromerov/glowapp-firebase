@@ -572,7 +572,7 @@ router.get('/export', authMiddleware, async (req, res) => {
         WHERE b.client_id = $1 ORDER BY b.scheduled_at DESC`, [userId]),
 
       // Pedidos tienda
-      pool.query(`SELECT o.*, d.producto_id, d.cantidad, d.precio, pr.nombre as product_name
+      pool.query(`SELECT o.*, d.producto_id, d.cantidad, d.precio_unitario_pagado, pr.nombre as product_name
         FROM pedidos_tienda o
         LEFT JOIN detalles_pedido_tienda d ON d.pedido_id = o.id
         LEFT JOIN productos pr ON pr.id = d.producto_id
