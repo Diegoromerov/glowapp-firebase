@@ -818,7 +818,7 @@ exports.deleteAccount = async (req, res) => {
     });
 
     // 1.5. Eliminar datos de usuario en subsistemas (Ley 1581 Art. 15 - Derecho de supresión)
-    // Usar consultas independientes para evitar que un fallo anule toda la transacción
+    // Usar consultas independientes con conexiones dedicadas para evitar que un fallo anule toda la transacción
     const deleteQueries = [
       // Pedidos tienda
       `DELETE FROM detalles_pedido_tienda WHERE pedido_id IN (SELECT id FROM pedidos_tienda WHERE comprador_id = $1)`,
@@ -847,9 +847,14 @@ exports.deleteAccount = async (req, res) => {
     ];
 
     for (const query of deleteQueries) {
-      await pool.query(query, [userId]).catch((err) => {
+      const client = await pool.connect();
+      try {
+        await client.query(query, [userId]);
+      } catch (err) {
         console.warn(`⚠️ [DELETE ACCOUNT] Query falló (tabla posiblemente inexistente): ${err.message}`);
-      });
+      } finally {
+        client.release();
+      }
     };
 
     const deletion = await conPrivilegios(async (client) => {
