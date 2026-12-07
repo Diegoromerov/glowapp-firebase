@@ -133,6 +133,7 @@ const MIGRACIONES_BASE_NUEVA = [
   // (FK a envios), 164 extiende webhook_events (tabla de 130), 167 DANE, 168 seeds.
   // Todas idempotentes: van también en MIGRACIONES_ARRANQUE para bases ya pobladas.
   '092_add_envios_and_estado_timestamps.sql',
+  '093_add_structured_address_to_pedidos.sql',
   '094_create_zonas_envio.sql',
   '161_create_carrier_accounts.sql',
   '160_extend_envios_multi_carrier.sql',
@@ -309,6 +310,7 @@ const MIGRACIONES_ARRANQUE = [
   // Todas idempotentes: van también en MIGRACIONES_ARRANQUE para bases ya pobladas.
   '130_completar_esquema_base_cliente.sql',
   '092_add_envios_and_estado_timestamps.sql',
+  '093_add_structured_address_to_pedidos.sql',
   '094_create_zonas_envio.sql',
   '161_create_carrier_accounts.sql',
   '160_extend_envios_multi_carrier.sql',

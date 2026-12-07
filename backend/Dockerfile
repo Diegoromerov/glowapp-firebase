@@ -14,7 +14,7 @@ WORKDIR /app
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node . .
 
-# Copiar explícitamente las migraciones (por si el COPY anterior no las incluye)
+# Copiar explícitamente las migraciones y scripts (cache bust: 2026-12-07-093-migration-v2)
 COPY --chown=node:node migrations ./migrations
 COPY --chown=node:node scripts ./scripts
 
