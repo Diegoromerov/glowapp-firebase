@@ -836,7 +836,7 @@ exports.deleteAccount = async (req, res) => {
       await client.query(`DELETE FROM provider_wallet WHERE provider_id = $1`, [userId]);
 
       // Analítica
-      await client.query(`DELETE FROM analytics_events WHERE user_id = $1`, [userId]);
+      await client.query(`DELETE FROM analytics_events WHERE user_id = $1`, [userId]).catch(() => {});
 
       // Referidos
       await client.query(`DELETE FROM referidos WHERE cliente_id = $1 OR prestador_id = $1`, [userId]);
