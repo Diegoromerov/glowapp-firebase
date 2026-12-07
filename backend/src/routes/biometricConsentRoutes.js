@@ -579,7 +579,7 @@ router.get('/export', authMiddleware, async (req, res) => {
         WHERE o.comprador_id = $1 ORDER BY o.creado_en DESC`, [userId]),
 
       // Consentimientos Habeas Data
-      pool.query(`SELECT * FROM academy_consentimientos WHERE provider_id = $1`, [userId]),
+      pool.query(`SELECT * FROM academy_consentimientos WHERE provider_id = $1`, [userId]).catch(() => ({ rows: [] })),
 
       // Consentimientos biométricos
       pool.query(`SELECT id, consent_type, granted, granted_at, revoked_at, purpose, version_terms,
@@ -602,7 +602,7 @@ router.get('/export', authMiddleware, async (req, res) => {
         WHERE r.client_id = $1 ORDER BY r.created_at DESC`, [userId]),
 
       // Billetera
-      pool.query(`SELECT * FROM provider_wallet WHERE provider_id = $1`, [userId]),
+      pool.query(`SELECT * FROM provider_wallet WHERE provider_id = $1`, [userId]).catch(() => ({ rows: [] })),
 
       // Notificaciones push (tokens)
       pool.query(`SELECT fcm_token, device_os, created_at FROM usuarios WHERE id = $1`, [userId]),
@@ -612,10 +612,10 @@ router.get('/export', authMiddleware, async (req, res) => {
         FROM biometric_consent_audit WHERE user_id = $1 AND state_after->>'user_agent' IS NOT NULL`, [userId]),
 
       // Referidos
-      pool.query(`SELECT * FROM referidos WHERE cliente_id = $1 OR prestador_id = $1`, [userId]),
+      pool.query(`SELECT * FROM referidos WHERE cliente_id = $1 OR prestador_id = $1`, [userId]).catch(() => ({ rows: [] })),
 
       // Analítica
-      pool.query(`SELECT event_name, screen_name, created_at FROM analytics_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, [userId]),
+      pool.query(`SELECT event_name, screen_name, created_at FROM analytics_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, [userId]).catch(() => ({ rows: [] })),
     ]);
 
     // Construir dossier completo
