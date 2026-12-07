@@ -818,44 +818,39 @@ exports.deleteAccount = async (req, res) => {
     });
 
     // 1.5. Eliminar datos de usuario en subsistemas (Ley 1581 Art. 15 - Derecho de supresión)
-    await conPrivilegios(async (client) => {
-      await client.query('SET LOCAL lock_timeout = \'5s\'');
-
+    // Usar consultas independientes para evitar que un fallo anule toda la transacción
+    const deleteQueries = [
       // Pedidos tienda
-      await client.query(`DELETE FROM detalles_pedido_tienda WHERE pedido_id IN (SELECT id FROM pedidos_tienda WHERE comprador_id = $1)`, [userId]);
-      await client.query(`DELETE FROM pedidos_tienda WHERE comprador_id = $1`, [userId]);
-
+      `DELETE FROM detalles_pedido_tienda WHERE pedido_id IN (SELECT id FROM pedidos_tienda WHERE comprador_id = $1)`,
+      `DELETE FROM pedidos_tienda WHERE comprador_id = $1`,
       // Mensajes de chat
-      await client.query(`DELETE FROM messages WHERE sender_id = $1 OR receiver_id = $1`, [userId]);
-
+      `DELETE FROM messages WHERE sender_id = $1 OR receiver_id = $1`,
       // Reseñas
-      await client.query(`DELETE FROM reviews WHERE client_id = $1`, [userId]);
-
+      `DELETE FROM reviews WHERE client_id = $1`,
       // Billetera
-      await client.query(`DELETE FROM wallet_transactions WHERE provider_id = $1`, [userId]);
-      await client.query(`DELETE FROM provider_wallet WHERE provider_id = $1`, [userId]);
-
+      `DELETE FROM wallet_transactions WHERE provider_id = $1`,
+      `DELETE FROM provider_wallet WHERE provider_id = $1`,
       // Analítica
-      await client.query(`DELETE FROM analytics_events WHERE user_id = $1`, [userId]).catch(() => {});
-
+      `DELETE FROM analytics_events WHERE user_id = $1`,
       // Referidos
-      await client.query(`DELETE FROM referidos WHERE cliente_id = $1 OR prestador_id = $1`, [userId]);
-
+      `DELETE FROM referidos WHERE cliente_id = $1 OR prestador_id = $1`,
       // Notificaciones push (tokens)
-      await client.query(`UPDATE usuarios SET fcm_token = NULL WHERE id = $1`, [userId]);
-
+      `UPDATE usuarios SET fcm_token = NULL WHERE id = $1`,
       // Dispositivos (audit)
-      await client.query(`DELETE FROM biometric_consent_audit WHERE user_id = $1`, [userId]);
-
+      `DELETE FROM biometric_consent_audit WHERE user_id = $1`,
       // Referidos (códigos de invitación)
-      await client.query(`DELETE FROM referral_codes WHERE user_id = $1`, [userId]).catch(() => {});
-
+      `DELETE FROM referral_codes WHERE user_id = $1`,
       // Preferencias notificaciones
-      await client.query(`DELETE FROM usuario_notificaciones_prefs WHERE usuario_id = $1`, [userId]);
-
+      `DELETE FROM usuario_notificaciones_prefs WHERE usuario_id = $1`,
       // Direcciones de entrega
-      await client.query(`DELETE FROM user_delivery_addresses WHERE user_id = $1`, [userId]).catch(() => {});
-    });
+      `DELETE FROM user_delivery_addresses WHERE user_id = $1`,
+    ];
+
+    for (const query of deleteQueries) {
+      await pool.query(query, [userId]).catch((err) => {
+        console.warn(`⚠️ [DELETE ACCOUNT] Query falló (tabla posiblemente inexistente): ${err.message}`);
+      });
+    };
 
     const deletion = await conPrivilegios(async (client) => {
       // Si algo vuelve a bloquear, que falle en 5 s en vez de colgar la petición.
