@@ -561,7 +561,7 @@ router.get('/export', authMiddleware, async (req, res) => {
       analyticsRes,
     ] = await Promise.all([
       // Perfil usuario
-      pool.query(`SELECT id, email, nombre, phone, rol, onboarding_completo, creado_at, foto_url, is_active
+      pool.query(`SELECT id, email, nombre, phone, rol, onboarding_completo, created_at, foto_url, is_active
         FROM usuarios WHERE id = $1`, [userId]),
 
       // Reservas
