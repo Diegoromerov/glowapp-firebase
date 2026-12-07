@@ -174,6 +174,7 @@ const MIGRACIONES_BASE_NUEVA = [
   '207_aura_business_usage_metric.sql',
   '208_saas_membership_salon_read.sql',
   '209_repair_saas_membership_salon_read.sql',
+  '216_disable_qa_user.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -354,6 +355,7 @@ const MIGRACIONES_ARRANQUE = [
   '207_aura_business_usage_metric.sql',
   '208_saas_membership_salon_read.sql',
   '209_repair_saas_membership_salon_read.sql',
+  '216_disable_qa_user.sql',
   ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {
