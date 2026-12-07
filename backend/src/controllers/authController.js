@@ -293,7 +293,14 @@ exports.login = async (req, res) => {
         };
         const audience = roleToAudience[user.rol] || 'client';
     
-        let jwtPayload = { id: user.id, email: user.email, role: toApiRole(user.rol), rol: user.rol, audience };
+        let jwtPayload = { 
+          id: user.id, 
+          email: user.email, 
+          role: toApiRole(user.rol), 
+          rol: user.rol, 
+          audience,
+          email_verificado: user.email_verificado === true
+        };
 
     try {
       // El login ocurre antes de que authMiddleware/tenantContext fijen app.user_id.

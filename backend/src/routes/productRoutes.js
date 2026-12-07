@@ -3,6 +3,7 @@ const { wrapRouterAsync } = require('../utils/expressAsync');
 const express = require('express');
 const router = express.Router();
 const { authMiddleware } = require('../middleware/auth');
+const { requireEmailVerified } = require('../middleware/requireEmailVerified');
 const { requireRol } = require('../middleware/roles');
 const productController = require('../controllers/productController');
 const orderController = require('../controllers/orderController');
@@ -51,6 +52,7 @@ router.post(
   '/store/checkout',
   requireFlag('glowstore'),
   authMiddleware,
+  requireEmailVerified,
   orderController.createOrder
 );
 router.get('/store/orders', authMiddleware, orderController.getOrders);
@@ -59,6 +61,7 @@ router.post(
   '/store/orders/:id/pay',
   requireFlag('glowstore'),
   authMiddleware,
+  requireEmailVerified,
   orderController.payOrder
 );
 router.post('/payments/store-webhook', orderController.storeWebhook);
