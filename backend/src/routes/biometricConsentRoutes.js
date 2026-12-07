@@ -660,10 +660,11 @@ router.get('/export', authMiddleware, async (req, res) => {
     res.json(dossier);
 
   } catch (error) {
-    console.error('Error GET /consent/export:', error.message);
+    console.error('Error GET /consent/export:', error.message, error.stack);
     res.status(500).json({
       error: 'export_failed',
-      message: 'No se pudo exportar la información personal.'
+      message: 'No se pudo exportar la información personal.',
+      detail: error.message
     });
   }
 });
