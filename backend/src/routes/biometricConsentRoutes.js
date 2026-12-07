@@ -544,7 +544,17 @@ router.get('/export', authMiddleware, async (req, res) => {
       VALUES ($1, 'DATA_EXPORT', $2, 'EXPORT_REQUESTED', 'all', FALSE, $3::jsonb)`,
     [userId, requestId, JSON.stringify({ requested_at: new Date().toISOString() })]);
 
-    const safeQuery = (query, params) => pool.query(query, params).catch(() => ({ rows: [] }));
+    const safeQuery = async (query, params) => {
+      const client = await pool.connect();
+      try {
+        const result = await client.query(query, params);
+        return result;
+      } catch (error) {
+        return { rows: [] };
+      } finally {
+        client.release();
+      }
+    };
 
     // Recopilar datos de todos los subsistemas en paralelo
     const [
