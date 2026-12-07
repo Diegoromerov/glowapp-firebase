@@ -544,6 +544,8 @@ router.get('/export', authMiddleware, async (req, res) => {
       VALUES ($1, 'DATA_EXPORT', $2, 'EXPORT_REQUESTED', 'all', FALSE, $3::jsonb)`,
     [userId, requestId, JSON.stringify({ requested_at: new Date().toISOString() })]);
 
+    const safeQuery = (query, params) => pool.query(query, params).catch(() => ({ rows: [] }));
+
     // Recopilar datos de todos los subsistemas en paralelo
     const [
       profileRes,
@@ -561,61 +563,61 @@ router.get('/export', authMiddleware, async (req, res) => {
       analyticsRes,
     ] = await Promise.all([
       // Perfil usuario
-      pool.query(`SELECT id, email, nombre, phone, rol, onboarding_completo, creado_en, foto_url, is_active
+      safeQuery(`SELECT id, email, nombre, phone, rol, onboarding_completo, creado_en, foto_url, is_active
         FROM usuarios WHERE id = $1`, [userId]),
 
       // Reservas
-      pool.query(`SELECT b.*, s.name as service_name, p.business_name as provider_name
+      safeQuery(`SELECT b.*, s.name as service_name, p.business_name as provider_name
         FROM bookings b
         LEFT JOIN services s ON s.id = b.service_id
         LEFT JOIN perfiles_prestador p ON p.id = b.provider_id
         WHERE b.client_id = $1 ORDER BY b.scheduled_at DESC`, [userId]),
 
       // Pedidos tienda
-      pool.query(`SELECT o.*, d.producto_id, d.cantidad, d.precio_unitario_pagado, pr.nombre as product_name
+      safeQuery(`SELECT o.*, d.producto_id, d.cantidad, d.precio_unitario_pagado, pr.nombre as product_name
         FROM pedidos_tienda o
         LEFT JOIN detalles_pedido_tienda d ON d.pedido_id = o.id
         LEFT JOIN productos pr ON pr.id = d.producto_id
         WHERE o.comprador_id = $1 ORDER BY o.creado_en DESC`, [userId]),
 
       // Consentimientos Habeas Data
-      pool.query(`SELECT * FROM academy_consentimientos WHERE provider_id = $1`, [userId]).catch(() => ({ rows: [] })),
+      safeQuery(`SELECT * FROM academy_consentimientos WHERE provider_id = $1`, [userId]),
 
       // Consentimientos biométricos
-      pool.query(`SELECT id, consent_type, granted, granted_at, revoked_at, purpose, version_terms,
+      safeQuery(`SELECT id, consent_type, granted, granted_at, revoked_at, purpose, version_terms,
         explicit_authorization, document_sha256, terms_snapshot, created_at
         FROM biometric_consents WHERE user_id = $1`, [userId]),
 
       // Logs de acceso biométrico
-      pool.query(`SELECT event_type, consent_type, granted, happened_at, state_after
+      safeQuery(`SELECT event_type, consent_type, granted, happened_at, state_after
         FROM biometric_consent_audit WHERE user_id = $1 ORDER BY happened_at DESC LIMIT 100`, [userId]),
 
       // Eventos de auditoría biométrica
-      pool.query(`SELECT event_type, consent_type, granted, happened_at, state_after
+      safeQuery(`SELECT event_type, consent_type, granted, happened_at, state_after
         FROM biometric_consent_audit WHERE user_id = $1 ORDER BY happened_at DESC LIMIT 100`, [userId]),
 
       // Reseñas
-      pool.query(`SELECT r.*, b.service_name, p.business_name as provider_name
+      safeQuery(`SELECT r.*, b.service_name, p.business_name as provider_name
         FROM reviews r
         LEFT JOIN bookings b ON b.id = r.booking_id
         LEFT JOIN perfiles_prestador p ON p.id = r.provider_id
         WHERE r.client_id = $1 ORDER BY r.created_at DESC`, [userId]),
 
       // Billetera
-      pool.query(`SELECT * FROM provider_wallet WHERE provider_id = $1`, [userId]).catch(() => ({ rows: [] })),
+      safeQuery(`SELECT * FROM provider_wallet WHERE provider_id = $1`, [userId]),
 
       // Notificaciones push (tokens)
-      pool.query(`SELECT fcm_token, device_os, created_at FROM usuarios WHERE id = $1`, [userId]),
+      safeQuery(`SELECT fcm_token, device_os, creado_en FROM usuarios WHERE id = $1`, [userId]),
 
       // Dispositivos (desde audit)
-      pool.query(`SELECT DISTINCT state_after->>'user_agent' as user_agent, happened_at
+      safeQuery(`SELECT DISTINCT state_after->>'user_agent' as user_agent, happened_at
         FROM biometric_consent_audit WHERE user_id = $1 AND state_after->>'user_agent' IS NOT NULL`, [userId]),
 
       // Referidos
-      pool.query(`SELECT * FROM referidos WHERE cliente_id = $1 OR prestador_id = $1`, [userId]).catch(() => ({ rows: [] })),
+      safeQuery(`SELECT * FROM referidos WHERE cliente_id = $1 OR prestador_id = $1`, [userId]),
 
       // Analítica
-      pool.query(`SELECT event_name, screen_name, created_at FROM analytics_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, [userId]).catch(() => ({ rows: [] })),
+      safeQuery(`SELECT event_name, screen_name, created_at FROM analytics_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, [userId]),
     ]);
 
     // Construir dossier completo
