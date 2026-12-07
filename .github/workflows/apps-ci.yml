@@ -129,6 +129,10 @@ jobs:
           cd apps/glow_client
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter test
+          flutter test \
+            --dart-define=APP_LINK_HOST=glow-client-qa-qa-isolated.up.railway.app \
+            --dart-define=APP_LINK_MIRROR_HOST= \
+            test/deep_link_service_test.dart
         working-directory: ${{ github.workspace }}
 
   # ───────────────────────────────────────────────────────────────────────────
@@ -192,6 +196,8 @@ jobs:
     environment: ${{ inputs.canal == 'live' && 'production' || 'glowapp-qa-audit / qa-isolated' }}
     env:
       BUILD_CHANNEL: ${{ inputs.canal }}
+      APP_LINK_HOST: ${{ inputs.canal == 'live' && 'glowapp-client.web.app' || 'glow-client-qa-qa-isolated.up.railway.app' }}
+      APP_LINK_MIRROR_HOST: ${{ inputs.canal == 'live' && 'glowapp-client.firebaseapp.com' || '' }}
       API_URL: ${{ inputs.canal == 'live' && 'https://glowapp-api-production.up.railway.app' || inputs.canal == 'preview' && 'https://glowapp-api-location-preview-preview.up.railway.app' || 'https://glowapp-api-qa-qa-isolated.up.railway.app' }}
       FIREBASE_API_KEY: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_API_KEY || secrets.QA_CLIENT_FIREBASE_API_KEY }}
       FIREBASE_PROJECT_ID: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_PROJECT_ID || secrets.QA_CLIENT_FIREBASE_PROJECT_ID }}
@@ -269,17 +275,12 @@ jobs:
             --dart-define=FIREBASE_ANDROID_APP_ID="$FIREBASE_ANDROID_APP_ID" \
             --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" \
             --dart-define=FCM_VAPID_KEY="$FCM_VAPID_KEY" \
-            --dart-define=API_URL="$API_URL" \
-            --dart-define=APP_AUDIENCE=client
+            --dart-define=APP_LINK_HOST="$APP_LINK_HOST" \n            --dart-define=APP_LINK_MIRROR_HOST="$APP_LINK_MIRROR_HOST" \n            --dart-define=API_URL="$API_URL" \n            --dart-define=APP_AUDIENCE=client
           # Flutter web build no conserva siempre carpetas ocultas del source.
-          mkdir -p build/web/.well-known
-          if [[ "$BUILD_CHANNEL" == "live" ]]; then
-            # La app Android sigue en desarrollo y no tiene firma de producción.
-            # No anunciamos asociaciones Android hasta disponer de un release firmado.
-            printf '[]\n' > build/web/.well-known/assetlinks.json
-          else
-            cp web/.well-known/assetlinks.json build/web/.well-known/assetlinks.json
-          fi
+          # App Links debe pertenecer al canal y no compartir el certificado QA
+          # con el dominio live.
+          python3 tools/select_assetlinks.py \n            --channel "$BUILD_CHANNEL" \n            --source-directory web/.well-known \n            --destination build/web/.well-known/assetlinks.json
+          test -s build/web/.well-known/assetlinks.json
           test -s build/web/.well-known/assetlinks.json
         working-directory: ${{ github.workspace }}
 
@@ -318,6 +319,8 @@ jobs:
     environment: ${{ inputs.canal == 'live' && 'production' || 'glowapp-qa-audit / qa-isolated' }}
     env:
       BUILD_CHANNEL: ${{ inputs.canal }}
+      APP_LINK_HOST: ${{ inputs.canal == 'live' && 'glowapp-client.web.app' || 'glow-client-qa-qa-isolated.up.railway.app' }}
+      APP_LINK_MIRROR_HOST: ${{ inputs.canal == 'live' && 'glowapp-client.firebaseapp.com' || '' }}
       API_URL: ${{ inputs.canal == 'live' && 'https://glowapp-api-production.up.railway.app' || inputs.canal == 'preview' && 'https://glowapp-api-location-preview-preview.up.railway.app' || 'https://glowapp-api-qa-qa-isolated.up.railway.app' }}
       FIREBASE_API_KEY: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_API_KEY || secrets.QA_CLIENT_FIREBASE_API_KEY }}
       FIREBASE_PROJECT_ID: ${{ inputs.canal == 'live' && secrets.CLIENT_FIREBASE_PROJECT_ID || secrets.QA_CLIENT_FIREBASE_PROJECT_ID }}
@@ -530,8 +533,41 @@ jobs:
             --dart-define=FIREBASE_ANDROID_APP_ID="$FIREBASE_ANDROID_APP_ID" \
             --dart-define=FIREBASE_EMAIL_AUTH_ENABLED=true \
             --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" \
+            --dart-define=APP_LINK_HOST="$APP_LINK_HOST" \
+            --dart-define=APP_LINK_MIRROR_HOST="$APP_LINK_MIRROR_HOST" \
             --dart-define=API_URL="$API_URL" \
             --dart-define=APP_AUDIENCE=client
+        working-directory: ${{ github.workspace }}
+
+      - name: Validate Android App Links host and signing certificate
+        if: steps.gs.outputs.ok == 'true'
+        run: |
+          set -euo pipefail
+          apk="apps/glow_client/build/app/outputs/flutter-apk/app-release.apk"
+          aapt="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          dump="$RUNNER_TEMP/glow-client-android-manifest.txt"
+          assetlinks="$RUNNER_TEMP/glow-client-assetlinks.json"
+          python3 apps/glow_client/tools/select_assetlinks.py \
+            --channel "$BUILD_CHANNEL" \
+            --source-directory apps/glow_client/web/.well-known \
+            --destination "$assetlinks"
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$dump"
+          if ! grep -F 'android:host' "$dump" | grep -F "\"$APP_LINK_HOST\"" >/dev/null; then
+            echo "::error::El APK no declara el host App Links esperado para $BUILD_CHANNEL."
+            exit 1
+          fi
+          raw_fingerprint="$("$apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+          if [[ ! "$raw_fingerprint" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "::error::No se pudo extraer la huella SHA-256 del APK firmado."
+            exit 1
+          fi
+          fingerprint="$(printf '%s' "$raw_fingerprint" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//')"
+          python3 apps/glow_client/tools/validate_assetlinks.py \
+            --assetlinks "$assetlinks" \
+            --fingerprint "$fingerprint" \
+            --package com.glowapp.glow_client
+          echo "Host App Links del canal $BUILD_CHANNEL verificado en el APK."
         working-directory: ${{ github.workspace }}
 
       - name: Upload Android APK Artifact

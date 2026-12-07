@@ -43,7 +43,7 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="https" android:host="glowapp-client.web.app"/>
+                <data android:scheme="https" android:host="${appLinkHost}"/>
             </intent-filter>
             <!-- Esquema propio: glowapp://provider-detail/<id> -->
             <intent-filter>

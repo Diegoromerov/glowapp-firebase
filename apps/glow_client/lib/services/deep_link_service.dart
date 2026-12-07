@@ -25,11 +25,18 @@ class DestinoEnlace {
 }
 
 class DeepLinkService {
-  /// Host público de la web del cliente.
-  static const host = 'glowapp-client.web.app';
+  /// Host permitido por el canal del build. Live y QA no deben aceptar enlaces
+  /// del otro entorno: el mismo ID podría resolverse contra APIs diferentes.
+  static const host = String.fromEnvironment(
+    'APP_LINK_HOST',
+    defaultValue: 'glowapp-client.web.app',
+  );
 
-  /// Espejo del mismo sitio en el dominio de Firebase.
-  static const _hostEspejo = 'glowapp-client.firebaseapp.com';
+  /// Host espejo opcional. QA lo deja vacío para no aceptar el dominio live.
+  static const _hostEspejo = String.fromEnvironment(
+    'APP_LINK_MIRROR_HOST',
+    defaultValue: 'glowapp-client.firebaseapp.com',
+  );
 
   /// Esquema propio: `glowapp://booking-tracking/<id>`.
   static const esquema = 'glowapp';
@@ -37,6 +44,20 @@ class DeepLinkService {
   /// URL de la pestaña tal como llegó, guardada antes de que el router la
   /// reescriba. Se llena con [capturarUrlDeArranque] al inicio de `main()`.
   static Uri? _urlDeArranque;
+
+  /// Intent nativo frío consultado antes de `runApp`, para que Home pueda
+  /// decidir correctamente si omite el tour antes de su primer `initState`.
+  static Uri? _enlaceNativoInicial;
+  static bool _enlaceNativoInicialResuelto = false;
+
+  static Uri? get enlaceNativoInicial => _enlaceNativoInicial;
+  static bool get enlaceNativoInicialResuelto => _enlaceNativoInicialResuelto;
+
+  static void registrarEnlaceNativoInicial(Uri? uri) {
+    _enlaceNativoInicial = uri;
+    _enlaceNativoInicialResuelto = true;
+    if (uri != null && mapear(uri) != null) _huboEnlaceProfundo = true;
+  }
 
   /// Verdadero cuando la app se abrió con un enlace que sí era nuestro.
   ///
@@ -103,7 +124,7 @@ class DeepLinkService {
     // compartido no abría nada al probarlo en local. Un dominio de terceros
     // sigue ignorándose.
     final hostPropio = uri.host == host ||
-        uri.host == _hostEspejo ||
+        (_hostEspejo.isNotEmpty && uri.host == _hostEspejo) ||
         uri.host == 'localhost' ||
         uri.host == '127.0.0.1';
     final propio = uri.scheme == esquema ||

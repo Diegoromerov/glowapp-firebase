@@ -4,10 +4,11 @@
 import 'dart:async';
 import 'dart:ui';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:app_links/app_links.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:glow_core/glow_core.dart' hide AppUpdateGate;
 import 'firebase_options.dart';
@@ -70,6 +71,25 @@ void main() async {
   DeepLinkService.capturarUrlDeArranque();
 
   WidgetsFlutterBinding.ensureInitialized();
+
+  // El enlace nativo inicial debe conocerse antes de construir Home. Esa
+  // pantalla decide si inicia el tour en `initState`; si espera a que
+  // DeepLinkHost consulte AppLinks después del primer frame, el tour puede
+  // navegar a Home y pisar el destino compartido.
+  if (!kIsWeb) {
+    try {
+      final enlaceInicial =
+          await AppLinks().getInitialLink().timeout(const Duration(seconds: 2));
+      DeepLinkService.registrarEnlaceNativoInicial(enlaceInicial);
+    } on TimeoutException {
+      // El listener de enlaces en caliente seguirá activo si el plugin responde
+      // después del timeout; el arranque no queda bloqueado.
+      DeepLinkService.registrarEnlaceNativoInicial(null);
+    } catch (error) {
+      DeepLinkService.registrarEnlaceNativoInicial(null);
+      if (kDebugMode) debugPrint('AppLinks inicial no disponible: $error');
+    }
+  }
 
   // Ítem 56 — NO forzar el árbol de semántica.
   //
@@ -186,6 +206,7 @@ bool _rutaDeLaUrlEmpujada = false;
 void _empujarRutaDeLaUrl() {
   if (_rutaDeLaUrlEmpujada) return;
   final ruta = rutaDeArranque();
+  final argumentos = argumentosDeRutaDeArranque();
   rutaInicialDeLaUrl = ruta;
   if (ruta == '/home') {
     _rutaDeLaUrlEmpujada = true;
@@ -196,20 +217,42 @@ void _empujarRutaDeLaUrl() {
   // arbitrario dejaba un Timer pendiente en pruebas y retrasaba los deep links.
   _rutaDeLaUrlEmpujada = true;
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    _empujarConReintentos(ruta, 0);
+    _empujarConReintentos(ruta, argumentos, 0);
   });
 }
 
-void _empujarConReintentos(String ruta, int intento) {
+void _empujarConReintentos(
+    String ruta, Map<String, dynamic> argumentos, int intento) {
   final navegador = GlowGuideService.instance.navigatorKey.currentState;
   if (navegador == null) {
     if (intento < 12) {
       Future<void>.delayed(const Duration(milliseconds: 250),
-          () => _empujarConReintentos(ruta, intento + 1));
+          () => _empujarConReintentos(ruta, argumentos, intento + 1));
     }
     return;
   }
-  navegador.pushNamed(ruta);
+  navegador.pushNamed(ruta, arguments: argumentos.isEmpty ? null : argumentos);
+}
+
+/// Extrae argumentos que deben sobrevivir a la reescritura de URL de Flutter.
+/// En web, `Uri.base` cambia a `/#/home` tras iniciar; por eso se lee la URL
+/// capturada antes de `runApp`, tanto para rutas limpias como para `#/...`.
+Map<String, dynamic> argumentosDeRutaDeArranque([Uri? url]) {
+  final base = url ?? DeepLinkService.urlDeArranque ?? Uri.base;
+  final path = base.path.trim();
+  final esRaiz = path.isEmpty || path == '/' || path == '/index.html';
+  final destino = esRaiz && base.fragment.trim().startsWith('/')
+      ? Uri.parse(base.fragment.trim())
+      : base;
+
+  if (destino.path == '/bienvenida-invitacion') {
+    final codigo =
+        destino.queryParameters['codigo'] ?? destino.queryParameters['ref'];
+    if (codigo != null && codigo.isNotEmpty) {
+      return {'codigoInicial': codigo};
+    }
+  }
+  return const {};
 }
 
 /// Ruta con la que debe abrir la app.
@@ -234,6 +277,12 @@ String rutaDeArranque([Uri? url]) {
 
   return '/home';
 }
+
+/// Identifica el detalle solo en su ruta exacta o en un subsegmento.
+/// Evita que rutas desconocidas como `/provider-detailing` se interpreten
+/// como una ficha y generen una petición a la API con un id inválido.
+bool esRutaDetallePrestador(String ruta) =>
+    ruta == '/provider-detail' || ruta.startsWith('/provider-detail/');
 
 class GlowClientApp extends ConsumerWidget {
   const GlowClientApp({super.key});
@@ -422,6 +471,15 @@ class GlowClientApp extends ConsumerWidget {
               ),
               settings: settings,
             );
+          case '/bienvenida-invitacion':
+            final args = settings.arguments as Map<String, dynamic>?;
+            final codigo = args?['codigoInicial']?.toString() ??
+                Uri.tryParse(settings.name ?? '')?.queryParameters['codigo'] ??
+                Uri.tryParse(settings.name ?? '')?.queryParameters['ref'];
+            return MaterialPageRoute(
+              builder: (_) => InviteWelcomeScreen(codigoInicial: codigo),
+              settings: settings,
+            );
           case '/chat/detail':
             final args = settings.arguments as Map<String, dynamic>?;
             return MaterialPageRoute(
@@ -523,7 +581,7 @@ class GlowClientApp extends ConsumerWidget {
           // viene en el nombre de la ruta, no en `arguments`. Antes caía en
           // `default` (null) y la pantalla abría con id vacío → petición a
           // `/api/providers/` y pantalla en blanco.
-          case final String ruta when ruta.startsWith('/provider-detail'):
+          case final String ruta when esRutaDetallePrestador(ruta):
             final args = settings.arguments as Map<String, dynamic>?;
             final partes = ruta.split('/').where((p) => p.isNotEmpty).toList();
             final idDeLaRuta = partes.length > 1 ? partes.last : '';

@@ -15,6 +15,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_service.dart';
+import 'fcm_permission_guard.dart';
 import 'secure_storage_service.dart';
 
 /// Claves de notificación local (Android/iOS)
@@ -202,7 +203,14 @@ class FcmService {
 
   /// Obtiene token FCM y lo envía al backend (público para uso desde AuthService)
   Future<void> registerToken() async {
-    await _registerToken();
+    final registered = await registerFcmTokenIfAuthorized(
+      readAuthorizationStatus: () async =>
+          (await _messaging.getNotificationSettings()).authorizationStatus,
+      registerToken: _registerToken,
+    );
+    if (!registered) {
+      debugPrint('FCM: registro omitido o no completado');
+    }
   }
 
   /// Obtiene token FCM y lo envía al backend

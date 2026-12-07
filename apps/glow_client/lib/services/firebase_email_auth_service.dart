@@ -360,8 +360,8 @@ class FirebaseEmailAuthService {
           );
         case 'INVALID_CREDENTIALS':
           return const FirebaseEmailAuthException(
-            'invalid-credentials',
-            'No se pudo iniciar sesión. Revisa tu correo y contraseña.',
+            'api-session-rejected',
+            'Firebase validó la cuenta, pero GlowApp no pudo completar el acceso. Inténtalo de nuevo o contacta soporte.',
           );
         case 'AUTH_UNAVAILABLE':
           return const FirebaseEmailAuthException(

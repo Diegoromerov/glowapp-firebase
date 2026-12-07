@@ -55,12 +55,27 @@ def contains_certificate_declaration(
     return False
 
 
-def validate(assetlinks_path: Path, certificate_path: Path, package_name: str) -> str:
+def validate_fingerprint(
+    assetlinks_path: Path, fingerprint: str, package_name: str
+) -> str:
+    fingerprint = fingerprint.upper()
+    if not FINGERPRINT_PATTERN.fullmatch(fingerprint):
+        raise ValueError("La huella SHA-256 del certificado tiene un formato inválido.")
+
     try:
         declarations = json.loads(assetlinks_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError(f"No se pudo leer un assetlinks.json válido: {error}") from error
 
+    if not contains_certificate_declaration(declarations, package_name, fingerprint):
+        raise ValueError(
+            "assetlinks.json no declara la huella del certificado Android "
+            f"para {package_name}: {fingerprint}"
+        )
+    return fingerprint
+
+
+def validate(assetlinks_path: Path, certificate_path: Path, package_name: str) -> str:
     try:
         certificate_der = certificate_path.read_bytes()
     except OSError as error:
@@ -68,30 +83,33 @@ def validate(assetlinks_path: Path, certificate_path: Path, package_name: str) -
     if not certificate_der:
         raise ValueError("El certificado Android está vacío.")
 
-    fingerprint = certificate_fingerprint(certificate_der)
-    if not contains_certificate_declaration(declarations, package_name, fingerprint):
-        raise ValueError(
-            "assetlinks.json no declara la huella del certificado de producción "
-            f"para {package_name}: {fingerprint}"
-        )
-    return fingerprint
+    return validate_fingerprint(
+        assetlinks_path, certificate_fingerprint(certificate_der), package_name
+    )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assetlinks", required=True, type=Path)
-    parser.add_argument("--certificate-der", required=True, type=Path)
+    certificate = parser.add_mutually_exclusive_group(required=True)
+    certificate.add_argument("--certificate-der", type=Path)
+    certificate.add_argument("--fingerprint")
     parser.add_argument("--package", required=True)
     args = parser.parse_args()
 
     try:
-        fingerprint = validate(args.assetlinks, args.certificate_der, args.package)
+        if args.fingerprint is not None:
+            fingerprint = validate_fingerprint(
+                args.assetlinks, args.fingerprint, args.package
+            )
+        else:
+            fingerprint = validate(args.assetlinks, args.certificate_der, args.package)
     except ValueError as error:
         print(f"::error::{error}", file=sys.stderr)
         return 1
 
     print(
-        "Certificado Android live validado contra assetlinks.json "
+        "Certificado Android validado contra assetlinks.json "
         f"para {args.package} ({fingerprint})."
     )
     return 0

@@ -30,6 +30,8 @@ ARG FIREBASE_ANDROID_APP_ID
 ARG FIREBASE_IOS_APP_ID
 ARG API_URL=https://qa-api-unconfigured.invalid
 ARG APP_AUDIENCE=client
+ARG APP_LINK_HOST=glowapp-client.web.app
+ARG APP_LINK_MIRROR_HOST=glowapp-client.firebaseapp.com
 
 RUN cd apps/glow_client && flutter build web --release --no-pub --no-web-resources-cdn \
     --dart-define=FIREBASE_API_KEY=${FIREBASE_API_KEY} \
@@ -41,6 +43,8 @@ RUN cd apps/glow_client && flutter build web --release --no-pub --no-web-resourc
     --dart-define=FIREBASE_ANDROID_APP_ID=${FIREBASE_ANDROID_APP_ID} \
     --dart-define=FIREBASE_IOS_APP_ID=${FIREBASE_IOS_APP_ID} \
     --dart-define=APP_AUDIENCE=${APP_AUDIENCE} \
+    --dart-define=APP_LINK_HOST=${APP_LINK_HOST} \
+    --dart-define=APP_LINK_MIRROR_HOST=${APP_LINK_MIRROR_HOST} \
     --dart-define=API_URL=${API_URL}
 
 # Etapa de producción - Nginx

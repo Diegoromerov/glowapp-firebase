@@ -46,7 +46,10 @@ class _DeepLinkHostState extends State<DeepLinkHost> {
 
     try {
       final enlaces = AppLinks();
-      await _procesar(await enlaces.getInitialLink());
+      final enlaceInicial = DeepLinkService.enlaceNativoInicialResuelto
+          ? DeepLinkService.enlaceNativoInicial
+          : await enlaces.getInitialLink();
+      await _procesar(enlaceInicial);
       _suscripcion = enlaces.uriLinkStream.listen(
         (uri) => _procesar(uri),
         onError: (_) {},

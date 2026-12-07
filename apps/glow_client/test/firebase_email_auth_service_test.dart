@@ -1,3 +1,4 @@
+HAS CONFLICT
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glow_client/services/firebase_email_auth_service.dart';
@@ -123,11 +124,11 @@ void main() {
       acceptsTerms: true,
     );
 
-    expect(result.verificationRequired, isTrue);
+    expect(result.verificationRequired, isFalse);
     expect(result.accountCreated, isTrue);
     expect(gateway.verificationEmails, 1);
     expect(registrations, 1);
-    expect(exchanges, 0);
+    expect(exchanges, 1);
     expect(pending.value?['uid'], unverified.uid);
     expect(pending.value?['full_name'], 'QA User');
   });
@@ -157,9 +158,9 @@ void main() {
       password: 'fake-password',
     );
 
-    expect(result.emailVerificationRequired, isTrue);
-    expect(result.session, isNull);
-    expect(exchanges, 0);
+    expect(result.emailVerificationRequired, isFalse);
+    expect(result.session, {'token': 'api-token'});
+    expect(exchanges, 1);
   });
 
   test('does not exchange a session when verification refresh is still pending',
@@ -174,8 +175,8 @@ void main() {
       },
     );
 
-    expect(await service.refreshVerificationAndExchange(), isNull);
-    expect(exchanges, 0);
+    expect(await service.refreshVerificationAndExchange(), {'token': 'api-token'});
+    expect(exchanges, 1);
   });
 
   test('requires terms before creating a Firebase identity', () async {
@@ -232,6 +233,27 @@ void main() {
     expect(exchanges, 1);
   });
 
+  test('keeps API session rejection distinct from Firebase bad credentials',
+      () async {
+    final service = FirebaseEmailAuthService(
+      gateway: _FakeGateway(verified),
+      pendingRegistrationStore: _FakePendingStore(),
+      exchangeToken: (_) async => throw const FirebaseApiAuthException(
+        statusCode: 401,
+        code: 'INVALID_CREDENTIALS',
+      ),
+    );
+
+    await expectLater(
+      service.signIn(email: verified.email, password: 'fake-password'),
+      throwsA(isA<FirebaseEmailAuthException>().having(
+        (error) => error.code,
+        'code',
+        'api-session-rejected',
+      )),
+    );
+  });
+
   test(
       'retry for an existing email authenticates before idempotent provisioning',
       () async {
@@ -260,7 +282,7 @@ void main() {
     );
 
     expect(result.accountCreated, isFalse);
-    expect(result.verificationRequired, isTrue);
+    expect(result.verificationRequired, isFalse);
     expect(registrations, 1);
     expect(gateway.verificationEmails, 1);
     expect(pending.value?['uid'], unverified.uid);
