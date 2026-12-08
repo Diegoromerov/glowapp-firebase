@@ -1,3 +1,4 @@
+-- FORCE REAPPLY $(date)
 -- Reject access tokens after the account has been deactivated or deleted.
 -- Existing JWTs are otherwise valid until expiration because the identity
 -- lookup used by authMiddleware returned inactive users as normal identities.
