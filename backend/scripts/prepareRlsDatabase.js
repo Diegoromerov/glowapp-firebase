@@ -176,6 +176,7 @@ const MIGRACIONES_BASE_NUEVA = [
   '209_repair_saas_membership_salon_read.sql',
   '216_disable_qa_user.sql',
   '218_force_inactive_user_token_guard.sql',
+  '219_fix_login_reject_inactive.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -358,6 +359,7 @@ const MIGRACIONES_ARRANQUE = [
   '209_repair_saas_membership_salon_read.sql',
   '216_disable_qa_user.sql',
   '218_force_inactive_user_token_guard.sql',
+  '219_fix_login_reject_inactive.sql',
 ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {
