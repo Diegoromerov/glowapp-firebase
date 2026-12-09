@@ -2,6 +2,10 @@
 //
 // Provides release management, rollout strategies, and acceptance criteria utilities.
 
+import 'dart:async';
+
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 /// Release channel enumeration.
@@ -306,7 +310,7 @@ class ReleaseManager {
 class FeatureFlags {
   FeatureFlags._();
 
-  static const Map<String, FeatureFlagConfig> _flags = {};
+  static final Map<String, FeatureFlagConfig> _flags = {};
 
   /// Registers a feature flag configuration.
   static void register(String name, FeatureFlagConfig config) {
@@ -353,7 +357,11 @@ class FeatureFlags {
 
   static int _hashContext(Map<String, dynamic> context) {
     final str = context.entries.map((e) => '${e.key}=${e.value}').join('|');
-    return math.Hash.sha256(str).abs() % 100;
+    var hash = 0x811c9dc5;
+    for (final codeUnit in str.codeUnits) {
+      hash = ((hash ^ codeUnit) * 0x01000193) & 0x7fffffff;
+    }
+    return hash % 100;
   }
 
   static bool _evaluateRules(Map<String, dynamic> rules, Map<String, dynamic> context) {
@@ -657,6 +665,4 @@ class ChecklistResult {
     return buffer.toString();
   }
 }
-
-EOF
-cat /c/Users/Compu\ casa/glowapp-firebase/packages/glow_core/lib/src/release/release_rollout.dart
+\n
