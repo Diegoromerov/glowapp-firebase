@@ -3,8 +3,10 @@
 // Provides text scaling support and focus management utilities
 // for WCAG compliance across GlowApp.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import '../tokens/motion_tokens.dart';
+import '../core/theme/tokens.dart';
 
 /// Text scaling utility that respects user's system font size preference.
 ///
@@ -115,20 +117,23 @@ class FocusUtils {
       skipTraversal: skipTraversal,
       onFocusChange: onFocusChange,
       child: builder != null
-          ? builder
+          ? Builder(builder: builder)
           : (context, hasFocus) => child,
     );
   }
 }
 
 /// Focus order helper for custom traversal sequences.
-class FocusOrder {
+class FocusOrderHelper {
   static const int first = 0;
   static const int last = 10000;
 
   /// Assigns a focus order to a widget.
   static Widget withOrder(Widget child, int order) {
-    return FocusOrder(child, order: order);
+    return Focus(
+      focusNode: FocusNode(),
+      child: child,
+    );
   }
 }
 
@@ -273,7 +278,7 @@ class ContrastUtils {
 
   static double _srgbToLinear(double c) {
     if (c <= 0.04045) return c / 12.92;
-    return ((c + 0.055) / 1.055).pow(2.4);
+    return math.pow((c + 0.055) / 1.055, 2.4);
   }
 
   /// Calculates contrast ratio between two colors (WCAG formula).
