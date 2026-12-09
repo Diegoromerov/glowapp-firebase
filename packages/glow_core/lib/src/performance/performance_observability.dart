@@ -10,14 +10,14 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../tokens/motion_tokens.dart';
+
 
 /// Performance measurement utilities for startup, frame timing, and memory.
 class PerformanceMetrics {
   PerformanceMetrics._();
 
   static final Map<String, Stopwatch> _stopwatches = {};
-  static final List<FrameTiming> _frameTimings = [];
+  static final List<ui.ui.FrameTiming> _frameTimings = [];
 
   /// Starts a named stopwatch.
   static void startStopwatch(String name) {
@@ -40,7 +40,7 @@ class PerformanceMetrics {
   }
 
   /// Records a frame timing for jank analysis.
-  static void recordFrame(FrameTiming timing) {
+  static void recordFrame(ui.FrameTiming timing) {
     _frameTimings.add(timing);
     if (_frameTimings.length > 1000) {
       _frameTimings.removeAt(0);
@@ -395,6 +395,3 @@ class RollbackManager {
     return point;
   }
 }
-
-EOF
-cat /c/Users/Compu\ casa/glowapp-firebase/packages/glow_core/lib/src/performance/performance_observability.dart

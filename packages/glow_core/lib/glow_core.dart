@@ -63,7 +63,7 @@ export 'src/accessibility.dart' hide cat, c;
 export 'src/performance.dart' hide cat, c;
 
 // Release & Rollout
-export 'src/release.dart' hide FeatureFlags, c;
+export 'src/release.dart' hide FeatureFlags, c, Users;
 
 export 'src/design/icons/glow_icon.dart';
 export 'src/design/icons/glow_icon_adapter.dart';
