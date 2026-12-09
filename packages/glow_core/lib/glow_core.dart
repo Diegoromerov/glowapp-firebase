@@ -57,13 +57,13 @@ export 'src/design/components/s4_text_field.dart';
 export 'tokens/motion_tokens.dart';
 
 // Accessibility
-export 'src/accessibility.dart';
+export 'src/accessibility.dart' hide cat;
 
 // Performance & Observability
-export 'src/performance.dart';
+export 'src/performance.dart' hide cat;
 
 // Release & Rollout
-export 'src/release.dart';
+export 'src/release.dart' hide FeatureFlags;
 
 export 'src/design/icons/glow_icon.dart';
 export 'src/design/icons/glow_icon_adapter.dart';

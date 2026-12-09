@@ -101,7 +101,6 @@ Widget semanticListTile({
 Widget liveRegion({
   required Widget child,
   required String message,
-  LiveRegionAssertiveness assertiveness = LiveRegionAssertiveness.polite,
 }) {
   return Semantics(
     liveRegion: true,
@@ -120,7 +119,6 @@ Widget semanticProgress({
   return Semantics(
     label: label,
     value: value != null ? '${(value * 100).round()}%' : 'Indeterminado',
-    progressIndicator: true,
     child: child,
   );
 }
@@ -137,9 +135,8 @@ Widget semanticSwitch({
   return Semantics(
     label: label,
     value: value ? (onLabel ?? 'Activado') : (offLabel ?? 'Desactivado'),
-    toggable: true,
-    checked: value,
-    onToggle: onChanged,
+    toggled: value,
+    onTap: onChanged != null ? () => onChanged(!value) : null,
     child: child,
   );
 }
@@ -228,7 +225,6 @@ Widget semanticLoading({
   return Semantics(
     label: 'Cargando: $message',
     value: progress != null ? '${(progress * 100).round()}%' : 'Indeterminado',
-    progressIndicator: true,
     child: child,
   );
 }
@@ -286,12 +282,10 @@ extension SemanticsExtension on Widget {
   /// Add live region for announcements
   Widget withLiveRegion({
     required String message,
-    LiveRegionAssertiveness assertiveness = LiveRegionAssertiveness.polite,
   }) {
     return liveRegion(
       child: this,
       message: message,
-      assertiveness: assertiveness,
     );
   }
 }

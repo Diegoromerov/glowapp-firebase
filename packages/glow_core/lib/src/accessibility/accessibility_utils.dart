@@ -117,8 +117,8 @@ class FocusUtils {
       skipTraversal: skipTraversal,
       onFocusChange: onFocusChange,
       child: builder != null
-          ? builder
-          : (context, hasFocus) => child,
+          ? Builder(builder: (context) => builder(context, Focus.of(context).hasFocus))
+          : child,
     );
   }
 }
