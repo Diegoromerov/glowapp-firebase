@@ -290,5 +290,3 @@ extension SemanticsExtension on Widget {
   }
 }
 
-EOF
-cat /c/Users/Compu\ casa/glowapp-firebase/packages/glow_core/lib/src/accessibility/semantics_helpers.dart
