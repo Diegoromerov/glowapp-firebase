@@ -7,6 +7,8 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:math' as math;
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -17,7 +19,7 @@ class PerformanceMetrics {
   PerformanceMetrics._();
 
   static final Map<String, Stopwatch> _stopwatches = {};
-  static final List<ui.ui.FrameTiming> _frameTimings = [];
+  static final List<ui.FrameTiming> _frameTimings = [];
 
   /// Starts a named stopwatch.
   static void startStopwatch(String name) {
@@ -103,7 +105,7 @@ class PerformanceMetrics {
 
   static void _logMetric(String name, int ms, String type) {
     if (kDebugMode) {
-      developer.log('$type:$name', name: 'PerformanceMetrics', time: DateTime.now().toIso8601String());
+      developer.log('$type:$name', name: 'PerformanceMetrics', time: DateTime.now());
       developer.log('Duration: ${ms}ms', name: 'PerformanceMetrics');
     }
   }
