@@ -275,11 +275,17 @@ jobs:
             --dart-define=FIREBASE_ANDROID_APP_ID="$FIREBASE_ANDROID_APP_ID" \
             --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID" \
             --dart-define=FCM_VAPID_KEY="$FCM_VAPID_KEY" \
-            --dart-define=APP_LINK_HOST="$APP_LINK_HOST" \n            --dart-define=APP_LINK_MIRROR_HOST="$APP_LINK_MIRROR_HOST" \n            --dart-define=API_URL="$API_URL" \n            --dart-define=APP_AUDIENCE=client
+            --dart-define=APP_LINK_HOST="$APP_LINK_HOST" \
+            --dart-define=APP_LINK_MIRROR_HOST="$APP_LINK_MIRROR_HOST" \
+            --dart-define=API_URL="$API_URL" \
+            --dart-define=APP_AUDIENCE=client
           # Flutter web build no conserva siempre carpetas ocultas del source.
           # App Links debe pertenecer al canal y no compartir el certificado QA
           # con el dominio live.
-          python3 tools/select_assetlinks.py \n            --channel "$BUILD_CHANNEL" \n            --source-directory web/.well-known \n            --destination build/web/.well-known/assetlinks.json
+          python3 tools/select_assetlinks.py \
+            --channel "$BUILD_CHANNEL" \
+            --source-directory web/.well-known \
+            --destination build/web/.well-known/assetlinks.json
           test -s build/web/.well-known/assetlinks.json
           test -s build/web/.well-known/assetlinks.json
         working-directory: ${{ github.workspace }}
