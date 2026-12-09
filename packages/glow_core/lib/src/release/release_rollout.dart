@@ -4,8 +4,6 @@
 
 import 'dart:async';
 
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 
 /// Release channel enumeration.
