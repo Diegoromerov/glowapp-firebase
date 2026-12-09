@@ -1,4 +1,3 @@
-HAS CONFLICT
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:glow_client/services/firebase_email_auth_service.dart';
@@ -124,11 +123,11 @@ void main() {
       acceptsTerms: true,
     );
 
-    expect(result.verificationRequired, isFalse);
+    expect(result.verificationRequired, isTrue);
     expect(result.accountCreated, isTrue);
     expect(gateway.verificationEmails, 1);
     expect(registrations, 1);
-    expect(exchanges, 1);
+    expect(exchanges, 0);
     expect(pending.value?['uid'], unverified.uid);
     expect(pending.value?['full_name'], 'QA User');
   });
@@ -158,9 +157,9 @@ void main() {
       password: 'fake-password',
     );
 
-    expect(result.emailVerificationRequired, isFalse);
-    expect(result.session, {'token': 'api-token'});
-    expect(exchanges, 1);
+    expect(result.emailVerificationRequired, isTrue);
+    expect(result.session, isNull);
+    expect(exchanges, 0);
   });
 
   test('does not exchange a session when verification refresh is still pending',
@@ -282,7 +281,7 @@ void main() {
     );
 
     expect(result.accountCreated, isFalse);
-    expect(result.verificationRequired, isFalse);
+    expect(result.verificationRequired, isTrue);
     expect(registrations, 1);
     expect(gateway.verificationEmails, 1);
     expect(pending.value?['uid'], unverified.uid);
