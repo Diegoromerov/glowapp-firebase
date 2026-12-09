@@ -79,17 +79,35 @@ class MotionTokens {
   static const Duration staggerBaseMen = Duration(milliseconds: 16);
 
   // =========================================================================
-  // HELPERS
+  // REDUCED MOTION (Accessibility)
   // =========================================================================
 
-  /// Returns tokens for the current gender mode.
-  /// Usage: `MotionTokens.forMode(context).base`
-  static MotionTokensMode forMode(BuildContext context) {
+  /// Returns zero-duration/linear-curve tokens when user enables
+  /// "Reduce motion" in system accessibility settings.
+  /// Usage: `MotionTokens.forMode(context, disableAnimations: MediaQuery.of(context).disableAnimations)`
+  static MotionTokensMode forMode(BuildContext context, {bool disableAnimations = false}) {
     // TODO: Integrate with GenderModeProvider when available
     // final isMensMode = context.watch<GenderModeProvider>().isMensMode;
     final isMensMode = false; // Placeholder
+    
+    if (disableAnimations) {
+      return _reducedMotionMode;
+    }
     return isMensMode ? _mensMode : _defaultMode;
   }
+
+  static final _reducedMotionMode = _MotionTokensMode(
+    fast: Duration.zero,
+    base: Duration.zero,
+    slow: Duration.zero,
+    easeOutExpo: Curves.linear,
+    easeOutCubic: Curves.linear,
+    easeInOutCubic: Curves.linear,
+    staggerBase: Duration.zero,
+    pressScale: 1.0,
+    hoverLift: 0.0,
+    sharedAxisOffset: 0.0,
+  );
 
   static final _defaultMode = _MotionTokensMode(
     fast: fast,

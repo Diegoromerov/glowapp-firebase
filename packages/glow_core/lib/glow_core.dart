@@ -55,6 +55,16 @@ export 'src/design/components/s4_text_field.dart';
 
 // Motion Tokens
 export 'tokens/motion_tokens.dart';
+
+// Accessibility
+export 'src/accessibility.dart';
+
+// Performance & Observability
+export 'src/performance.dart';
+
+// Release & Rollout
+export 'src/release.dart';
+
 export 'src/design/icons/glow_icon.dart';
 export 'src/design/icons/glow_icon_adapter.dart';
 export 'src/design/icons/glow_icon_demo.dart';
