@@ -663,4 +663,3 @@ class ChecklistResult {
     return buffer.toString();
   }
 }
-\n
