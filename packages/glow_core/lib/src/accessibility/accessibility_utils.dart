@@ -107,7 +107,7 @@ class FocusUtils {
     bool autofocus = false,
     bool canRequestFocus = true,
     bool skipTraversal = false,
-    VoidCallback? onFocusChange,
+    ValueChanged<bool>? onFocusChange,
     Widget Function(BuildContext, bool)? builder,
   }) {
     return Focus(
