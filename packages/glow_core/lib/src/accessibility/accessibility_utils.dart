@@ -56,7 +56,7 @@ class FocusUtils {
   FocusUtils._();
 
   /// Creates a focus node with automatic disposal.
-  static FocusNode createFocusNode({bool debugLabel}) {
+  static FocusNode createFocusNode({String? debugLabel}) {
     return FocusNode(debugLabel: debugLabel);
   }
 
@@ -117,7 +117,7 @@ class FocusUtils {
       skipTraversal: skipTraversal,
       onFocusChange: onFocusChange,
       child: builder != null
-          ? Builder(builder: builder)
+          ? builder
           : (context, hasFocus) => child,
     );
   }
@@ -278,7 +278,7 @@ class ContrastUtils {
 
   static double _srgbToLinear(double c) {
     if (c <= 0.04045) return c / 12.92;
-    return math.pow((c + 0.055) / 1.055, 2.4);
+    return math.pow((c + 0.055) / 1.055, 2.4).toDouble();
   }
 
   /// Calculates contrast ratio between two colors (WCAG formula).
@@ -478,5 +478,3 @@ class AnimationUtils {
   static Curve easeInOut(BuildContext context) => getCurve(context, Curves.easeInOutCubic);
   static Curve standard(BuildContext context) => getCurve(context, Curves.easeOutCubic);
 }
-EOF
-cat /c/Users/Compu\ casa/glowapp-firebase/packages/glow_core/lib/src/accessibility/accessibility_utils.dart
