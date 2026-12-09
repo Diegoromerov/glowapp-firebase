@@ -62,6 +62,25 @@ exports.register = async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 10);
     const providerId = 'local_' + cleanEmail;
 
+    // Anti-enumeration: check if email exists BEFORE insert using SECURITY DEFINER function
+    // that bypasses RLS (same as login). Avoids 23505 aborting transaction.
+    const existing = await pool.query('SELECT id FROM app_usuario_para_login($1)', [cleanEmail]);
+    if (existing.rows.length > 0) {
+      // Anti-enumeration: always return success-like response to prevent email discovery
+      console.warn('⚠️ Registro duplicado (email ya existe):', cleanEmail);
+      return res.status(201).json({
+        success: true,
+        user: {
+          id: 'existing',
+          full_name: 'Usuario',
+          email: cleanEmail,
+          role: 'client',
+          onboarding_completo: false
+        },
+        message: 'Si el correo no está registrado, se ha creado la cuenta. Si ya existe, no se ha modificado.'
+      });
+    }
+
     // Determinar el rol y estado de onboarding
     const validRoles = ['CLIENTE', 'PRESTADOR', 'SALON'];
     const userRole = (role && validRoles.includes(role.toUpperCase())) ? role.toUpperCase() : 'CLIENTE';
@@ -144,7 +163,6 @@ exports.register = async (req, res) => {
     });
 
   } catch (err) {
-    if (err.code === '23505') return res.status(400).json({ error: 'El email ya está registrado' });
     console.error('❌ ERROR REGISTER:', err.message);
     res.status(500).json({ error: 'Error al registrar usuario' });
   }
@@ -293,7 +311,14 @@ exports.login = async (req, res) => {
         };
         const audience = roleToAudience[user.rol] || 'client';
     
-        let jwtPayload = { id: user.id, email: user.email, role: toApiRole(user.rol), rol: user.rol, audience };
+        let jwtPayload = { 
+          id: user.id, 
+          email: user.email, 
+          role: toApiRole(user.rol), 
+          rol: user.rol, 
+          audience,
+          email_verificado: user.email_verificado === true
+        };
 
     try {
       // El login ocurre antes de que authMiddleware/tenantContext fijen app.user_id.

@@ -111,6 +111,7 @@ const authMiddleware = async (req, res, next) => {
       rol: dbRole,
       tenant_id: dbTenantId,
       businessProfileId: sanitizedBpId,
+      email_verificado: verified.email_verificado === true,
       token
     };
 

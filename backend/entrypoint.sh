@@ -105,3 +105,4 @@ fi
 # Start the application
 echo "🌐 Starting server on port ${PORT:-8080}..."
 exec node index.js
+# Force restart mar.,  8 de dic. de 2026 03:16:23 p. m.
