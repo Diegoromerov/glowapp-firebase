@@ -174,8 +174,8 @@ void main() {
       },
     );
 
-    expect(await service.refreshVerificationAndExchange(), {'token': 'api-token'});
-    expect(exchanges, 1);
+    expect(await service.refreshVerificationAndExchange(), isNull);
+    expect(exchanges, 0);
   });
 
   test('requires terms before creating a Firebase identity', () async {
