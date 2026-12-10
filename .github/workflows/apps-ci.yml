@@ -264,16 +264,17 @@ jobs:
         run: |
           if [ -z "${{ secrets.GOOGLE_SERVICES_JSON }}" ]; then
             echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::GOOGLE_SERVICES_JSON no existe; se omite el AAB. Cargalo con: gh secret set GOOGLE_SERVICES_JSON < apps/glow_client/android/app/google-services.json"
-            exit 0
+            echo "::warning::GOOGLE_SERVICES_JSON no existe; se continúa SIN google-services.json (build usa secrets individuales)"
+            # No hacemos exit 0, continuamos para que el build corra
+          else
+            echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
+            python3 -c "import json;json.load(open('android/app/google-services.json'))" || { echo "::error::GOOGLE_SERVICES_JSON no es JSON valido"; exit 1; }
+            echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
-          echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
-          python3 -c "import json;json.load(open('android/app/google-services.json'))"             || { echo "::error::GOOGLE_SERVICES_JSON no es JSON valido"; exit 1; }
-          echo "ok=true" >> "$GITHUB_OUTPUT"
         working-directory: ${{ github.workspace }}/apps/glow_client
 
       - name: Build Android AAB (Release)
-        if: steps.gs.outputs.ok == 'true'
+        # El build usa secrets individuales (CLIENT_FIREBASE_*), google-services.json es opcional
         run: |
           cd apps/glow_client
           flutter build appbundle --release \
@@ -335,16 +336,16 @@ jobs:
         run: |
           if [ -z "${{ secrets.PROVIDER_GOOGLE_SERVICES_JSON }}" ]; then
             echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::PROVIDER_GOOGLE_SERVICES_JSON no existe; se omite el AAB. Cargalo con: gh secret set PROVIDER_GOOGLE_SERVICES_JSON < apps/glow_provider/android/app/google-services.json"
-            exit 0
+            echo "::warning::PROVIDER_GOOGLE_SERVICES_JSON no existe; se continúa SIN google-services.json (build usa secrets individuales)"
+          else
+            echo '${{ secrets.PROVIDER_GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
+            python3 -c "import json;json.load(open('android/app/google-services.json'))" || { echo "::error::PROVIDER_GOOGLE_SERVICES_JSON no es JSON valido"; exit 1; }
+            echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
-          echo '${{ secrets.PROVIDER_GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
-          python3 -c "import json;json.load(open('android/app/google-services.json'))"             || { echo "::error::PROVIDER_GOOGLE_SERVICES_JSON no es JSON valido"; exit 1; }
-          echo "ok=true" >> "$GITHUB_OUTPUT"
         working-directory: ${{ github.workspace }}/apps/glow_provider
 
       - name: Build Android AAB (Release)
-        if: steps.gs.outputs.ok == 'true'
+        # El build usa secrets individuales (PROVIDER_FIREBASE_*), google-services.json es opcional
         run: |
           cd apps/glow_provider
           flutter build appbundle --release \
