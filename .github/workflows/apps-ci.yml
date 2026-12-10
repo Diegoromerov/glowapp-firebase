@@ -226,7 +226,7 @@ jobs:
   # 3b. Build Android APK del cliente (solo si se pidió)
   # ───────────────────────────────────────────────────────────────────────────
   compilar-cliente-android:
-    name: Build glow_client Android APK
+    name: Build glow_client Android AAB
     needs: verificar
     if: github.event_name == 'workflow_dispatch' && (inputs.app == 'cliente' || inputs.app == 'ambas')
     runs-on: ubuntu-latest
@@ -264,7 +264,7 @@ jobs:
         run: |
           if [ -z "${{ secrets.GOOGLE_SERVICES_JSON }}" ]; then
             echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::GOOGLE_SERVICES_JSON no existe; se omite el APK. Cargalo con: gh secret set GOOGLE_SERVICES_JSON < apps/glow_client/android/app/google-services.json"
+            echo "::warning::GOOGLE_SERVICES_JSON no existe; se omite el AAB. Cargalo con: gh secret set GOOGLE_SERVICES_JSON < apps/glow_client/android/app/google-services.json"
             exit 0
           fi
           echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
@@ -272,11 +272,11 @@ jobs:
           echo "ok=true" >> "$GITHUB_OUTPUT"
         working-directory: ${{ github.workspace }}/apps/glow_client
 
-      - name: Build Android APK (Release)
+      - name: Build Android AAB (Release)
         if: steps.gs.outputs.ok == 'true'
         run: |
           cd apps/glow_client
-          flutter build apk --release \
+          flutter build appbundle --release \
             --dart-define=FIREBASE_API_KEY=${{ secrets.CLIENT_FIREBASE_API_KEY }} \
             --dart-define=FIREBASE_PROJECT_ID=${{ secrets.CLIENT_FIREBASE_PROJECT_ID }} \
             --dart-define=FIREBASE_MESSAGING_SENDER_ID=${{ secrets.CLIENT_FIREBASE_MESSAGING_SENDER_ID }} \
@@ -286,11 +286,82 @@ jobs:
             --dart-define=APP_AUDIENCE=client
         working-directory: ${{ github.workspace }}
 
-      - name: Upload Android APK Artifact
+      - name: Upload Android AAB Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: glow-client-apk
-          path: apps/glow_client/build/app/outputs/flutter-apk/app-release.apk
+          name: glow-client-aab
+          path: apps/glow_client/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 7
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 3c. Build Android AAB del prestador (solo si se pidió)
+  # ───────────────────────────────────────────────────────────────────────────
+  compilar-proveedor-android:
+    name: Build glow_provider Android AAB
+    needs: verificar
+    if: github.event_name == 'workflow_dispatch' && (inputs.app == 'prestador' || inputs.app == 'ambas')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+
+      - name: Setup Dart/Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Melos Bootstrap
+        run: |
+          dart pub global activate melos 6.2.0
+          export PATH="$HOME/.pub-cache/bin:$PATH"
+          melos bootstrap --scope=glow_provider --include-dependencies
+        working-directory: ${{ github.workspace }}
+
+      - name: Decode Keystore (Provider)
+        id: keystore
+        run: |
+          echo "${{ secrets.PROVIDER_KEYSTORE_BASE64 }}" | base64 -d > android/keystore.p12
+          echo "storeFile=keystore.p12" > android/key.properties
+          echo "storePassword=${{ secrets.PROVIDER_KEYSTORE_PASSWORD }}" >> android/key.properties
+          echo "keyAlias=${{ secrets.PROVIDER_KEY_ALIAS }}" >> android/key.properties
+          echo "keyPassword=${{ secrets.PROVIDER_KEY_PASSWORD }}" >> android/key.properties
+          echo "storeType=PKCS12" >> android/key.properties
+        working-directory: ${{ github.workspace }}/apps/glow_provider
+
+      - name: Write google-services.json (Provider)
+        id: gs
+        run: |
+          if [ -z "${{ secrets.PROVIDER_GOOGLE_SERVICES_JSON }}" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::PROVIDER_GOOGLE_SERVICES_JSON no existe; se omite el AAB. Cargalo con: gh secret set PROVIDER_GOOGLE_SERVICES_JSON < apps/glow_provider/android/app/google-services.json"
+            exit 0
+          fi
+          echo '${{ secrets.PROVIDER_GOOGLE_SERVICES_JSON }}' > android/app/google-services.json
+          python3 -c "import json;json.load(open('android/app/google-services.json'))"             || { echo "::error::PROVIDER_GOOGLE_SERVICES_JSON no es JSON valido"; exit 1; }
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        working-directory: ${{ github.workspace }}/apps/glow_provider
+
+      - name: Build Android AAB (Release)
+        if: steps.gs.outputs.ok == 'true'
+        run: |
+          cd apps/glow_provider
+          flutter build appbundle --release \
+            --dart-define=FIREBASE_API_KEY=${{ secrets.PROVIDER_FIREBASE_API_KEY }} \
+            --dart-define=FIREBASE_PROJECT_ID=${{ secrets.PROVIDER_FIREBASE_PROJECT_ID }} \
+            --dart-define=FIREBASE_MESSAGING_SENDER_ID=${{ secrets.PROVIDER_FIREBASE_MESSAGING_SENDER_ID }} \
+            --dart-define=FIREBASE_STORAGE_BUCKET=${{ secrets.PROVIDER_FIREBASE_STORAGE_BUCKET }} \
+            --dart-define=FIREBASE_ANDROID_APP_ID=${{ secrets.PROVIDER_FIREBASE_ANDROID_APP_ID }} \
+            --dart-define=API_URL=${{ inputs.canal == 'live' && 'https://glowapp-api-production.up.railway.app' || 'https://glowapp-api-staging-staging.up.railway.app' }} \
+            --dart-define=APP_AUDIENCE=provider
+        working-directory: ${{ github.workspace }}
+
+      - name: Upload Android AAB Artifact (Provider)
+        uses: actions/upload-artifact@v4
+        with:
+          name: glow-provider-aab
+          path: apps/glow_provider/build/app/outputs/bundle/release/app-release.aab
           retention-days: 7
 
   # ───────────────────────────────────────────────────────────────────────────
