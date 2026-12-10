@@ -179,7 +179,7 @@ async function exchangeFirebase(req, res) {
 
   try {
     const apiToken = jwt.sign(
-      { id: Number(user.user_id), email: user.email, role, rol: user.rol, audience },
+      { id: Number(user.user_id), email: user.email, role, rol: user.rol, audience, email_verificado: firebaseIdentity.emailVerified },
       getJwtSecret(),
       { expiresIn: '7d', audience },
     );
