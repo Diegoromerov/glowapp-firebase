@@ -51,8 +51,8 @@ function isMachineCallback(req) {
 function isSignedReceiptDownload(req) {
   const original = (req && (req.originalUrl || req.url)) || '';
   const sinQuery = original.split('?')[0];
-  const relativa = sinQuery.replace(/^\\/api(?=\\/)/, '');
-  return /^\\/bookings\\/[^/]+\\/receipt\\/download$/.test(relativa);
+  const relativa = sinQuery.replace(/^\/api(?=\/)/, '');
+  return /^\/bookings\/[^/]+\/receipt\/download$/.test(relativa);
 }
 
 function normalizeAudience(audience) {
