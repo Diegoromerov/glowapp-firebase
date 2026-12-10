@@ -60,6 +60,8 @@ env:
   FLUTTER_VERSION: '3.47.9'
   # workflow_dispatch deja elegir; en push se analizan las dos apps.
   APP_SELECCIONADA: ${{ inputs.app || 'ambas' }}
+  # Gradle retry config para evitar rate limiting (HTTP 429) en Maven Central
+  GRADLE_OPTS: "-Dorg.gradle.internal.http.connectionTimeout=120000 -Dorg.gradle.internal.http.socketTimeout=120000 -Dorg.gradle.internal.http.maxRetries=10 -Dorg.gradle.internal.http.retryInitialInterval=5000"
 
 jobs:
 
