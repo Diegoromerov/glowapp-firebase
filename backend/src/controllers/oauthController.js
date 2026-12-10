@@ -173,7 +173,16 @@ exports.googleSignIn = async (req, res) => {
 
     // Generar JWT
     const appToken = jwt.sign(
-      { id: user.id, email: user.email, role: toApiRole(user.rol), rol: user.rol },
+      {
+        id: user.id,
+        email: user.email,
+        role: toApiRole(user.rol),
+        rol: user.rol,
+        // El proveedor ya verificó el correo dentro del token de Google.
+        // Se propaga al JWT de GlowApp para que requireEmailVerified no lo
+        // interprete como ausente y bloquee reservas/pagos de usuarios válidos.
+        email_verificado: emailVerificadoGoogle,
+      },
       getJwtSecret(),
       { expiresIn: '24h' }
     );
