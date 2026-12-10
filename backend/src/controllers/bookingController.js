@@ -32,6 +32,7 @@ const emailService = require('../services/emailService');
 // wompiClient.verifyEventChecksum.
 const wompiClient = require('../services/wompiClient');
 const { discriminarIva } = require('../utils/iva');
+const { calcularEnvio } = require('../services/envioService');
 const { dedupeServiceIds, missingServiceIds } = require('../utils/serviceSelection');
 const usageMeteringService = require('../services/usageMeteringService');
 const { reserveDirectBookingQuota } = require('../services/saasDirectBookingQuota');
@@ -91,6 +92,8 @@ exports.createBooking = async (req, res) => {
   try {
     const clientId = req.user.id;
     let { provider_id, service_id, service_ids, scheduled_at, service_address, notes, productos_adicionales } = req.body;
+    const productDeliveryCity = String(req.body.product_delivery_city || '').trim();
+    const productDeliveryAddress = String(req.body.product_delivery_address || '').trim();
     const salonIdInput = req.body.salon_id ?? req.body.salonId ?? null;
 
     // Un `provider_id` no numérico hacía que Postgres reventara con
@@ -375,6 +378,7 @@ exports.createBooking = async (req, res) => {
 
     let total_amount = totalServicesPrice;
     let cleanProductsList = [];
+    let productSubtotal = 0;
 
     // Validar y acumular productos adicionales
     if (productos_adicionales && Array.isArray(productos_adicionales) && productos_adicionales.length > 0) {
@@ -399,6 +403,7 @@ exports.createBooking = async (req, res) => {
 
         const prodPrice = parseFloat(dbProd.precio);
         total_amount += prodPrice * qty;
+        productSubtotal += prodPrice * qty;
 
         cleanProductsList.push({
           id: dbProd.id,
@@ -408,6 +413,29 @@ exports.createBooking = async (req, res) => {
         });
       }
     }
+
+    let shippingDetail = null;
+    let shippingFee = 0;
+    if (cleanProductsList.length > 0) {
+      if (!productDeliveryCity || !productDeliveryAddress) {
+        return res.status(400).json({
+          success: false,
+          code: 'PRODUCT_DELIVERY_ADDRESS_REQUIRED',
+          error: 'La ciudad y dirección de envío son obligatorias cuando agregas productos.',
+        });
+      }
+      shippingDetail = await runAsSystem({ pool, systemPool }, (db) => calcularEnvio({
+        client: db,
+        ciudad: productDeliveryCity,
+        direccion: productDeliveryAddress,
+        subtotal: productSubtotal,
+        unidades: cleanProductsList.reduce((sum, product) => sum + product.cantidad, 0),
+        entregaEnCita: false,
+      }));
+      shippingFee = Number(shippingDetail.envio) || 0;
+    }
+    const serviceAndProductsAmount = total_amount;
+    total_amount += shippingFee;
 
     // 🔸 Duplicado por doble toque, ANTES del control de solape.
     // Si se deja después, el propio duplicado choca contra la agenda y el
@@ -466,7 +494,7 @@ exports.createBooking = async (req, res) => {
     // el precio que el cliente vio, y queda separada la base gravable que la
     // factura necesita. Si el prestador no es responsable de IVA (art. 437
     // par. 3 E.T.) la tarifa es 0 y el total entero es base.
-    const { subtotalBase, ivaValor } = discriminarIva(total_amount, tarifaIvaAplicada);
+    const { subtotalBase, ivaValor } = discriminarIva(serviceAndProductsAmount, tarifaIvaAplicada);
 
     // Conserva el PIN de 4 cifras del contrato de reserva, pero no lo generes
     // con Math.random: el valor se guarda y se devuelve al cliente.
@@ -695,6 +723,17 @@ exports.createBooking = async (req, res) => {
 
         const metadata = {
           products: bookingProducts,
+          ...(isPrimary && cleanProductsList.length > 0 ? {
+            shipping_delivery: {
+              delivery_mode: 'HOME_DELIVERY',
+              city: productDeliveryCity,
+              address: productDeliveryAddress,
+              shipping_fee: shippingFee,
+              carrier: shippingDetail?.transportadora || null,
+              shipping_zone: shippingDetail?.zona || null,
+              products_subtotal: productSubtotal,
+            },
+          } : {}),
           booking_origin: bookingOriginForAudience(req.appAudience),
           linked_booking_ids: generatedIds.filter(id => id !== currentId),
           is_primary: isPrimary,
@@ -754,6 +793,8 @@ exports.createBooking = async (req, res) => {
       booking_id: primaryBooking.id,
       pin_verificacion: pin,
       booking: primaryBooking,
+      shipping_fee: shippingFee,
+      shipping_detail: shippingDetail,
       bookings: createdBookings
     });
   } catch (error) {
@@ -1318,7 +1359,16 @@ exports.cancelBooking = async (req, res) => {
 
     const estabaPagada = booking.payment_status === 'paid';
     const brutoReserva = Number(booking.valor_bruto) || 0;
-    const montoDevolucion = Math.round((brutoReserva * porcentajeDevolucion) / 100);
+    const shippingDelivery = bookingMetadata.shipping_delivery;
+    const isHomeDelivery = shippingDelivery?.delivery_mode === 'HOME_DELIVERY';
+    const crossSellProductsTotal = isHomeDelivery
+      ? Number(shippingDelivery.products_subtotal) || 0
+      : 0;
+    const courierAmount = isHomeDelivery
+      ? Number(shippingDelivery.shipping_fee) || 0
+      : 0;
+    const refundableServiceAmount = Math.max(0, brutoReserva - crossSellProductsTotal - courierAmount);
+    const montoDevolucion = Math.round((refundableServiceAmount * porcentajeDevolucion) / 100);
     const montoCobrado = brutoReserva - montoDevolucion;
 
     // P0 DINERO #2 — reversión de stock al cancelar.
@@ -1358,7 +1408,7 @@ exports.cancelBooking = async (req, res) => {
             ? booking.productos_adicionales.products
             : []);
 
-      if (wasPaid && productsList.length > 0) {
+      if (wasPaid && !isHomeDelivery && productsList.length > 0) {
         for (const item of productsList) {
           const qty = parseInt(item.cantidad) || 0;
           if (qty <= 0) continue;
@@ -1421,7 +1471,9 @@ exports.cancelBooking = async (req, res) => {
         );
 
         // El prestador conserva el 80% de la parte cobrada, si la hay.
-        const netoPrestador = Math.round(montoCobrado * 0.8);
+        const netoPrestador = Math.round(
+          (refundableServiceAmount - montoDevolucion) * 0.8
+        );
         if (netoPrestador > 0) {
           await sequelize.query(
             `INSERT INTO provider_wallet (provider_id, saldo_disponible, total_ganado)
@@ -1464,11 +1516,17 @@ exports.cancelBooking = async (req, res) => {
 
     res.json({
       success: true,
-      message: tramo === 'MAS_24H'
-        ? 'Cita cancelada. Se devuelve el 100% de lo pagado.'
-        : tramo === 'ENTRE_2_Y_24H'
-          ? 'Cita cancelada. Se devuelve el 50% de lo pagado.'
-          : 'Cita cancelada dentro de las 2 horas previas: no aplica devolución.',
+      message: isHomeDelivery
+        ? tramo === 'MAS_24H'
+          ? 'Cita cancelada. Se devuelve el servicio; tus productos y el courier siguen en camino.'
+          : tramo === 'ENTRE_2_Y_24H'
+            ? 'Cita cancelada. Se devuelve el 50% del servicio; tus productos y el courier siguen en camino.'
+            : 'Cita cancelada dentro de las 2 horas previas: no aplica devolución del servicio; tus productos siguen en camino.'
+        : tramo === 'MAS_24H'
+          ? 'Cita cancelada. Se devuelve el 100% de lo pagado.'
+          : tramo === 'ENTRE_2_Y_24H'
+            ? 'Cita cancelada. Se devuelve el 50% de lo pagado.'
+            : 'Cita cancelada dentro de las 2 horas previas: no aplica devolución.',
       booking: {
         id: booking.id,
         status: booking.estado
@@ -2121,6 +2179,7 @@ const procesarWebhookWompi = async (req, res) => {
       const bookingId = reference.replace(/-r\d+$/, '');
 
       if (status === 'APPROVED') {
+        let deliveryOrderId = null;
         await sequelize.transaction(async (t) => {
           // 🛡️ 1. Idempotencia: Verificar si ya existe una transacción pagada para esta cita o external_id
           const existingTx = await Transaction.findOne({
@@ -2204,6 +2263,83 @@ const procesarWebhookWompi = async (req, res) => {
             }
           }
 
+          const shippingDelivery = booking.productos_adicionales?.shipping_delivery;
+          if (productsList.length > 0 && shippingDelivery?.delivery_mode === 'HOME_DELIVERY') {
+            const productTotal = productsList.reduce(
+              (sum, item) => sum + Number(item.precio || item.precio_unitario || 0) * Number(item.cantidad || 0),
+              0
+            );
+            const shippingAmount = Number(shippingDelivery.shipping_fee) || 0;
+            const { subtotalBase: productsBase, ivaValor: productsIva } = discriminarIva(productTotal, 0.19);
+            const buyerRows = await sequelize.query(
+              `SELECT COALESCE(u.tenant_id, app_platform_tenant_id()) AS tenant_id,
+                      COALESCE(u.nombre, 'Cliente GlowApp') AS delivery_name
+                 FROM usuarios u WHERE u.id = :clientId`,
+              { replacements: { clientId: booking.client_id }, type: sequelize.QueryTypes.SELECT, transaction: t }
+            );
+            if (!buyerRows.length || buyerRows[0].tenant_id == null) {
+              throw new Error(`No se pudo determinar el tenant para el pedido de envío de la reserva ${bookingId}`);
+            }
+            deliveryOrderId = crypto.randomUUID();
+            await sequelize.query(
+              `INSERT INTO pedidos_tienda
+                 (id, comprador_id, rol_comprador, booking_id, prestador_comisionado_id,
+                  comision_total_prestador, subtotal, envio, iva, total, estado,
+                  pagado_en, nombre_entrega, direccion_entrega, ciudad, tenant_id, metadata)
+               VALUES
+                 (:orderId, :clientId, 'CLIENTE', :bookingId, :providerId,
+                  0, :subtotal, :shipping, :iva, :total, 'PAGADO', NOW(),
+                  :deliveryName, :deliveryAddress, :city, :tenantId,
+                  CAST(:metadata AS jsonb))`,
+              {
+                replacements: {
+                  orderId: deliveryOrderId,
+                  clientId: booking.client_id,
+                  bookingId,
+                  providerId: booking.provider_id,
+                  subtotal: productsBase,
+                  shipping: shippingAmount,
+                  iva: productsIva,
+                  total: productTotal + shippingAmount,
+                  deliveryName: buyerRows[0].delivery_name,
+                  deliveryAddress: shippingDelivery.address,
+                  city: shippingDelivery.city,
+                  tenantId: buyerRows[0].tenant_id,
+                  metadata: JSON.stringify({
+                    delivery_mode: 'HOME_DELIVERY',
+                    source: 'booking_cross_sell',
+                    booking_id: bookingId,
+                    carrier: shippingDelivery.carrier || null,
+                    shipping_zone: shippingDelivery.shipping_zone || null,
+                    wompi_transaction_id: externalId,
+                  }),
+                },
+                type: sequelize.QueryTypes.INSERT,
+                transaction: t,
+              }
+            );
+
+            for (const item of productsList) {
+              await sequelize.query(
+                `INSERT INTO detalles_pedido_tienda
+                   (pedido_id, producto_id, cantidad, precio_unitario_pagado,
+                    comision_unitaria_prestador, tenant_id)
+                 VALUES (:orderId, :productId, :quantity, :unitPrice, 0, :tenantId)`,
+                {
+                  replacements: {
+                    orderId: deliveryOrderId,
+                    productId: item.id,
+                    quantity: item.cantidad,
+                    unitPrice: Number(item.precio || item.precio_unitario || 0),
+                    tenantId: buyerRows[0].tenant_id,
+                  },
+                  type: sequelize.QueryTypes.INSERT,
+                  transaction: t,
+                }
+              );
+            }
+          }
+
           // Registrar la transacción
           const [trans, created] = await Transaction.findOrCreate({
             where: { booking_id: bookingId },
@@ -2232,6 +2368,16 @@ const procesarWebhookWompi = async (req, res) => {
         });
 
         console.log(`✅ [WOMPI WEBHOOK SUCCESS] Cita ${bookingId} confirmada por webhook Sequelize.`);
+
+        if (deliveryOrderId) {
+          try {
+            const { processOrderFulfillment } = require('../jobs/fulfillmentOrchestrator');
+            const result = await processOrderFulfillment(deliveryOrderId);
+            console.log(`🚚 [BOOKING PRODUCT DELIVERY] Pedido ${deliveryOrderId}: ${result.tipo || result.reason || 'procesado'}`);
+          } catch (fulfillmentError) {
+            console.error(`⚠️ [BOOKING PRODUCT DELIVERY] No se pudo activar courier para pedido ${deliveryOrderId}:`, fulfillmentError.message);
+          }
+        }
 
         // 🔹 Enviar correo de confirmación (fuera de la transacción, best-effort)
         // Idempotencia: el webhook ya regresó temprano si existingTx.status === 'paid'

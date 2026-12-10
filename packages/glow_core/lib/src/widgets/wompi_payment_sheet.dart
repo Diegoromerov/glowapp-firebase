@@ -32,6 +32,8 @@ Future<bool?> showWompiCheckoutSheet({
   // prestador no es responsable de IVA, y entonces no se muestra desglose.
   double subtotalBase = 0,
   double ivaValor = 0,
+  double shippingFee = 0,
+  String? deliveryAddress,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -47,6 +49,8 @@ Future<bool?> showWompiCheckoutSheet({
       itemType: itemType,
       subtotalBase: subtotalBase,
       ivaValor: ivaValor,
+      shippingFee: shippingFee,
+      deliveryAddress: deliveryAddress,
     ),
   );
 }
@@ -64,6 +68,8 @@ class WompiCheckoutWidget extends StatefulWidget {
   /// sigue siendo `price`. Vienen en 0 si el prestador no es responsable de IVA.
   final double subtotalBase;
   final double ivaValor;
+  final double shippingFee;
+  final String? deliveryAddress;
 
   /// Tipo real de la compra, declarado por quien abre el checkout.
   /// Nunca se deduce de un id fabricado.
@@ -80,6 +86,8 @@ class WompiCheckoutWidget extends StatefulWidget {
     this.itemType = 'service',
     this.subtotalBase = 0,
     this.ivaValor = 0,
+    this.shippingFee = 0,
+    this.deliveryAddress,
   });
 
   @override
@@ -827,6 +835,23 @@ class _WompiCheckoutWidgetState extends State<WompiCheckoutWidget> {
                         style: const TextStyle(fontSize: 11, color: Colors.grey),
                       ),
                     ],
+                    if (_safeParseDouble(widget.shippingFee) > 0) ...[
+                      Text(
+                        'Courier: \$${_safeParseDouble(widget.shippingFee).toStringAsFixed(0)}',
+                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                    ],
+                    if (widget.deliveryAddress?.trim().isNotEmpty == true)
+                      SizedBox(
+                        width: 165,
+                        child: Text(
+                          'Envío a: ${widget.deliveryAddress}',
+                          maxLines: 2,
+                          textAlign: TextAlign.right,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 10, color: Colors.grey),
+                        ),
+                      ),
                     Text(
                       // Se muestra EXACTAMENTE el monto que el backend va a cobrar
                       // (`valor_bruto` de la reserva). Antes se mostraba un cálculo

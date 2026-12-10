@@ -45,6 +45,7 @@ class _BookingScreenState extends State<BookingScreen> {
   /// el backend responde que la selección ya no existe (`SERVICES_NOT_FOUND`).
   late List<Map<String, dynamic>> _servicios = List.of(widget.services);
   String serviceAddress = '';
+  String _serviceCity = '';
   String notes = '';
 
   // slots variables
@@ -72,6 +73,12 @@ class _BookingScreenState extends State<BookingScreen> {
 
   /// Direcciones guardadas en el perfil (`GET /api/users/delivery-addresses`).
   List<dynamic> _direccionesGuardadas = const [];
+  final TextEditingController _shippingAddressController = TextEditingController();
+  final TextEditingController _shippingCityController = TextEditingController();
+  bool _shippingAddressCustomized = false;
+  bool _shippingCityCustomized = false;
+  Map<String, dynamic>? _shippingQuote;
+  bool _isQuotingShipping = false;
 
   @override
   void initState() {
@@ -86,6 +93,7 @@ class _BookingScreenState extends State<BookingScreen> {
     notes = widget.initialNotes ?? '';
     serviceAddress = widget.initialAddress ?? '';
     _addressController.text = serviceAddress;
+    _shippingAddressController.text = serviceAddress;
 
     _notesController.text = notes;
     _cargarDireccionesGuardadas();
@@ -117,6 +125,8 @@ class _BookingScreenState extends State<BookingScreen> {
     _pageController.dispose();
     _addressController.dispose();
     _notesController.dispose();
+    _shippingAddressController.dispose();
+    _shippingCityController.dispose();
     super.dispose();
   }
 
@@ -171,6 +181,7 @@ class _BookingScreenState extends State<BookingScreen> {
       _isLoadingProducts = true;
       _recommendedProducts = [];
       _selectedProductsQty = {};
+      _shippingQuote = null;
     });
 
     try {
@@ -284,6 +295,16 @@ class _BookingScreenState extends State<BookingScreen> {
       return;
     }
 
+    final hasProducts = _selectedProductsQty.values.any((qty) => qty > 0);
+    if (hasProducts &&
+        (_shippingCityController.text.trim().isEmpty ||
+            _shippingAddressController.text.trim().isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Completa la ciudad y dirección de envío de los productos.')),
+      );
+      return;
+    }
+
     final timeParts = _selectedSlotTime!.split(':');
     final hour = int.parse(timeParts[0]);
     final minute = int.parse(timeParts[1]);
@@ -325,6 +346,8 @@ class _BookingScreenState extends State<BookingScreen> {
           salonId: _selectedSalonId,
           productosAdicionales:
               productosAdicionales.isNotEmpty ? productosAdicionales : null,
+          productDeliveryCity: hasProducts ? _shippingCityController.text.trim() : null,
+          productDeliveryAddress: hasProducts ? _shippingAddressController.text.trim() : null,
         ),
         recargarCatalogo: () async {
           final fresco =
@@ -345,8 +368,8 @@ class _BookingScreenState extends State<BookingScreen> {
         throw Exception('No se recibió el ID de la reserva');
       }
 
-      // W4 — el monto NO se calcula aquí. El backend lo deriva de los precios de
-      // la BD (`valor_bruto` = Σ servicios + Σ productos) y es el que va a cobrar.
+      // El backend calcula el monto con precios de BD e incluye el courier
+      // cotizado cuando hay productos a domicilio.
       // Antes esta pantalla restaba un descuento del 15% y sumaba un IVA del 19%
       // que el servidor no aplica, así que el cliente veía un precio y se le
       // cobraba otro. Se muestra el monto que devolvió el backend, y si no viene,
@@ -398,6 +421,10 @@ class _BookingScreenState extends State<BookingScreen> {
           providerName: widget.providerName,
           subtotalBase: subtotalBase,
           ivaValor: ivaValor,
+          shippingFee: _parseDouble(res['shipping_fee']),
+          deliveryAddress: hasProducts
+              ? '${_shippingAddressController.text.trim()}, ${_shippingCityController.text.trim()}'
+              : null,
         );
       }
     } on SeleccionDeServiciosVaciaException {
@@ -457,7 +484,53 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   void _nextStep() {
+    if (_currentStep == 2 && _selectedProductsQty.values.any((qty) => qty > 0)) {
+      _quoteProductShippingAndContinue();
+      return;
+    }
     if (_currentStep < 3) _irAlPaso(_currentStep + 1);
+  }
+
+  Future<void> _quoteProductShippingAndContinue() async {
+    final city = _shippingCityController.text.trim();
+    final address = _shippingAddressController.text.trim();
+    if (city.isEmpty || address.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Completa la ciudad y dirección de envío para cotizar el courier.')),
+      );
+      return;
+    }
+    setState(() => _isQuotingShipping = true);
+    try {
+      final items = _selectedProductsQty.entries
+          .where((entry) => entry.value > 0)
+          .map((entry) => {
+                'producto_id': int.parse(entry.key),
+                'cantidad': entry.value,
+              })
+          .toList();
+      final response = await ApiService.post('/api/store/envio/cotizacion', {
+        'items': items,
+        'direccion_entrega': address,
+        'ciudad_entrega': city,
+      });
+      final data = response?['data'];
+      if (response?['success'] != true || data is! Map) {
+        throw Exception(response?['error']?.toString() ?? 'No se pudo calcular el courier.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _shippingQuote = Map<String, dynamic>.from(data);
+        _isQuotingShipping = false;
+      });
+      _irAlPaso(3);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isQuotingShipping = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo cotizar el courier: ${mensajeHumano(e)}')),
+      );
+    }
   }
 
   void _prevStep() {
@@ -705,12 +778,17 @@ class _BookingScreenState extends State<BookingScreen> {
           (d['es_default'] == true || d['es_predeterminada'] == true),
       orElse: () => _direccionesGuardadas.first,
     );
-    final texto =
-        _formatearDireccion(Map<String, dynamic>.from(elegida as Map));
+    final direccion = Map<String, dynamic>.from(elegida as Map);
+    final texto = _formatearDireccion(direccion);
     if (texto.isEmpty) return;
     setState(() {
       serviceAddress = texto;
       _addressController.text = texto;
+      _serviceCity = (direccion['ciudad'] ?? '').toString();
+      if (!_shippingCityCustomized) {
+        _shippingCityController.text = _serviceCity;
+      }
+      if (!_shippingAddressCustomized) _shippingAddressController.text = texto;
     });
   }
 
@@ -724,6 +802,11 @@ class _BookingScreenState extends State<BookingScreen> {
         setState(() {
           serviceAddress = texto;
           _addressController.text = texto;
+          _serviceCity = (data['ciudad'] ?? '').toString();
+          if (!_shippingCityCustomized) {
+            _shippingCityController.text = _serviceCity;
+          }
+          if (!_shippingAddressCustomized) _shippingAddressController.text = texto;
         });
       },
     );
@@ -825,6 +908,7 @@ class _BookingScreenState extends State<BookingScreen> {
           onChanged: (value) {
             setState(() {
               serviceAddress = value;
+              if (!_shippingAddressCustomized) _shippingAddressController.text = value;
             });
           },
         ),
@@ -1487,6 +1571,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                 onPressed: () {
                                   setState(() {
                                     _selectedProductsQty[id] = 1;
+                                    _shippingQuote = null;
                                   });
                                 },
                                 child: const Text('Añadir',
@@ -1504,6 +1589,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                         } else {
                                           _selectedProductsQty.remove(id);
                                         }
+                                        _shippingQuote = null;
                                       });
                                     },
                                     child: Container(
@@ -1527,6 +1613,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                       if (qty < stock) {
                                         setState(() {
                                           _selectedProductsQty[id] = qty + 1;
+                                          _shippingQuote = null;
                                         });
                                       } else {
                                         ScaffoldMessenger.of(context)
@@ -1556,6 +1643,69 @@ class _BookingScreenState extends State<BookingScreen> {
               ),
             );
           }),
+        if (_selectedProductsQty.values.any((qty) => qty > 0)) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF7F2EF),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFE9DDD7)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Envío a domicilio de tus productos',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                const SizedBox(height: 4),
+                const Text('Usamos la dirección del servicio. Puedes editarla; el courier se suma al pago de Wompi.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF6F5F4E))),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _shippingCityController,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: AppTheme.inputDecoration(
+                    hintText: 'Ej: Bogotá',
+                    labelText: 'Ciudad de envío',
+                    prefixIcon: Icons.location_city_outlined,
+                  ),
+                  onChanged: (_) => setState(() {
+                    _shippingCityCustomized = true;
+                    _shippingQuote = null;
+                  }),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _shippingAddressController,
+                  maxLines: 2,
+                  decoration: AppTheme.inputDecoration(
+                    hintText: 'Dirección, barrio, complemento',
+                    labelText: 'Dirección de envío',
+                    prefixIcon: Icons.home_outlined,
+                  ),
+                  onChanged: (_) => setState(() {
+                    _shippingAddressCustomized = true;
+                    _shippingQuote = null;
+                  }),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() {
+                      _shippingAddressCustomized = false;
+                      _shippingCityCustomized = false;
+                      _shippingAddressController.text = serviceAddress;
+                      _shippingCityController.text = _serviceCity;
+                      _shippingQuote = null;
+                    }),
+                    icon: const Icon(Icons.content_copy, size: 15),
+                    label: const Text('Usar la dirección del servicio'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1590,11 +1740,10 @@ class _BookingScreenState extends State<BookingScreen> {
       }
     });
 
-    // W4: el desglose refleja EXACTAMENTE lo que el backend va a cobrar
-    // (`valor_bruto` = Σ servicios + Σ productos leídos de la BD). No se aplican
-    // descuento por kit ni IVA 19%: el servidor no los calcula, así que
-    // mostrarlos anunciaba un total distinto al que finalmente se cobra.
-    final double grandTotal = servicesPrice + productsSubtotal;
+    // El desglose refleja servicios, productos y el courier cotizado por el
+    // backend. El checkout confirma el monto definitivo desde la reserva.
+    final double shippingFee = _parseDouble(_shippingQuote?['envio']);
+    final double grandTotal = servicesPrice + productsSubtotal + shippingFee;
 
     final formattedDate = selectedDate != null
         ? '${selectedDate!.day} ${_getMonthName(selectedDate!)}, ${selectedDate!.year}'
@@ -1634,6 +1783,14 @@ class _BookingScreenState extends State<BookingScreen> {
                 const Divider(height: 24, color: Color(0xFFF3EAE8)),
                 _buildSummaryRow(
                     Icons.person, 'Prestador', widget.providerName),
+                if (productsSubtotal > 0) ...[
+                  const Divider(height: 24, color: Color(0xFFF3EAE8)),
+                  _buildSummaryRow(
+                    Icons.local_shipping_outlined,
+                    'Envío a domicilio',
+                    '${_shippingAddressController.text}, ${_shippingCityController.text}',
+                  ),
+                ],
               ],
             ),
           ),
@@ -1656,6 +1813,8 @@ class _BookingScreenState extends State<BookingScreen> {
                   const SizedBox(height: 8),
                   _buildPriceRow(
                       'Productos de Venta Cruzada', productsSubtotal),
+                  const SizedBox(height: 8),
+                  _buildPriceRow('Courier', shippingFee),
                 ],
                 const Divider(
                     height: 24, color: Color(0xFFF3EAE8), thickness: 1.5),
@@ -1957,9 +2116,11 @@ class _BookingScreenState extends State<BookingScreen> {
                       borderRadius: BorderRadius.circular(16)),
                   elevation: 0,
                 ),
-                onPressed: canNext ? _handleBottomButtonPress : null,
+                onPressed: canNext && !_isQuotingShipping ? _handleBottomButtonPress : null,
                 child: Text(
-                  _currentStep == 3
+                  _isQuotingShipping
+                      ? 'Calculando courier…'
+                      : _currentStep == 3
                       ? 'Confirmar y Pagar'
                       : _currentStep == 2
                           ? (hasProducts ? 'Continuar' : 'Omitir y Ver Resumen')
@@ -2068,7 +2229,9 @@ class _BookingScreenState extends State<BookingScreen> {
         return sum + _parseDouble(s['precio'] ?? s['price']);
       },
     );
-    final double total = servicesTotal + subtotal;
+    final double shippingFee = _parseDouble(_shippingQuote?['envio']);
+    final bool hasProducts = subtotal > 0;
+    final double total = servicesTotal + subtotal + shippingFee;
 
     return Semantics(
       label:
@@ -2117,13 +2280,21 @@ class _BookingScreenState extends State<BookingScreen> {
                 ],
               ),
             ),
-            Text(
-              NumberFormat(r'$#,##0', 'es_CO').format(total),
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF8A6A2F),
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  NumberFormat(r'$#,##0', 'es_CO').format(total),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF8A6A2F),
+                  ),
+                ),
+                if (hasProducts && _shippingQuote == null)
+                  const Text('Courier por cotizar',
+                      style: TextStyle(fontSize: 9, color: Color(0xFF6F5F4E))),
+              ],
             ),
           ],
         ),

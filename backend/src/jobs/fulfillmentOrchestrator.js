@@ -46,7 +46,11 @@ async function _processOrderFulfillmentTx(orderId, db) {
     }
 
     // 3. ¿Es entrega en cita? (booking_id presente y tiene prestador_comisionado_id)
-    const esEntregaEnCita = !!order.booking_id && !!order.prestador_comisionado_id;
+    const metadata = order.metadata && typeof order.metadata === 'object' ? order.metadata : {};
+    const esEntregaEnCita =
+      !!order.booking_id &&
+      !!order.prestador_comisionado_id &&
+      metadata.delivery_mode !== 'HOME_DELIVERY';
     
     if (esEntregaEnCita) {
       // Entrega en cita: no hay envío courier, el proveedor lleva los productos
@@ -325,7 +329,7 @@ async function recoverUnfulfilledOrders() {
   const res = await runAsSystem({ pool, systemPool }, (db) => db.query(
     `SELECT id FROM pedidos_tienda 
      WHERE estado = 'PAGADO' 
-     AND booking_id IS NULL
+     AND (booking_id IS NULL OR metadata->>'delivery_mode' = 'HOME_DELIVERY')
      AND NOT EXISTS (SELECT 1 FROM envios WHERE pedido_id = pedidos_tienda.id)
      AND pagado_en < NOW() - INTERVAL '10 minutes'
      LIMIT 50`

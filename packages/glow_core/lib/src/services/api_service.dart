@@ -562,6 +562,8 @@ class ApiService {
     String? notes,
     String? salonId,
     List<Map<String, dynamic>>? productosAdicionales,
+    String? productDeliveryCity,
+    String? productDeliveryAddress,
   }) async {
     final headers = await _getAuthHeaders();
     final response = await http
@@ -577,6 +579,10 @@ class ApiService {
             'notes': notes,
             if (salonId != null && salonId.trim().isNotEmpty) 'salon_id': salonId,
             'productos_adicionales': productosAdicionales,
+            if (productDeliveryCity != null && productDeliveryCity.trim().isNotEmpty)
+              'product_delivery_city': productDeliveryCity.trim(),
+            if (productDeliveryAddress != null && productDeliveryAddress.trim().isNotEmpty)
+              'product_delivery_address': productDeliveryAddress.trim(),
           }),
         )
         .timeout(requestTimeout);
