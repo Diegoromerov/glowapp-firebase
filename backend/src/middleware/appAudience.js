@@ -48,6 +48,13 @@ function isMachineCallback(req) {
 }
 
 
+function isSignedReceiptDownload(req) {
+  const original = (req && (req.originalUrl || req.url)) || '';
+  const sinQuery = original.split('?')[0];
+  const relativa = sinQuery.replace(/^\\/api(?=\\/)/, '');
+  return /^\\/bookings\\/[^/]+\\/receipt\\/download$/.test(relativa);
+}
+
 function normalizeAudience(audience) {
   if (!audience) return null;
   const norm = String(audience).trim().toLowerCase();
@@ -72,8 +79,10 @@ function validateAppAudience(options = {}) {
   }
 
   return (req, res, next) => {
-    // 0. Callbacks máquina-a-máquina (pasarelas): su autenticación es la firma.
-    if (isMachineCallback(req)) {
+    // 0. Callbacks y descargas autenticadas por credencial propia.
+    // El enlace de recibo se abre en el navegador, fuera de ApiService; su JWT
+    // de alcance receipt valida cita, usuario y expiración en downloadReceipt.
+    if (isMachineCallback(req) || isSignedReceiptDownload(req)) {
       req.appAudience = null;
       return next();
     }
