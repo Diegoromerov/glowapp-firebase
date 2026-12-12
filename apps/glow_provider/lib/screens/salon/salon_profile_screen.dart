@@ -98,6 +98,25 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
     }
   }
 
+  // Nominatim no resuelve bien cuando la consulta lleva tildes (p. ej. "Bogotá"
+  // devuelve vacío, "Bogota" sí encuentra la vía). Se pliega a ASCII para buscar.
+  String _asciiFold(String input) {
+    const accents = {
+      'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a', 'Á': 'A', 'À': 'A', 'Ä': 'A', 'Â': 'A',
+      'é': 'e', 'è': 'e', 'ë': 'e', 'ê': 'e', 'É': 'E', 'È': 'E', 'Ë': 'E', 'Ê': 'E',
+      'í': 'i', 'ì': 'i', 'ï': 'i', 'î': 'i', 'Í': 'I', 'Ì': 'I', 'Ï': 'I', 'Î': 'I',
+      'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o', 'Ó': 'O', 'Ò': 'O', 'Ö': 'O', 'Ô': 'O',
+      'ú': 'u', 'ù': 'u', 'ü': 'u', 'û': 'u', 'Ú': 'U', 'Ù': 'U', 'Ü': 'U', 'Û': 'U',
+      'ñ': 'n', 'Ñ': 'N', 'ç': 'c', 'Ç': 'C',
+    };
+    final buffer = StringBuffer();
+    for (final rune in input.runes) {
+      final ch = String.fromCharCode(rune);
+      buffer.write(accents[ch] ?? ch);
+    }
+    return buffer.toString();
+  }
+
   Future<void> _locateAddress() async {
     final address = _address.text.trim();
     final city = _city.text.trim();
@@ -115,11 +134,11 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
       // Limpieza: quita paréntesis (p. ej. "Bogotá D.C. (Cundinamarca)"),
       // normaliza espacios y arma consultas cada vez más simples para que
       // Nominatim resuelva. La calle va primero.
-      final cleanCity = city
+      final cleanCity = _asciiFold(city
           .replaceAll(RegExp(r'\(.*?\)'), '')
           .replaceAll(RegExp(r'\s+'), ' ')
-          .trim();
-      final cleanAddress = address.replaceAll(RegExp(r'\s+'), ' ').trim();
+          .trim());
+      final cleanAddress = _asciiFold(address.replaceAll(RegExp(r'\s+'), ' ').trim());
       final street = cleanAddress.split(',').first.trim();
       final candidates = <String>{
         [street, cleanCity, 'Colombia']
