@@ -101,6 +101,7 @@ export default function Sidebar() {
               icon: UserCheck,
               children: [
                 { href: '/admin/proveedores/perfil', label: 'Listado general' },
+                { href: '/admin/proveedores/perfil', label: 'Perfiles' },
                 { href: '/admin/proveedores/validacion', label: 'Validación' },
                 { href: '/admin/proveedores/operativo', label: 'Operativo' },
                 { href: '/admin/prestadores', label: 'RUT e IVA' },
@@ -111,6 +112,7 @@ export default function Sidebar() {
               icon: UsersRound,
               children: [
                 { href: '/admin/usuarios/perfil', label: 'Listado general' },
+                { href: '/admin/usuarios/perfil', label: 'Perfiles' },
               ],
             },
             {
@@ -248,7 +250,7 @@ export default function Sidebar() {
                                     const grandchildActive = pathname === grandchild.href || pathname.startsWith(`${grandchild.href}/`);
                                     return (
                                       <Link
-                                        key={grandchild.href}
+                                        key={`${grandchild.href}::${grandchild.label}`}
                                         href={grandchild.href}
                                         onClick={() => setSidebarOpen(false)}
                                         className={`nav-link nav-sublink ${grandchildActive ? 'active' : ''}`}
