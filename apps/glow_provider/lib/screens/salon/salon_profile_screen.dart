@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
 import 'package:glow_core/services/auth_service.dart';
 import 'package:glow_core/services/saas_api_service.dart';
+import 'package:glow_core/widgets/profile/colombian_address_builder.dart';
 
 import 'salon_business_hours_editor.dart';
 
@@ -219,6 +220,49 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
     }
   }
 
+  // Reutiliza el selector de direcciones colombiano de GlowShop para el campo
+  // de dirección de la sede. Devuelve los componentes estructurados y aquí se
+  // componen en una sola línea legible para `direccion` del salón.
+  String _formatColombianAddress(Map<String, dynamic> addr) {
+    String s(String key) => (addr[key] ?? '').toString().trim();
+    final parts = <String>[];
+    if (s('tipo_via').isNotEmpty) parts.add(s('tipo_via'));
+    if (s('numero_principal').isNotEmpty) parts.add(s('numero_principal'));
+    if (s('letra_principal').isNotEmpty) parts.add(s('letra_principal'));
+    if (s('numero_secundario').isNotEmpty) {
+      var sec = '#${s('numero_secundario')}';
+      if (s('letra_secundaria').isNotEmpty) sec += '-${s('letra_secundaria')}';
+      parts.add(sec);
+    }
+    if (s('complemento').isNotEmpty) parts.add(s('complemento'));
+    if (s('barrio').isNotEmpty) parts.add(s('barrio'));
+    if (s('ciudad').isNotEmpty) parts.add(s('ciudad'));
+    if (s('departamento').isNotEmpty) parts.add(s('departamento'));
+    return parts.join(', ');
+  }
+
+  Future<void> _openAddressSelector() async {
+    Map<String, dynamic>? picked;
+    final initial = <String, dynamic>{
+      if (_city.text.trim().isNotEmpty) 'ciudad': _city.text.trim(),
+    };
+    await showColombianAddressBuilder(
+      context: context,
+      initialAddress: initial.isEmpty ? null : initial,
+      onSave: (addr) => picked = addr,
+    );
+    if (picked == null || !mounted) return;
+    final formatted = _formatColombianAddress(picked!);
+    final city = (picked!['ciudad'] ?? '').toString().trim();
+    final dept = (picked!['departamento'] ?? '').toString().trim();
+    setState(() {
+      if (formatted.isNotEmpty) _address.text = formatted;
+      if (city.isNotEmpty) {
+        _city.text = dept.isNotEmpty ? '$city ($dept)' : city;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -248,7 +292,7 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
                         _field(_name, 'Nombre del salón', required: true),
                         _field(_nit, 'NIT o documento tributario'),
                         _field(_city, 'Ciudad o municipio'),
-                        _field(_address, 'Dirección'),
+                        _addressField(),
                         _field(
                           _phone,
                           'Teléfono',
@@ -406,6 +450,21 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
                 style: theme.textTheme.bodySmall,
               ),
             ],
+          ),
+        ),
+      );
+
+  Widget _addressField() => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextFormField(
+          controller: _address,
+          readOnly: true,
+          onTap: _saving ? null : _openAddressSelector,
+          decoration: const InputDecoration(
+            labelText: 'Dirección',
+            border: OutlineInputBorder(),
+            suffixIcon: Icon(Icons.location_on_outlined),
+            helperText: 'Toca para seleccionar la dirección',
           ),
         ),
       );
