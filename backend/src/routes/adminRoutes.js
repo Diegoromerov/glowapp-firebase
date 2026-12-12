@@ -44,17 +44,17 @@ router.get('/users/profile', authMiddleware, adminMiddleware, async (req, res) =
     `, [term, q]);
     return res.json({ success: true, count: rows.length, data: rows });
   } catch (error) {
-    console.error('❌ ERROR EN GET /api/admin/users/profile:', error);
+    console.error('ERROR ERROR EN GET /api/admin/users/profile:', error);
     return res.status(500).json({ success: false, error: 'No se pudo consultar el perfil del usuario.' });
   }
 });
 
-// Oculta/restaura perfiles de proveedores sin afectar la autenticación de la cuenta.
+// Oculta/restaura perfiles de proveedores sin afectar la autenticacion de la cuenta.
 router.patch('/users/:id/visibility', authMiddleware, adminMiddleware, adminAuditLog({ action: 'user.visibility.update', resource: 'user' }), async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
   const suspended = req.body?.suspended;
   if (!Number.isSafeInteger(id) || id <= 0 || typeof suspended !== 'boolean') {
-    return res.status(400).json({ success: false, error: 'Solicitud de visibilidad inválida.' });
+    return res.status(400).json({ success: false, error: 'Solicitud de visibilidad invalida.' });
   }
   try {
     await pool.query('SET LOCAL ROLE app_system');
@@ -64,15 +64,15 @@ router.patch('/users/:id/visibility', authMiddleware, adminMiddleware, adminAudi
        WHERE id = $2 AND rol::text IN ('PRESTADOR', 'SALON')
        RETURNING id, nombre, rol, visibilidad_suspendida
     `, [suspended, id]);
-    if (!rows.length) return res.status(404).json({ success: false, error: 'No se encontró un perfil público de proveedor para actualizar.' });
+    if (!rows.length) return res.status(404).json({ success: false, error: 'No se encontro un perfil publico de proveedor para actualizar.' });
     return res.json({ success: true, data: rows[0] });
   } catch (error) {
-    console.error('❌ ERROR EN PATCH /api/admin/users/:id/visibility:', error);
+    console.error('ERROR ERROR EN PATCH /api/admin/users/:id/visibility:', error);
     return res.status(500).json({ success: false, error: 'No se pudo actualizar la visibilidad del perfil.' });
   }
 });
 
-// GET /api/admin/providers/profile?q=... — búsqueda y hoja de vida administrativa.
+// GET /api/admin/providers/profile?q=... — busqueda y hoja de vida administrativa.
 router.get('/providers/profile', authMiddleware, adminMiddleware, async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 120);
   if (q.length < 2) {
@@ -110,13 +110,13 @@ router.get('/providers/profile', authMiddleware, adminMiddleware, async (req, re
       streak_maximo: Number(row.streak_maximo || 0),
     })) });
   } catch (error) {
-    console.error('❌ ERROR EN GET /api/admin/providers/profile:', error);
+    console.error('ERROR ERROR EN GET /api/admin/providers/profile:', error);
     return res.status(500).json({ success: false, error: 'No se pudo consultar el perfil del proveedor.' });
   }
 });
 
 // Bandeja de disputas: usa app_system dentro del contexto transaccional de la
-// petición para consultar los registros que cruzan los tenants de cliente y proveedor.
+// peticion para consultar los registros que cruzan los tenants de cliente y proveedor.
 router.get('/disputes/inbox', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     await pool.query('SET LOCAL ROLE app_system');
@@ -126,7 +126,7 @@ router.get('/disputes/inbox', authMiddleware, adminMiddleware, async (req, res) 
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const offset = (page - 1) * limit;
     const estadosValidos = ['TODOS', 'ABIERTA', 'EN_REVISION', 'RESUELTA', 'CERRADA'];
-    if (!estadosValidos.includes(estado)) return res.status(400).json({ error: 'Filtro de estado inválido.' });
+    if (!estadosValidos.includes(estado)) return res.status(400).json({ error: 'Filtro de estado invalido.' });
 
     const where = `($1 = 'TODOS' OR d.estado::text = $1)
       AND ($2 = '' OR d.id::text ILIKE '%' || $2 || '%' OR u_c.nombre ILIKE '%' || $2 || '%'
@@ -166,13 +166,13 @@ router.get('/disputes/inbox', authMiddleware, adminMiddleware, async (req, res) 
     ]);
     return res.json({ success: true, data: rows.rows, total: total.rows[0].total, page, limit, metricas: metrics.rows[0] });
   } catch (error) {
-    console.error('❌ ERROR EN GET /api/admin/disputes/inbox:', error);
+    console.error('ERROR ERROR EN GET /api/admin/disputes/inbox:', error);
     return res.status(500).json({ error: 'No se pudo cargar la bandeja de disputas.' });
   }
 });
 
 router.get('/disputes/:id/review', authMiddleware, adminMiddleware, async (req, res) => {
-  if (!UUID_DISPUTA.test(req.params.id)) return res.status(400).json({ error: 'Identificador de disputa inválido.' });
+  if (!UUID_DISPUTA.test(req.params.id)) return res.status(400).json({ error: 'Identificador de disputa invalido.' });
   try {
     await pool.query('SET LOCAL ROLE app_system');
     const result = await pool.query(`SELECT d.*, b.client_id, b.provider_id, b.valor_bruto,
@@ -192,14 +192,14 @@ router.get('/disputes/:id/review', authMiddleware, adminMiddleware, async (req, 
       WHERE m.disputa_id = $1 ORDER BY m.creado_at ASC, m.id ASC`, [req.params.id]);
     return res.json({ success: true, data: { ...result.rows[0], mensajes: mensajes.rows } });
   } catch (error) {
-    console.error('❌ ERROR EN GET /api/admin/disputes/:id/review:', error);
+    console.error('ERROR ERROR EN GET /api/admin/disputes/:id/review:', error);
     return res.status(500).json({ error: 'No se pudo cargar el expediente.' });
   }
 });
 
 router.patch('/disputes/:id/review', authMiddleware, adminMiddleware,
   adminAuditLog({ action: 'dispute.review', resource: 'dispute' }), async (req, res) => {
-    if (!UUID_DISPUTA.test(req.params.id)) return res.status(400).json({ error: 'Identificador de disputa inválido.' });
+    if (!UUID_DISPUTA.test(req.params.id)) return res.status(400).json({ error: 'Identificador de disputa invalido.' });
     try {
       await pool.query('SET LOCAL ROLE app_system');
       const result = await pool.query(`UPDATE disputas SET estado = 'EN_REVISION', workflow_actor_id = $2, actualizado_at = NOW()
@@ -208,18 +208,18 @@ router.patch('/disputes/:id/review', authMiddleware, adminMiddleware,
         const existe = await pool.query('SELECT id, estado FROM disputas WHERE id = $1', [req.params.id]);
         if (!existe.rows.length) return res.status(404).json({ error: 'Disputa no encontrada.' });
         if (existe.rows[0].estado === 'EN_REVISION') return res.json({ success: true, data: existe.rows[0] });
-        return res.status(409).json({ error: 'Solo se puede iniciar la revisión de una disputa abierta.' });
+        return res.status(409).json({ error: 'Solo se puede iniciar la revision de una disputa abierta.' });
       }
       return res.json({ success: true, data: result.rows[0] });
     } catch (error) {
-      console.error('❌ ERROR EN PATCH /api/admin/disputes/:id/review:', error);
-      return res.status(500).json({ error: 'No se pudo iniciar la revisión.' });
+      console.error('ERROR ERROR EN PATCH /api/admin/disputes/:id/review:', error);
+      return res.status(500).json({ error: 'No se pudo iniciar la revision.' });
     }
   });
 
 router.post('/disputes/:id/messages', authMiddleware, adminMiddleware,
   adminAuditLog({ action: 'dispute.message.create', resource: 'dispute' }), async (req, res) => {
-    if (!UUID_DISPUTA.test(req.params.id)) return res.status(400).json({ error: 'Identificador de disputa inválido.' });
+    if (!UUID_DISPUTA.test(req.params.id)) return res.status(400).json({ error: 'Identificador de disputa invalido.' });
     const mensaje = typeof req.body?.mensaje === 'string' ? req.body.mensaje.trim() : '';
     const audiencia = req.body?.audiencia === 'INTERNA' ? 'INTERNA' : 'PARTES';
     if (!mensaje || mensaje.length > 4000) return res.status(400).json({ error: 'Escribe un mensaje de 1 a 4.000 caracteres.' });
@@ -246,19 +246,19 @@ router.post('/disputes/:id/messages', authMiddleware, adminMiddleware,
         if (row) notification = await notifyDisputeUsers({
           userIds: [row.client_id, row.provider_id], disputeId: req.params.id,
           bookingId: row.booking_id, actorId: req.user.id,
-          message: 'El equipo de GlowApp respondió a tu disputa. Consulta el expediente en la app.',
+          message: 'El equipo de GlowApp respondio a tu disputa. Consulta el expediente en la app.',
         });
       }
       return res.status(201).json({ success: true, data: result.rows[0], aviso: audiencia === 'PARTES'
         ? 'Respuesta guardada en el expediente.'
         : 'Nota interna guardada; solo visible para el equipo.', notification });
     } catch (error) {
-      console.error('❌ ERROR EN POST /api/admin/disputes/:id/messages:', error);
+      console.error('ERROR ERROR EN POST /api/admin/disputes/:id/messages:', error);
       return res.status(500).json({ error: 'No se pudo guardar el mensaje.' });
     }
   });
 
-// 🔹 GET /api/admin/audit-logs — Obtener traza de auditoría append-only
+// 🔹 GET /api/admin/audit-logs — Obtener traza de auditoria append-only
 router.get('/audit-logs', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const { userId, action, resource, resourceId, limit } = req.query;
@@ -274,8 +274,8 @@ router.get('/audit-logs', authMiddleware, adminMiddleware, async (req, res) => {
       data: logs
     });
   } catch (error) {
-    console.error('❌ ERROR EN GET /api/admin/audit-logs:', error);
-    res.status(500).json({ error: 'Error al obtener registros de auditoría.' });
+    console.error('ERROR ERROR EN GET /api/admin/audit-logs:', error);
+    res.status(500).json({ error: 'Error al obtener registros de auditoria.' });
   }
 });
 
@@ -299,7 +299,7 @@ router.get('/disputes', authMiddleware, adminMiddleware, async (req, res) => {
       disputes: result.rows
     });
   } catch (error) {
-    console.error('❌ ERROR EN GET /api/admin/disputes:', error);
+    console.error('ERROR ERROR EN GET /api/admin/disputes:', error);
     res.status(500).json({ error: 'Error al obtener lista de disputas.' });
   }
 });
@@ -312,13 +312,13 @@ router.get('/disputes', authMiddleware, adminMiddleware, async (req, res) => {
 //
 // `?estado=` acepta: todos (por defecto), sin_declarar, declarado, override.
 // Los tres estados son mutuamente excluyentes y cubren TODAS las filas:
-//   MANUAL       — un admin fijó el valor a mano (D1); manda sobre el RUT.
-//   DECLARADA    — declaró el código de su RUT y no hay override.
+//   MANUAL       — un admin fijo el valor a mano (D1); manda sobre el RUT.
+//   DECLARADA    — declaro el codigo de su RUT y no hay override.
 //   SIN_DECLARAR — ni RUT ni override: no se presume responsable (D3).
 //
 // `?revision=` filtra por el ciclo del DOCUMENTO (D-GL-030): sin_enviar,
 // pendiente (la cola del equipo), aprobada, rechazada. Es ortogonal a `estado`:
-// un prestador puede tener código declarado y el soporte todavía sin revisar.
+// un prestador puede tener codigo declarado y el soporte todavia sin revisar.
 router.get('/providers/fiscal', authMiddleware, adminMiddleware, async (req, res) => {
   const FILTROS = {
     todos: '',
@@ -346,7 +346,7 @@ router.get('/providers/fiscal', authMiddleware, adminMiddleware, async (req, res
   const revision = String(req.query.revision || 'todas');
   if (!Object.prototype.hasOwnProperty.call(REVISIONES, revision)) {
     return res.status(400).json({
-      error: `Revisión no reconocida: '${revision}'.`,
+      error: `Revision no reconocida: '${revision}'.`,
       revisiones_validas: Object.keys(REVISIONES),
     });
   }
@@ -374,7 +374,7 @@ router.get('/providers/fiscal', authMiddleware, adminMiddleware, async (req, res
     `);
 
     const prestadores = rows.map((r) => {
-      // `false` explícito SÍ es un override (alguien lo apagó a mano): sólo NULL
+      // `false` explicito SÍ es un override (alguien lo apago a mano): solo NULL
       // significa «sin override».
       const hayOverride = r.responsable_iva_override !== null && r.responsable_iva_override !== undefined;
       return {
@@ -404,8 +404,8 @@ router.get('/providers/fiscal', authMiddleware, adminMiddleware, async (req, res
     });
 
     // El censo se cuenta sobre TODOS los prestadores, no sobre el subconjunto
-    // filtrado: si no, los contadores de la cabecera serían un eco del filtro y
-    // mentirían justo cuando el admin filtra para ver el alcance del problema.
+    // filtrado: si no, los contadores de la cabecera serian un eco del filtro y
+    // mentirian justo cuando el admin filtra para ver el alcance del problema.
     const censo = await pool.query(
       `SELECT rut_responsabilidad_codigo, responsable_iva_override, revision_estado
          FROM usuarios WHERE rol = 'PRESTADOR'`
@@ -429,14 +429,14 @@ router.get('/providers/fiscal', authMiddleware, adminMiddleware, async (req, res
 
     res.json({ success: true, estado, revision, resumen, prestadores });
   } catch (error) {
-    console.error('❌ ERROR EN GET /api/admin/providers/fiscal:', error);
+    console.error('ERROR ERROR EN GET /api/admin/providers/fiscal:', error);
     res.status(500).json({ error: 'Error al obtener la responsabilidad de IVA de los prestadores.' });
   }
 });
 
-// PATCH /api/admin/providers/:id/fiscal/correction — corrección manual revisada.
+// PATCH /api/admin/providers/:id/fiscal/correction — correccion manual revisada.
 // Conserva intacta la casilla declarada y guarda el criterio humano como override
-// MANUAL, junto con motivo, valor previo y valor aplicado en la bitácora append-only.
+// MANUAL, junto con motivo, valor previo y valor aplicado en la bitacora append-only.
 router.patch(
   '/providers/:id/fiscal/correction',
   authMiddleware,
@@ -448,13 +448,13 @@ router.patch(
     const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.trim() : '';
 
     if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ error: 'ID de prestador inválido.' });
+      return res.status(400).json({ error: 'ID de prestador invalido.' });
     }
     if (typeof responsable !== 'boolean') {
       return res.status(400).json({ error: 'Selecciona si el prestador es responsable de IVA.' });
     }
     if (motivo.length < 10 || motivo.length > 500) {
-      return res.status(400).json({ error: 'Explica el motivo de la corrección (10 a 500 caracteres).' });
+      return res.status(400).json({ error: 'Explica el motivo de la correccion (10 a 500 caracteres).' });
     }
 
     try {
@@ -494,20 +494,20 @@ router.patch(
 
       return res.json({ success: true, fiscal: actualizado.rows[0] });
     } catch (error) {
-      console.error('❌ ERROR EN PATCH /api/admin/providers/:id/fiscal/correction:', error);
-      return res.status(500).json({ error: 'No se pudo guardar la corrección fiscal.' });
+      console.error('ERROR ERROR EN PATCH /api/admin/providers/:id/fiscal/correction:', error);
+      return res.status(500).json({ error: 'No se pudo guardar la correccion fiscal.' });
     }
   }
 );
 
 // 🔹 POST /api/admin/providers/:id/fiscal/revision — aprobar o rechazar el RUT
 //
-// D-GL-030: el prestador no puede publicar hasta que su RUT esté aprobado. La
-// DIAN no ofrece consulta automatizable, así que la aprobación es humana y queda
-// auditada (quién, cuándo, con qué nota).
+// D-GL-030: el prestador no puede publicar hasta que su RUT este aprobado. La
+// DIAN no ofrece consulta automatizable, asi que la aprobacion es humana y queda
+// auditada (quien, cuando, con que nota).
 //
-// Al aprobar, `responsable_iva` se aplica desde el código 48/49 del RUT —salvo
-// que exista un override manual, que manda (D1 de la migración 087).
+// Al aprobar, `responsable_iva` se aplica desde el codigo 48/49 del RUT —salvo
+// que exista un override manual, que manda (D1 de la migracion 087).
 router.post(
   '/providers/:id/fiscal/revision',
   authMiddleware,
@@ -516,7 +516,7 @@ router.post(
   async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ error: 'ID de prestador inválido.' });
+      return res.status(400).json({ error: 'ID de prestador invalido.' });
     }
 
     const { accion, nota } = req.body || {};
@@ -541,8 +541,8 @@ router.post(
         return res.status(409).json({ error: 'TRANSICION_INVALIDA', detalle: transicion.motivo });
       }
 
-      // Aprobar sin código declarado dejaría `responsable_iva` sin fundamento:
-      // no se inventa el valor, se pide primero la declaración.
+      // Aprobar sin codigo declarado dejaria `responsable_iva` sin fundamento:
+      // no se inventa el valor, se pide primero la declaracion.
       let responsable = null;
       if (transicion.estado === ESTADOS.APROBADA) {
         if (!fila.rut_soporte_url) {
@@ -555,7 +555,7 @@ router.post(
         if (responsable === null) {
           return res.status(409).json({
             error: 'RESPONSABILIDAD_NO_DETERMINABLE',
-            detalle: 'El prestador debe declarar el código 48 o 49 del RUT antes de aprobar.',
+            detalle: 'El prestador debe declarar el codigo 48 o 49 del RUT antes de aprobar.',
           });
         }
       }
@@ -604,7 +604,7 @@ router.post(
               [id, transicion.estado, req.user.id, transicion.nota || null]
             );
 
-            // 🔔 Enviar notificación push FCM al prestador cuando se aprueba el RUT
+            // 🔔 Enviar notificacion push FCM al prestador cuando se aprueba el RUT
             if (transicion.estado === ESTADOS.APROBADA) {
               try {
                 const { rows: userRows } = await pool.query(
@@ -619,10 +619,10 @@ router.post(
                 if (fcmToken) {
                   const verificacionCompleta = notificationUser.estatus_verificacion === 'APROBADO';
                   await fcmNotificationService.sendPushNotification(fcmToken, {
-                    title: '✅ Tu RUT fue aprobado',
+                    title: 'OK Tu RUT fue aprobado',
                     body: verificacionCompleta
-                      ? 'La revisión fiscal terminó. Ya puedes publicar servicios y recibir citas en GlowApp.'
-                      : 'La revisión fiscal terminó. La verificación de identidad y acreditación sigue pendiente; te avisaremos cuando finalice.',
+                      ? 'La revision fiscal termino. Ya puedes publicar servicios y recibir citas en GlowApp.'
+                      : 'La revision fiscal termino. La verificacion de identidad y acreditacion sigue pendiente; te avisaremos cuando finalice.',
                     data: {
                       type: 'PROVIDER_RUT_APPROVED',
                       deep_link: verificacionCompleta ? '/home' : '/auth/verification-pending',
@@ -630,7 +630,7 @@ router.post(
                   });
                 }
               } catch (pushErr) {
-                console.warn('⚠️ No se pudo enviar push de aprobación RUT:', pushErr.message);
+                console.warn('WARN No se pudo enviar push de aprobacion RUT:', pushErr.message);
               }
             }
 
@@ -646,13 +646,13 @@ router.post(
         fiscal: actualizado.rows[0],
       });
     } catch (error) {
-      console.error('❌ ERROR EN POST /api/admin/providers/:id/fiscal/revision:', error);
-      res.status(500).json({ error: 'Error al registrar la revisión del RUT.' });
+      console.error('ERROR ERROR EN POST /api/admin/providers/:id/fiscal/revision:', error);
+      res.status(500).json({ error: 'Error al registrar la revision del RUT.' });
     }
   }
-});
+);
 
-// POST /api/admin/seed-test-users — Crear usuarios de prueba (solo staging/producción para testing)
+// POST /api/admin/seed-test-users — Crear usuarios de prueba (solo staging/produccion para testing)
 router.post('/seed-test-users', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const { Pool } = require('pg');
@@ -727,7 +727,7 @@ router.post('/seed-test-users', authMiddleware, adminMiddleware, async (req, res
            active_end_hour = 19,
            tenant_id = COALESCE(perfiles_prestador.tenant_id, EXCLUDED.tenant_id)`,
         [provId, 'Studio Proveedor Test',
-         'Proveedor de prueba para testing con clientes. Servicios de cabello, uñas y maquillaje.',
+         'Proveedor de prueba para testing con clientes. Servicios de cabello, unas y maquillaje.',
          4.9, 25, tenantId,
          CENTRO.lon, CENTRO.lat,
          JSON.stringify({
@@ -740,8 +740,8 @@ router.post('/seed-test-users', authMiddleware, adminMiddleware, async (req, res
 
       const servicios = [
         ['Corte y peinado', 'Corte con lavado y secado', 65000, 45, 'Cabello'],
-        ['Manicure semipermanente', 'Esmaltado de larga duración', 55000, 50, 'Uñas'],
-        ['Maquillaje social', 'Look de día o de noche', 120000, 75, 'Maquillaje'],
+        ['Manicure semipermanente', 'Esmaltado de larga duracion', 55000, 50, 'Unas'],
+        ['Maquillaje social', 'Look de dia o de noche', 120000, 75, 'Maquillaje'],
       ];
       for (const [name, desc, price, dur, cat] of servicios) {
         await client.query(
@@ -763,7 +763,7 @@ router.post('/seed-test-users', authMiddleware, adminMiddleware, async (req, res
          ($1, $2, $3, $4, $5), ($1, $6, $7, $8, $5)`,
         [provId,
          'https://images.unsplash.com/photo-1560869713-7d0a29430803?w=600&auto=format', 'Corte moderno', 'Cabello',
-         'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=600&auto=format', 'Uñas decoradas', 'Uñas',
+         'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=600&auto=format', 'Unas decoradas', 'Unas',
          tenantId]
       );
       resultados.push({ email: 'proveedor.test@glowapp.test', rol: 'PRESTADOR', id: provId });
@@ -781,7 +781,7 @@ router.post('/seed-test-users', authMiddleware, adminMiddleware, async (req, res
            password_hash = COALESCE(usuarios.password_hash, EXCLUDED.password_hash),
            rol = EXCLUDED.rol
          RETURNING id`,
-        ['salon.test@glowapp.test', 'Salón Test',
+        ['salon.test@glowapp.test', 'Salon Test',
          'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=300&h=300&fit=crop&crop=faces&auto=format',
          'demo_salon.test', PASSWORD_HASH, tenantId]
       );
@@ -789,24 +789,24 @@ router.post('/seed-test-users', authMiddleware, adminMiddleware, async (req, res
 
       const bpRes = await client.query(
         `INSERT INTO business_profiles (name, city, tenant_id, created_by)
-         VALUES ($1, 'Bogotá', $2, $3)
+         VALUES ($1, 'Bogota', $2, $3)
          ON CONFLICT DO NOTHING RETURNING id`,
-        ['Salón de Belleza Test', tenantId, salonId]
+        ['Salon de Belleza Test', tenantId, salonId]
       );
       let bpId = bpRes.rows[0]?.id;
       if (!bpId) {
         const existing = await client.query(
           `SELECT id FROM business_profiles WHERE name = $1 AND tenant_id = $2 AND created_by = $3`,
-          ['Salón de Belleza Test', tenantId, salonId]
+          ['Salon de Belleza Test', tenantId, salonId]
         );
         bpId = existing.rows[0]?.id;
       }
 
       const salonRes = await client.query(
         `INSERT INTO salones (business_profile_id, nombre, direccion, ciudad, telefono, id_dueno, is_active, tenant_id)
-         VALUES ($1, $2, 'Calle 123 #45-67', 'Bogotá', '+573001234567', $3, true, $4)
+         VALUES ($1, $2, 'Calle 123 #45-67', 'Bogota', '+573001234567', $3, true, $4)
          ON CONFLICT DO NOTHING RETURNING id`,
-        [bpId, 'Salón de Belleza Test - Sede Principal', salonId, tenantId]
+        [bpId, 'Salon de Belleza Test - Sede Principal', salonId, tenantId]
       );
       let salonSedeId = salonRes.rows[0]?.id;
       if (!salonSedeId) {
@@ -851,7 +851,7 @@ router.post('/seed-test-users', authMiddleware, adminMiddleware, async (req, res
       client.release();
     }
   } catch (error) {
-    console.error('❌ ERROR SEED TEST USERS:', error.message);
+    console.error('ERROR ERROR SEED TEST USERS:', error.message);
     res.status(500).json({ error: 'Error al crear usuarios de prueba', details: error.message });
   }
 });
@@ -928,7 +928,7 @@ router.post('/public/seed-test-users', async (req, res) => {
            active_end_hour = 19,
            tenant_id = COALESCE(perfiles_prestador.tenant_id, EXCLUDED.tenant_id)`,
         [provId, 'Studio Proveedor Test',
-         'Proveedor de prueba para testing con clientes. Servicios de cabello, uñas y maquillaje.',
+         'Proveedor de prueba para testing con clientes. Servicios de cabello, unas y maquillaje.',
          4.9, 25, tenantId,
          CENTRO.lon, CENTRO.lat,
          JSON.stringify({
@@ -941,8 +941,8 @@ router.post('/public/seed-test-users', async (req, res) => {
 
       const servicios = [
         ['Corte y peinado', 'Corte con lavado y secado', 65000, 45, 'Cabello'],
-        ['Manicure semipermanente', 'Esmaltado de larga duración', 55000, 50, 'Uñas'],
-        ['Maquillaje social', 'Look de día o de noche', 120000, 75, 'Maquillaje'],
+        ['Manicure semipermanente', 'Esmaltado de larga duracion', 55000, 50, 'Unas'],
+        ['Maquillaje social', 'Look de dia o de noche', 120000, 75, 'Maquillaje'],
       ];
       for (const [name, desc, price, dur, cat] of servicios) {
         await client.query(
@@ -964,7 +964,7 @@ router.post('/public/seed-test-users', async (req, res) => {
          ($1, $2, $3, $4, $5), ($1, $6, $7, $8, $5)`,
         [provId,
          'https://images.unsplash.com/photo-1560869713-7d0a29430803?w=600&auto=format', 'Corte moderno', 'Cabello',
-         'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=600&auto=format', 'Uñas decoradas', 'Uñas',
+         'https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?w=600&auto=format', 'Unas decoradas', 'Unas',
          tenantId]
       );
       resultados.push({ email: 'proveedor.test@glowapp.test', rol: 'PRESTADOR', id: provId });
@@ -982,7 +982,7 @@ router.post('/public/seed-test-users', async (req, res) => {
            password_hash = COALESCE(usuarios.password_hash, EXCLUDED.password_hash),
            rol = EXCLUDED.rol
          RETURNING id`,
-        ['salon.test@glowapp.test', 'Salón Test',
+        ['salon.test@glowapp.test', 'Salon Test',
          'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=300&h=300&fit=crop&crop=faces&auto=format',
          'demo_salon.test', PASSWORD_HASH, tenantId]
       );
@@ -990,24 +990,24 @@ router.post('/public/seed-test-users', async (req, res) => {
 
       const bpRes = await client.query(
         `INSERT INTO business_profiles (name, city, tenant_id, created_by)
-         VALUES ($1, 'Bogotá', $2, $3)
+         VALUES ($1, 'Bogota', $2, $3)
          ON CONFLICT DO NOTHING RETURNING id`,
-        ['Salón de Belleza Test', tenantId, salonId]
+        ['Salon de Belleza Test', tenantId, salonId]
       );
       let bpId = bpRes.rows[0]?.id;
       if (!bpId) {
         const existing = await client.query(
           `SELECT id FROM business_profiles WHERE name = $1 AND tenant_id = $2 AND created_by = $3`,
-          ['Salón de Belleza Test', tenantId, salonId]
+          ['Salon de Belleza Test', tenantId, salonId]
         );
         bpId = existing.rows[0]?.id;
       }
 
       const salonRes = await client.query(
         `INSERT INTO salones (business_profile_id, nombre, direccion, ciudad, telefono, id_dueno, is_active, tenant_id)
-         VALUES ($1, $2, 'Calle 123 #45-67', 'Bogotá', '+573001234567', $3, true, $4)
+         VALUES ($1, $2, 'Calle 123 #45-67', 'Bogota', '+573001234567', $3, true, $4)
          ON CONFLICT DO NOTHING RETURNING id`,
-        [bpId, 'Salón de Belleza Test - Sede Principal', salonId, tenantId]
+        [bpId, 'Salon de Belleza Test - Sede Principal', salonId, tenantId]
       );
       let salonSedeId = salonRes.rows[0]?.id;
       if (!salonSedeId) {
@@ -1044,7 +1044,7 @@ router.post('/public/seed-test-users', async (req, res) => {
 
       await client.query('COMMIT');
 
-      res.json({ success: true, message: 'Usuarios de prueba creados/actualizados (endpoint público temporal)', usuarios: resultados, password: PASSWORD });
+      res.json({ success: true, message: 'Usuarios de prueba creados/actualizados (endpoint publico temporal)', usuarios: resultados, password: PASSWORD });
     } catch (e) {
       await client.query('ROLLBACK');
       throw e;
@@ -1052,7 +1052,7 @@ router.post('/public/seed-test-users', async (req, res) => {
       client.release();
     }
   } catch (error) {
-    console.error('❌ ERROR SEED TEST USERS (public):', error.message);
+    console.error('ERROR ERROR SEED TEST USERS (public):', error.message);
     res.status(500).json({ error: 'Error al crear usuarios de prueba', details: error.message });
   }
 });
