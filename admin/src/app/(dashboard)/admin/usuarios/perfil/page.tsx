@@ -45,8 +45,9 @@ export default function UserProfilesPage() {
     const normalized = term.trim();
     setLoading(true); setError(null); setSearched(true);
     try {
-      const qs = normalized.length >= 2 ? `?q=${encodeURIComponent(normalized)}` : '';
-      const response = await fetch(`/api/admin/users/profile${qs}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store' });
+      const params = new URLSearchParams({ rol: 'CLIENTE' });
+      if (normalized.length >= 2) params.set('q', normalized);
+      const response = await fetch(`/api/admin/users/profile?${params.toString()}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store' });
       const payload = await response.json();
       if (!response.ok || payload?.success !== true || !Array.isArray(payload.data)) throw new Error(payload?.error || 'No se pudieron cargar los perfiles.');
       setUsers(payload.data); setSelectedId(payload.data[0]?.id ?? null);

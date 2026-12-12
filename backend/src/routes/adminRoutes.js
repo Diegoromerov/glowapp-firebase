@@ -17,19 +17,29 @@ const { validarEvidencias } = require('../utils/disputaEvidencias');
 
 const UUID_DISPUTA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// GET /api/admin/users/profile?q=... — datos de cuenta no fiscales, para hoja de vida administrativa.
-// Sin `q` (o con menos de 2 caracteres) devuelve el LISTADO GENERAL de inscritos.
+// GET /api/admin/users/profile?q=...&rol=... — datos de cuenta no fiscales.
+// Sin `q` (o con menos de 2 caracteres) devuelve el LISTADO GENERAL filtrado por rol.
+// `rol=CLIENTE` limita a clientes; sin `rol` excluye administradores.
 router.get('/users/profile', authMiddleware, adminMiddleware, async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 120);
+  const rol = String(req.query.rol || '').trim().slice(0, 20).toUpperCase();
   const hasQuery = q.length >= 2;
   try {
     await pool.query('SET LOCAL ROLE app_system');
     const params = [];
-    let where = `WHERE (rol IS NULL OR rol::text NOT IN ('ADMIN', 'SUPERADMIN', 'admin', 'superadmin'))`;
+    const conds = [];
+    if (rol) {
+      params.push(rol);
+      conds.push(`rol::text = $${params.length}`);
+    } else {
+      conds.push(`(rol IS NULL OR rol::text NOT IN ('ADMIN', 'SUPERADMIN', 'admin', 'superadmin'))`);
+    }
     if (hasQuery) {
       params.push(`%${q}%`, q);
-      where += ` AND (nombre ILIKE $1 OR email ILIKE $1 OR phone ILIKE $1 OR id::text = $2)`;
+      const termIdx = params.length - 1;
+      conds.push(`(nombre ILIKE $${termIdx} OR email ILIKE $${termIdx} OR phone ILIKE $${termIdx} OR id::text = $${params.length})`);
     }
+    const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const { rows } = await pool.query(`
       SELECT id, nombre, email, phone, foto_url, ciudad, bio, slug,
              auth_provider, provider_id, rol, worker_type, onboarding_completo, is_active,
