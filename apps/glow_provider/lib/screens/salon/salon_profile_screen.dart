@@ -112,27 +112,64 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
       _error = null;
     });
     try {
-      final query = [address, city, 'Colombia']
-          .where((part) => part.isNotEmpty)
-          .join(', ');
-      final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-        'format': 'json',
-        'q': query,
-        'limit': '1',
-        'countrycodes': 'co',
-      });
-      final response = await http.get(uri, headers: {
-        'User-Agent': 'GlowAppBeauty/1.0 (contacto@glowapp.com)',
-      }).timeout(const Duration(seconds: 8));
-      if (response.statusCode != 200) {
-        throw StateError('No pudimos buscar esa dirección en el mapa.');
+      // Limpieza: quita paréntesis (p. ej. "Bogotá D.C. (Cundinamarca)"),
+      // normaliza espacios y arma consultas cada vez más simples para que
+      // Nominatim resuelva. La calle va primero.
+      final cleanCity = city
+          .replaceAll(RegExp(r'\(.*?\)'), '')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      final cleanAddress = address.replaceAll(RegExp(r'\s+'), ' ').trim();
+      final street = cleanAddress.split(',').first.trim();
+      final candidates = <String>{
+        [street, cleanCity, 'Colombia']
+            .where((part) => part.isNotEmpty)
+            .join(', '),
+        [cleanAddress, cleanCity, 'Colombia']
+            .where((part) => part.isNotEmpty)
+            .join(', '),
+      }.where((q) => q.trim().length >= 3).toList();
+
+      Future<Map?> search(Uri uri) async {
+        final response = await http.get(uri, headers: {
+          'User-Agent': 'GlowAppBeauty/1.0 (contacto@glowapp.com)',
+        }).timeout(const Duration(seconds: 8));
+        if (response.statusCode != 200) return null;
+        final decoded = jsonDecode(response.body);
+        if (decoded is List && decoded.isNotEmpty && decoded.first is Map) {
+          return decoded.first as Map;
+        }
+        return null;
       }
-      final results = jsonDecode(response.body) as List<dynamic>;
-      if (results.isEmpty || results.first is! Map) {
+
+      Map? first;
+      // 1) Búsqueda estructurada (calle + ciudad): más fiable en Nominatim.
+      if (street.isNotEmpty && cleanCity.isNotEmpty) {
+        first = await search(Uri.https('nominatim.openstreetmap.org', '/search', {
+          'format': 'json',
+          'street': street,
+          'city': cleanCity,
+          'country': 'Colombia',
+          'limit': '1',
+          'countrycodes': 'co',
+        }));
+      }
+      // 2) Texto libre con variantes de respaldo.
+      if (first == null) {
+        for (final q in candidates) {
+          first = await search(Uri.https('nominatim.openstreetmap.org', '/search', {
+            'format': 'json',
+            'q': q,
+            'limit': '1',
+            'countrycodes': 'co',
+          }));
+          if (first != null) break;
+        }
+      }
+      if (first == null) {
         throw StateError(
             'No encontramos esa dirección. Puedes seleccionar el punto en el mapa.');
       }
-      final first = results.first as Map;
       final latitude = double.tryParse(first['lat']?.toString() ?? '');
       final longitude = double.tryParse(first['lon']?.toString() ?? '');
       if (latitude == null ||
@@ -236,8 +273,6 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
     }
     if (s('complemento').isNotEmpty) parts.add(s('complemento'));
     if (s('barrio').isNotEmpty) parts.add(s('barrio'));
-    if (s('ciudad').isNotEmpty) parts.add(s('ciudad'));
-    if (s('departamento').isNotEmpty) parts.add(s('departamento'));
     return parts.join(', ');
   }
 
@@ -254,11 +289,10 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
     if (picked == null || !mounted) return;
     final formatted = _formatColombianAddress(picked!);
     final city = (picked!['ciudad'] ?? '').toString().trim();
-    final dept = (picked!['departamento'] ?? '').toString().trim();
     setState(() {
       if (formatted.isNotEmpty) _address.text = formatted;
       if (city.isNotEmpty) {
-        _city.text = dept.isNotEmpty ? '$city ($dept)' : city;
+        _city.text = city;
       }
     });
   }
