@@ -71,18 +71,12 @@ export default function ProviderProfilesPage() {
 
   const searchProviders = async (term: string) => {
     const normalized = term.trim();
-    if (normalized.length < 2) {
-      setError('Escribe al menos 2 caracteres para buscar.');
-      setProfiles([]);
-      setSelectedId(null);
-      setSearched(false);
-      return;
-    }
     setLoading(true);
     setError(null);
     setSearched(true);
     try {
-      const response = await fetch(`/api/admin/providers/profile?q=${encodeURIComponent(normalized)}`, {
+      const qs = normalized.length >= 2 ? `?q=${encodeURIComponent(normalized)}` : '';
+      const response = await fetch(`/api/admin/providers/profile${qs}`, {
         headers: { 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store',
       });
       const payload = await response.json();
@@ -102,10 +96,9 @@ export default function ProviderProfilesPage() {
 
   useEffect(() => {
     const initialQuery = new URLSearchParams(window.location.search).get('q') || '';
-    if (initialQuery.trim()) {
-      setQuery(initialQuery);
-      void searchProviders(initialQuery);
-    }
+    setQuery(initialQuery);
+    // Carga el LISTADO GENERAL de inmediato (sin necesidad de buscar).
+    void searchProviders(initialQuery);
     // Initial URL query should be loaded once when entering this page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

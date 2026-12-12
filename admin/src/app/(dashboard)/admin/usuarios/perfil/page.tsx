@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, BadgeCheck, CalendarDays, CheckCircle2, Eye, EyeOff, Loader2, Search, Shield, Sparkles, UserRound, UsersRound } from 'lucide-react';
 
 type UserProfile = {
@@ -41,19 +41,27 @@ export default function UserProfilesPage() {
   const [error, setError] = useState<string | null>(null);
   const selected = useMemo(() => users.find((user) => user.id === selectedId) || null, [users, selectedId]);
 
-  async function searchUsers(event: React.FormEvent) {
-    event.preventDefault();
-    const term = query.trim();
-    if (term.length < 2) { setError('Escribe al menos 2 caracteres para buscar.'); setUsers([]); setSelectedId(null); return; }
+  async function loadUsers(term: string) {
+    const normalized = term.trim();
     setLoading(true); setError(null); setSearched(true);
     try {
-      const response = await fetch(`/api/admin/users/profile?q=${encodeURIComponent(term)}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store' });
+      const qs = normalized.length >= 2 ? `?q=${encodeURIComponent(normalized)}` : '';
+      const response = await fetch(`/api/admin/users/profile${qs}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, cache: 'no-store' });
       const payload = await response.json();
       if (!response.ok || payload?.success !== true || !Array.isArray(payload.data)) throw new Error(payload?.error || 'No se pudieron cargar los perfiles.');
       setUsers(payload.data); setSelectedId(payload.data[0]?.id ?? null);
     } catch (cause) { setUsers([]); setSelectedId(null); setError(cause instanceof Error ? cause.message : 'No se pudo conectar con el servicio.'); }
     finally { setLoading(false); }
   }
+
+  function searchUsers(event: React.FormEvent) {
+    event.preventDefault();
+    void loadUsers(query);
+  }
+
+  // Carga el LISTADO GENERAL de usuarios al entrar, sin necesidad de buscar.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void loadUsers(''); }, []);
 
   async function changeVisibility(user: UserProfile) {
     const suspended = !user.visibilidad_suspendida;

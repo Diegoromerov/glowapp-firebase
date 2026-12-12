@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Building2, Loader2, Search, MapPin, Users, CalendarDays, Phone, Mail, ShieldCheck, ExternalLink } from 'lucide-react';
 
 interface Salon {
@@ -56,22 +56,14 @@ export default function SalonListPage() {
   const [error, setError] = useState<string | null>(null);
   const selected = useMemo(() => salones.find((salon) => salon.id === selectedId) || null, [salones, selectedId]);
 
-  async function searchSalones(event: React.FormEvent) {
-    event.preventDefault();
-    const term = query.trim();
-    if (term.length < 2) {
-      setError('Escribe al menos 2 caracteres para buscar.');
-      setSalones([]);
-      setSelectedId(null);
-      setSearched(false);
-      return;
-    }
+  async function loadSalones(term: string) {
+    const normalized = term.trim();
     setLoading(true);
     setError(null);
     setSearched(true);
     try {
-      // Usamos el endpoint de admin para buscar salones
-      const response = await fetch(`/api/admin/salones?q=${encodeURIComponent(term)}`, {
+      const qs = normalized.length >= 2 ? `?q=${encodeURIComponent(normalized)}` : '';
+      const response = await fetch(`/api/admin/salones${qs}`, {
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
         cache: 'no-store',
       });
@@ -89,6 +81,15 @@ export default function SalonListPage() {
       setLoading(false);
     }
   }
+
+  function searchSalones(event: React.FormEvent) {
+    event.preventDefault();
+    void loadSalones(query);
+  }
+
+  // Carga el LISTADO GENERAL de salones al entrar, sin necesidad de buscar.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void loadSalones(''); }, []);
 
   return (
     <main className="min-h-screen space-y-6 bg-[#f7f5f0] p-4 text-[#27231d] sm:p-6 lg:p-8">

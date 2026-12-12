@@ -18,12 +18,18 @@ const { validarEvidencias } = require('../utils/disputaEvidencias');
 const UUID_DISPUTA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // GET /api/admin/users/profile?q=... — datos de cuenta no fiscales, para hoja de vida administrativa.
+// Sin `q` (o con menos de 2 caracteres) devuelve el LISTADO GENERAL de inscritos.
 router.get('/users/profile', authMiddleware, adminMiddleware, async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 120);
-  if (q.length < 2) return res.status(400).json({ success: false, error: 'Escribe al menos 2 caracteres para buscar.' });
+  const hasQuery = q.length >= 2;
   try {
     await pool.query('SET LOCAL ROLE app_system');
-    const term = `%${q}%`;
+    const params = [];
+    let where = `WHERE (rol IS NULL OR rol::text NOT IN ('ADMIN', 'SUPERADMIN', 'admin', 'superadmin'))`;
+    if (hasQuery) {
+      params.push(`%${q}%`, q);
+      where += ` AND (nombre ILIKE $1 OR email ILIKE $1 OR phone ILIKE $1 OR id::text = $2)`;
+    }
     const { rows } = await pool.query(`
       SELECT id, nombre, email, phone, foto_url, ciudad, bio, slug,
              auth_provider, provider_id, rol, worker_type, onboarding_completo, is_active,
@@ -37,11 +43,10 @@ router.get('/users/profile', authMiddleware, adminMiddleware, async (req, res) =
              glowstyle_outfits_mes, glowstyle_mes_referencia,
              visibilidad_suspendida
         FROM usuarios
-       WHERE (rol IS NULL OR rol::text NOT IN ('ADMIN', 'SUPERADMIN', 'admin', 'superadmin'))
-         AND (nombre ILIKE $1 OR email ILIKE $1 OR phone ILIKE $1 OR id::text = $2)
+       ${where}
        ORDER BY nombre ASC
-       LIMIT 100
-    `, [term, q]);
+       LIMIT 500
+    `, params);
     return res.json({ success: true, count: rows.length, data: rows });
   } catch (error) {
     console.error('❌ ERROR EN GET /api/admin/users/profile:', error);
@@ -73,14 +78,18 @@ router.patch('/users/:id/visibility', authMiddleware, adminMiddleware, adminAudi
 });
 
 // GET /api/admin/providers/profile?q=... — búsqueda y hoja de vida administrativa.
+// Sin `q` (o con menos de 2 caracteres) devuelve el LISTADO GENERAL de prestadores.
 router.get('/providers/profile', authMiddleware, adminMiddleware, async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 120);
-  if (q.length < 2) {
-    return res.status(400).json({ success: false, error: 'Escribe al menos 2 caracteres para buscar.' });
-  }
+  const hasQuery = q.length >= 2;
 
   try {
-    const term = `%${q}%`;
+    const params = [];
+    let where = `WHERE u.rol = 'PRESTADOR'`;
+    if (hasQuery) {
+      params.push(`%${q}%`);
+      where += ` AND (u.nombre ILIKE $1 OR u.rut_numero ILIKE $1 OR u.phone ILIKE $1)`;
+    }
     const { rows } = await pool.query(`
       SELECT u.id, u.nombre, u.email, u.phone, u.foto_url, u.rol,
              u.onboarding_completo, u.glowai_plan, u.glowai_diagnosticos_mes,
@@ -94,11 +103,10 @@ router.get('/providers/profile', authMiddleware, adminMiddleware, async (req, re
              p.active_end_hour, p.weekly_schedule
         FROM usuarios u
         LEFT JOIN perfiles_prestador p ON p.id = u.id
-       WHERE u.rol = 'PRESTADOR'
-         AND (u.nombre ILIKE $1 OR u.rut_numero ILIKE $1 OR u.phone ILIKE $1)
+       ${where}
        ORDER BY u.nombre ASC
-       LIMIT 100
-    `, [term]);
+       LIMIT 500
+    `, params);
 
     return res.json({ success: true, count: rows.length, data: rows.map((row) => ({
       ...row,
@@ -116,14 +124,23 @@ router.get('/providers/profile', authMiddleware, adminMiddleware, async (req, re
 });
 
 // GET /api/admin/salones?q=... — busqueda y listado de salones.
+// Sin `q` (o con menos de 2 caracteres) devuelve el LISTADO GENERAL de salones.
 router.get('/salones', authMiddleware, adminMiddleware, async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 120);
-  if (q.length < 2) {
-    return res.status(400).json({ success: false, error: 'Escribe al menos 2 caracteres para buscar.' });
-  }
+  const hasQuery = q.length >= 2;
 
   try {
-    const term = `%${q}%`;
+    const params = [];
+    let where = '';
+    if (hasQuery) {
+      params.push(`%${q}%`);
+      where = `WHERE s.nombre_salon ILIKE $1
+          OR s.nit ILIKE $1
+          OR s.direccion ILIKE $1
+          OR s.ciudad ILIKE $1
+          OR u.nombre ILIKE $1
+          OR u.email ILIKE $1`;
+    }
     const { rows } = await pool.query(`
       SELECT s.id, s.nombre_salon, s.nit, s.direccion, s.telefono, s.ciudad, s.plan_saas,
              s.id_dueno, s.latitude, s.longitude, s.location_enabled, s.location_public,
@@ -135,16 +152,11 @@ router.get('/salones', authMiddleware, adminMiddleware, async (req, res) => {
         LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
         LEFT JOIN usuarios u ON u.id = s.id_dueno
         LEFT JOIN memberships m ON m.business_profile_id = s.business_profile_id
-       WHERE s.nombre_salon ILIKE $1
-          OR s.nit ILIKE $1
-          OR s.direccion ILIKE $1
-          OR s.ciudad ILIKE $1
-          OR u.nombre ILIKE $1
-          OR u.email ILIKE $1
+       ${where}
        GROUP BY s.id, bp.name, u.nombre, u.email
        ORDER BY s.nombre_salon ASC
-       LIMIT 100
-    `, [term]);
+       LIMIT 500
+    `, params);
 
     return res.json({ success: true, count: rows.length, data: rows.map((row) => ({
       ...row,
