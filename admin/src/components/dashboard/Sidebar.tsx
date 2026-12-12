@@ -25,7 +25,6 @@ import {
   WalletCards,
   Truck,
   RotateCcw,
-  UserRoundCheck,
   UsersRound,
   Building,
   UserCheck,
@@ -39,10 +38,8 @@ export default function Sidebar() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     Reclamaciones: pathname === '/admin/pqrsf' || pathname.startsWith('/admin/disputas'),
     Tienda: ['/admin/precios', '/admin/productos', '/admin/store/orders'].some((path) => pathname === path || pathname.startsWith(`${path}/`)),
-    Proveedores: ['/admin/proveedores/perfil', '/admin/proveedores/validacion', '/admin/proveedores/operativo', '/admin/prestadores'].some((path) => pathname === path || pathname.startsWith(`${path}/`)),
-    Usuarios: pathname === '/admin/usuarios/perfil' || pathname.startsWith('/admin/usuarios/perfil/'),
-    Clientes: ['/admin/proveedores/perfil', '/admin/usuarios/perfil', '/admin/salones/listado'].some((path) => pathname === path || pathname.startsWith(`${path}/`)),
-    'Clientes-Proveedores': pathname === '/admin/proveedores/perfil' || pathname.startsWith('/admin/proveedores/perfil/'),
+    Clientes: ['/admin/proveedores/perfil', '/admin/proveedores/validacion', '/admin/proveedores/operativo', '/admin/prestadores', '/admin/usuarios/perfil', '/admin/salones/listado'].some((path) => pathname === path || pathname.startsWith(`${path}/`)),
+    'Clientes-Proveedores': ['/admin/proveedores/perfil', '/admin/proveedores/validacion', '/admin/proveedores/operativo', '/admin/prestadores'].some((path) => pathname === path || pathname.startsWith(`${path}/`)),
     'Clientes-Usuarios': pathname === '/admin/usuarios/perfil' || pathname.startsWith('/admin/usuarios/perfil/'),
     'Clientes-Salones': pathname === '/admin/salones/listado' || pathname.startsWith('/admin/salones/listado/'),
   });
@@ -59,10 +56,8 @@ export default function Sidebar() {
     const rutasPorGrupo: Record<string, string[]> = {
       Reclamaciones: ['/admin/pqrsf', '/admin/disputas'],
       Tienda: ['/admin/precios', '/admin/productos', '/admin/store/orders'],
-      Proveedores: ['/admin/proveedores/perfil', '/admin/proveedores/validacion', '/admin/proveedores/operativo', '/admin/prestadores'],
-      Usuarios: ['/admin/usuarios/perfil'],
-      Clientes: ['/admin/proveedores/perfil', '/admin/usuarios/perfil', '/admin/salones/listado'],
-      'Clientes-Proveedores': ['/admin/proveedores/perfil'],
+      Clientes: ['/admin/proveedores/perfil', '/admin/proveedores/validacion', '/admin/proveedores/operativo', '/admin/prestadores', '/admin/usuarios/perfil', '/admin/salones/listado'],
+      'Clientes-Proveedores': ['/admin/proveedores/perfil', '/admin/proveedores/validacion', '/admin/proveedores/operativo', '/admin/prestadores'],
       'Clientes-Usuarios': ['/admin/usuarios/perfil'],
       'Clientes-Salones': ['/admin/salones/listado'],
     };
@@ -106,6 +101,9 @@ export default function Sidebar() {
               icon: UserCheck,
               children: [
                 { href: '/admin/proveedores/perfil', label: 'Listado general' },
+                { href: '/admin/proveedores/validacion', label: 'Validación' },
+                { href: '/admin/proveedores/operativo', label: 'Operativo' },
+                { href: '/admin/prestadores', label: 'RUT e IVA' },
               ],
             },
             {
@@ -122,23 +120,6 @@ export default function Sidebar() {
                 { href: '/admin/salones/listado', label: 'Listado general' },
               ],
             },
-          ],
-        },
-        {
-          label: 'Proveedores',
-          icon: UserRoundCheck,
-          children: [
-            { href: '/admin/proveedores/perfil', label: 'Perfil' },
-            { href: '/admin/proveedores/validacion', label: 'Validación' },
-            { href: '/admin/proveedores/operativo', label: 'Operativo' },
-            { href: '/admin/prestadores', label: 'RUT e IVA' },
-          ],
-        },
-        {
-          label: 'Usuarios',
-          icon: UsersRound,
-          children: [
-            { href: '/admin/usuarios/perfil', label: 'Perfil' },
           ],
         },
         { href: '/admin/retiros', label: 'Cuentas de retiro', icon: WalletCards },
