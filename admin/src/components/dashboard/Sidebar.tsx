@@ -27,6 +27,8 @@ import {
   RotateCcw,
   UserRoundCheck,
   UsersRound,
+  Building,
+  UserCheck,
 } from 'lucide-react';
 
 export default function Sidebar() {
@@ -39,6 +41,10 @@ export default function Sidebar() {
     Tienda: ['/admin/precios', '/admin/productos', '/admin/store/orders'].some((path) => pathname === path || pathname.startsWith(`${path}/`)),
     Proveedores: ['/admin/proveedores/perfil', '/admin/proveedores/validacion', '/admin/proveedores/operativo', '/admin/prestadores'].some((path) => pathname === path || pathname.startsWith(`${path}/`)),
     Usuarios: pathname === '/admin/usuarios/perfil' || pathname.startsWith('/admin/usuarios/perfil/'),
+    Clientes: ['/admin/proveedores/perfil', '/admin/usuarios/perfil', '/admin/salones/listado'].some((path) => pathname === path || pathname.startsWith(`${path}/`)),
+    'Clientes-Proveedores': pathname === '/admin/proveedores/perfil' || pathname.startsWith('/admin/proveedores/perfil/'),
+    'Clientes-Usuarios': pathname === '/admin/usuarios/perfil' || pathname.startsWith('/admin/usuarios/perfil/'),
+    'Clientes-Salones': pathname === '/admin/salones/listado' || pathname.startsWith('/admin/salones/listado/'),
   });
 
   // El botón hamburguesa del Header emite este evento (el estado del drawer
@@ -55,6 +61,10 @@ export default function Sidebar() {
       Tienda: ['/admin/precios', '/admin/productos', '/admin/store/orders'],
       Proveedores: ['/admin/proveedores/perfil', '/admin/proveedores/validacion', '/admin/proveedores/operativo', '/admin/prestadores'],
       Usuarios: ['/admin/usuarios/perfil'],
+      Clientes: ['/admin/proveedores/perfil', '/admin/usuarios/perfil', '/admin/salones/listado'],
+      'Clientes-Proveedores': ['/admin/proveedores/perfil'],
+      'Clientes-Usuarios': ['/admin/usuarios/perfil'],
+      'Clientes-Salones': ['/admin/salones/listado'],
     };
     setOpenGroups((current) => Object.fromEntries(
       Object.entries(rutasPorGrupo).map(([group, paths]) => [
@@ -87,6 +97,33 @@ export default function Sidebar() {
           ],
         },
         { href: '/admin/business', label: 'Cumplimiento Business', icon: Building2 },
+        {
+          label: 'Clientes',
+          icon: Building,
+          children: [
+            {
+              label: 'Proveedores',
+              icon: UserCheck,
+              children: [
+                { href: '/admin/proveedores/perfil', label: 'Listado general' },
+              ],
+            },
+            {
+              label: 'Usuarios',
+              icon: UsersRound,
+              children: [
+                { href: '/admin/usuarios/perfil', label: 'Listado general' },
+              ],
+            },
+            {
+              label: 'Salones',
+              icon: Building2,
+              children: [
+                { href: '/admin/salones/listado', label: 'Listado general' },
+              ],
+            },
+          ],
+        },
         {
           label: 'Proveedores',
           icon: UserRoundCheck,
@@ -168,7 +205,11 @@ export default function Sidebar() {
           {links.map((link) => {
             const Icon = link.icon;
             if ('children' in link && link.children) {
-              const isActive = link.children.some((child) => pathname === child.href || pathname.startsWith(`${child.href}/`));
+              const isActive = link.children.some((child) => 
+                'children' in child && child.children 
+                  ? child.children.some((grandchild) => pathname === grandchild.href || pathname.startsWith(`${grandchild.href}/`))
+                  : pathname === child.href || pathname.startsWith(`${child.href}/`)
+              );
               const isOpen = Boolean(openGroups[link.label]);
               const submenuId = `${link.label.toLowerCase()}-subnav`;
               return (
@@ -191,7 +232,51 @@ export default function Sidebar() {
                   {!collapsed && isOpen && (
                     <div id={submenuId} className="sidebar-subnav">
                       {link.children.map((child) => {
-                        const childActive = pathname === child.href || pathname.startsWith(`${child.href}/`);
+                        const childHasChildren = 'children' in child && child.children && child.children.length > 0;
+                        const childIcon = 'icon' in child ? child.icon : undefined;
+                        const childActive = childHasChildren
+                          ? child.children.some((grandchild) => pathname === grandchild.href || pathname.startsWith(`${grandchild.href}/`))
+                          : pathname === child.href || pathname.startsWith(`${child.href}/`);
+                        const childSubmenuId = `${link.label.toLowerCase()}-${child.label.toLowerCase()}-subnav`;
+                        const childIsOpen = Boolean(openGroups[`${link.label}-${child.label}`]);
+
+                        if (childHasChildren) {
+                          return (
+                            <React.Fragment key={child.label}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenGroups((groups) => ({ ...groups, [`${link.label}-${child.label}`]: !groups[`${link.label}-${child.label}`] }));
+                                }}
+                                className={`nav-link nav-sublink w-full text-left ${childActive ? 'active' : ''}`}
+                                aria-expanded={childIsOpen}
+                                aria-controls={childSubmenuId}
+                              >
+                                {childIcon && <childIcon className="icon" size={18} aria-hidden="true" />}
+                                <span className="ml-6">{child.label}</span>
+                                <ChevronDown className={`ml-auto transition-transform ${childIsOpen ? 'rotate-180' : ''}`} size={14} aria-hidden="true" />
+                              </button>
+                              {childIsOpen && (
+                                <div id={childSubmenuId} className="sidebar-subnav ml-6">
+                                  {child.children.map((grandchild) => {
+                                    const grandchildActive = pathname === grandchild.href || pathname.startsWith(`${grandchild.href}/`);
+                                    return (
+                                      <Link
+                                        key={grandchild.href}
+                                        href={grandchild.href}
+                                        onClick={() => setSidebarOpen(false)}
+                                        className={`nav-link nav-sublink ${grandchildActive ? 'active' : ''}`}
+                                        aria-current={grandchildActive ? 'page' : undefined}
+                                      >
+                                        <span className="ml-4">{grandchild.label}</span>
+                                      </Link>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </React.Fragment>
+                          );
+                        }
                         return (
                           <Link
                             key={child.href}
@@ -200,7 +285,8 @@ export default function Sidebar() {
                             className={`nav-link nav-sublink ${childActive ? 'active' : ''}`}
                             aria-current={childActive ? 'page' : undefined}
                           >
-                            <span>{child.label}</span>
+                            {childIcon && <childIcon className="icon" size={18} aria-hidden="true" />}
+                            <span className="ml-6">{child.label}</span>
                           </Link>
                         );
                       })}

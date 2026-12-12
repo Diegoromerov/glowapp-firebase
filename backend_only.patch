@@ -1,0 +1,297 @@
+diff --git a/backend/backup_pre029_real.sql b/backend/backup_pre029_real.sql
+deleted file mode 100644
+index eca451f9..00000000
+--- a/backend/backup_pre029_real.sql
++++ /dev/null
+@@ -1,43 +0,0 @@
+--- PostgreSQL database dump for beauty_profiles & biometric_history
+--- Generated on: 2026-07-24T23:28:37.807Z
+--- Database Host: caboose.proxy.rlwy.net:18931/railway
+-
+--- Structure for table: beauty_profiles
+-DROP TABLE IF EXISTS beauty_profiles CASCADE;
+-CREATE TABLE beauty_profiles (
+-    user_id UUID NOT NULL,
+-    skin_subtone CHARACTER VARYING,
+-    skin_subtone_confidence DOUBLE PRECISION,
+-    skin_concerns JSONB,
+-    hair_diagnosis JSONB,
+-    hand_morphology JSONB,
+-    brow_visajismo JSONB,
+-    trend_affinity JSONB,
+-    evolution_history JSONB,
+-    beauty_score INTEGER,
+-    id UUID NOT NULL,
+-    created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL,
+-    face_scores JSONB,
+-    hands_diagnosis JSONB,
+-    recommendation TEXT,
+-    recommended_products JSONB,
+-    entry_point CHARACTER VARYING DEFAULT 'ideas'::character varying
+-);
+-
+--- Data for table: beauty_profiles (0 rows)
+-
+--- Structure for table: biometric_history
+-DROP TABLE IF EXISTS biometric_history CASCADE;
+-CREATE TABLE biometric_history (
+-    id UUID NOT NULL DEFAULT gen_random_uuid(),
+-    user_id INTEGER NOT NULL,
+-    profile_id TEXT,
+-    face_scores JSONB,
+-    hands_diagnosis JSONB,
+-    recommendation TEXT,
+-    created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+-);
+-
+--- Data for table: biometric_history (0 rows)
+-
+diff --git a/backend/docker-compose.yml b/backend/docker-compose.yml
+index 80ed1a10..55abb312 100644
+--- a/backend/docker-compose.yml
++++ b/backend/docker-compose.yml
+@@ -16,6 +16,23 @@ services:
+       timeout: 5s
+       retries: 5
+ 
++  pgvector:
++    build:
++      context: .
++      dockerfile: Dockerfile.pgvector
++    container_name: beauty-pgvector
++    env_file:
++      - .env
++    ports:
++      - "5436:5432"
++    volumes:
++      - pgvector_data:/var/lib/postgresql/data
++    healthcheck:
++      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-admin} -d ${POSTGRES_DB:-beauty_db}"]
++      interval: 10s
++      timeout: 5s
++      retries: 5
++
+   redis:
+     image: redis:7-alpine
+     container_name: beauty-redis
+@@ -42,9 +59,12 @@ services:
+     depends_on:
+       postgres:
+         condition: service_healthy
++      pgvector:
++        condition: service_healthy
+       redis:
+         condition: service_healthy
+ 
+ volumes:
+   postgres_data:
++  pgvector_data:
+ 
+diff --git a/backend/package.json b/backend/package.json
+index e89d07f0..287dcca6 100644
+--- a/backend/package.json
++++ b/backend/package.json
+@@ -7,9 +7,9 @@
+     "dev": "nodemon index.js",
+     "start": "node index.js",
+     "test": "jest",
+-    "test:node": "node --test \"src/tests/**/*.nodetest.js\" \"tests/**/*.nodetest.js\" src/tests/adminAuditLog.test.mjs",
++    "test:node": "node --test \\\"src/tests/**/*.nodetest.js\\\" \\\"tests/**/*.nodetest.js\\\" src/tests/adminAuditLog.test.mjs",
+     "test:audit-log": "node src/tests/adminAuditLog.test.mjs",
+-    "migrate": "node -e \"require('./src/models').sequelize.sync({force:true});\"",
++    "migrate": "node -e \"if(process.env.NODE_ENV==='production'){console.error('[FATAL] migrate prohibido en production');process.exit(1)}const url=process.env.DATABASE_URL||'';if(!url.includes('localhost')&&!url.includes('127.0.0.1')){console.error('[FATAL] migrate solo permitido contra localhost');process.exit(1)}console.warn('[WARN] migrate usa sequelize.sync({force:true}) - BORRA TODAS LAS TABLAS');require('./src/models').sequelize.sync({force:true})\"",
+     "ingest:rag": "node scripts/ingestBeautyKnowledge.js",
+     "purge:rag": "node scripts/purgeRagKnowledge.js",
+     "eval:rag": "node scripts/evaluateRag.js",
+diff --git a/backend/scripts/prepareRlsDatabase.js b/backend/scripts/prepareRlsDatabase.js
+index a66df8e8..22724aa9 100644
+--- a/backend/scripts/prepareRlsDatabase.js
++++ b/backend/scripts/prepareRlsDatabase.js
+@@ -30,6 +30,8 @@ const MIGRACIONES_BASE_NUEVA = [
+ '001_payment_system.sql',
+ '003_habeas_data_and_config.sql',
+ '006_legal_architecture_pila_consignacion.sql',
++// 007: crea tabla tickets (requerida por 134_ticket_workflow_audit_and_arco_execution.sql)
++'007_soporte_y_pqrsf.sql',
+ '009_create_productos_table.sql',
+ '010_implement_glowstore_schema.sql',
+ // Completar columnas que producción tiene y esta cadena no creaba (005/012/015/016/027/060/086/087).
+@@ -46,6 +48,10 @@ const MIGRACIONES_BASE_NUEVA = [
+ '020_biometric_consent_and_profiles.sql',
+ '037_create_biometric_consents.sql',
+ '079_definitive_fix_biometric_consents.sql',
++// 023: crea analytics_events (requerida por 133_anonymized_internal_telemetry.sql)
++'023_glow_academy_pro.sql',
++// 044: crea tabla user_preferences (requerida por 132_newsletter_campaigns_and_marketing_consent.sql)
++'044_create_user_preferences.sql',
+ '054_create_core_tables.sql',
+ '055_create_tenants_table.sql',
+ '056_add_tenant_id_to_core_tables.sql',
+@@ -67,6 +73,10 @@ const MIGRACIONES_BASE_NUEVA = [
+ '120_force_rls_all_tenant_tables.sql',
+ // (110/111 — SaaS billing — se sacaron: arrastraban subscriptions/usage_metrics. Lo que hacía falta vive en la 130.)
+ '124_auth_lookup_security_definer.sql',
++// 165: agrega columna email_verificado a usuarios (requerida por 220)
++'165_add_email_verificado_to_usuarios.sql',
++// 220: fix app_usuario_para_login con email_verificado y filtro is_active (reemplaza 217/219 no idempotentes)
++'220_fix_auth_lookup_email_verificado.sql',
+ '008_social_integrations.sql',
+ // 138: el CHECK de platform de social_shares_log no admitía SISTEMA (hoja del
+ // sistema) y no había idempotencia por día; sin 008 la tabla no existía.
+@@ -96,17 +106,21 @@ const MIGRACIONES_BASE_NUEVA = [
+     '128_usuario_fcm_token.sql',
+     '129_otp_codigo_cifrado.sql',
+     '130_completar_esquema_base_cliente.sql',
+-// 135: horario de atención del prestador. Sin ella /api/providers fallaba con
+-// «column p.active_start_hour does not exist» en toda base creada desde la cadena.
+-'135_horario_atencion_prestador.sql',
+-// 136: contrato de tipo de services.id (uuid como produccion). Solo verifica.
+-'136_services_uuid_contract.sql',
+-  // ── Logística Fase 1-4 (D-GL-029/030/033/035) ──────────────────────────
+-  // Orden obligatorio: 092 crea envios, 094 crea zonas_envio, 161 crea
+-  // carrier_accounts (160 le agrega la FK), 162 routing rules, 163 devoluciones
+-  // (FK a envios), 164 extiende webhook_events (tabla de 130), 167 DANE, 168 seeds.
+-  // Todas idempotentes: van también en MIGRACIONES_ARRANQUE para bases ya pobladas.
+-  '092_add_envios_and_estado_timestamps.sql',
++    // 135: horario de atención del prestador. Sin ella /api/providers fallaba con
++    // «column p.active_start_hour does not exist» en toda base creada desde la cadena.
++    '135_horario_atencion_prestador.sql',
++    // 136: contrato de tipo de services.id (uuid como produccion). Solo verifica.
++    '136_services_uuid_contract.sql',
++    // 083: crea tabla user_delivery_addresses (requerida por 093_add_structured_address_to_pedidos.sql)
++    '083_user_delivery_addresses.sql',
++    // 085: agrega titular_nombre a provider_wallet (requerida por 186_encrypt_payout_data_and_review_sla.sql)
++    '085_add_titular_identity_to_provider_wallet.sql',
++    // ── Logística Fase 1-4 (D-GL-029/030/033/035) ──────────────────────────
++    // Orden obligatorio: 092 crea envios, 094 crea zonas_envio, 161 crea
++    // carrier_accounts (160 le agrega la FK), 162 routing rules, 163 devoluciones
++    // (FK a envios), 164 extiende webhook_events (tabla de 130), 167 DANE, 168 seeds.
++    // Todas idempotentes: van también en MIGRACIONES_ARRANQUE para bases ya pobladas.
++    '092_add_envios_and_estado_timestamps.sql',
+   '094_create_zonas_envio.sql',
+   '161_create_carrier_accounts.sql',
+   '160_extend_envios_multi_carrier.sql',
+diff --git a/backend/src/routes/bookingRoutes.js b/backend/src/routes/bookingRoutes.js
+index c263cb24..bbd14eb8 100644
+--- a/backend/src/routes/bookingRoutes.js
++++ b/backend/src/routes/bookingRoutes.js
+@@ -47,10 +47,12 @@ router.post('/bookings/:id/no-show', authMiddleware, creditController.reportProv
+ router.get('/credits/me', authMiddleware, creditController.getMyCredits);
+ router.post('/credits/apply', authMiddleware, creditController.applyCredit);
+ 
+-// 🔹 SIMULAR PAGO CON WOMPI
+-router.post('/bookings/:id/pay', authMiddleware, bookingController.payBooking);
++// 🔹 PAGO CON WOMPI (real)
++// Requiere email verificado (requireEmailVerified). En desarrollo, si NODE_ENV!=='production' y ALLOW_PAYMENT_SIMULATOR=true, permite simular.
++router.post('/bookings/:id/pay', authMiddleware, requireEmailVerified, bookingController.payBooking);
+ 
+-// 🔹 WEBHOOK SIMULADO DE WOMPI
++// 🔹 WEBHOOK DE WOMPI (real)
++// Valida firma/checksum del evento. Idempotente por event_id. NO requiere autenticación (público).
+ router.post('/payments/wompi-webhook', bookingController.wompiWebhook);
+ 
+ // 🔹 CREAR RESEÑA
+diff --git a/backend/src/routes/v1/beautyScanRoutes.js b/backend/src/routes/v1/beautyScanRoutes.js
+index 7610cb26..f78df8bb 100644
+--- a/backend/src/routes/v1/beautyScanRoutes.js
++++ b/backend/src/routes/v1/beautyScanRoutes.js
+@@ -2,17 +2,27 @@ const { wrapRouterAsync } = require('../../utils/expressAsync');
+ const express = require('express');
+ const router = express.Router();
+ const fs = require('fs');
++const fsp = require('fs').promises;
+ const FormData = require('form-data');
+ const axios = require('axios');
+ const { authMiddleware } = require('../../middleware/auth');
++const { requireBiometricConsent } = require('../../middleware/biometricConsent');
+ const multer = require('multer');
+ 
+-// Usar el mismo destino de uploads que index.js o uno temporal
+-const upload = multer({ dest: 'uploads/' });
++// Multer con límites y filtro MIME; destino temporal
++const upload = multer({
++  dest: 'uploads/',
++  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB por archivo
++  fileFilter: (_req, file, cb) => {
++    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
++    cb(null, allowed.includes(file.mimetype));
++  }
++});
+ 
+ const AI_WORKER_URL = process.env.AI_WORKER_URL || 'http://ai-worker:8000';
+ 
+-router.post('/', authMiddleware, upload.fields([
++// Consentimiento biométrico ANTES de multer (Ley 1581: previo, expreso, informado)
++router.post('/', authMiddleware, requireBiometricConsent('facial_analysis'), upload.fields([
+   { name: 'face_frontal', maxCount: 1 },
+   { name: 'face_lateral', maxCount: 1 },
+   { name: 'hair', maxCount: 1 },
+@@ -24,7 +34,8 @@ router.post('/', authMiddleware, upload.fields([
+     }
+ 
+     const formData = new FormData();
+-    const userIdVal = req.body.user_id || req.user.id;
++    // user_id SOLO del JWT autenticado (req.user.id), nunca del body (previene suplantación)
++    const userIdVal = req.user.id;
+     formData.append('user_id', userIdVal.toString());
+     
+     formData.append('face_frontal', fs.createReadStream(req.files.face_frontal[0].path), {
+@@ -53,35 +64,42 @@ router.post('/', authMiddleware, upload.fields([
+       maxBodyLength: Infinity
+     });
+ 
+-    // Limpieza asincrona de archivos temporales
++    // Limpieza garantizada de archivos temporales (await + Promise.all)
+     const pathsToUnlink = [
+       req.files.face_frontal[0].path,
+       req.files.face_lateral[0].path,
+       req.files.hair[0].path,
+       req.files.hand[0].path
+     ];
+-    pathsToUnlink.forEach(filePath => {
+-      fs.unlink(filePath, (err) => {
+-        if (err) console.error(`Error limpiando archivo temporal ${filePath}:`, err.message);
+-      });
+-    });
++    console.log('[CLEANUP] Iniciando limpieza de:', pathsToUnlink);
++    await Promise.all(pathsToUnlink.map(async (p) => {
++      try {
++        await fsp.unlink(p);
++        console.log('[CLEANUP] Eliminado:', p);
++      } catch (err) {
++        console.error('[CLEANUP] Error eliminando', p, ':', err.message);
++      }
++    }));
+ 
+     return res.status(response.status).json(response.data);
+ 
+   } catch (error) {
+     console.error('Error en el proxy /api/v1/beauty-scan:', error.message);
++    // Limpieza en caso de error (sync para garantizar)
+     if (req.files) {
+       const allFiles = [
+         req.files.face_frontal?.[0]?.path,
+         req.files.face_lateral?.[0]?.path,
+         req.files.hair?.[0]?.path,
+         req.files.hand?.[0]?.path
+-      ];
+-      allFiles.forEach(filePath => {
+-        if (filePath && fs.existsSync(filePath)) {
+-          fs.unlinkSync(filePath);
+-        }
+-      });
++      ].filter(Boolean);
++      console.log('[CLEANUP ERROR] Limpiando:', allFiles);
++      await Promise.all(allFiles.map(async (p) => {
++        try {
++          await fsp.unlink(p);
++          console.log('[CLEANUP ERROR] Eliminado:', p);
++        } catch (_) {}
++      }));
+     }
+     // Alineacion de contrato: si el worker respondio un 4xx (imagen corrupta,
+     // sin rostro detectable, campo faltante), se propaga su codigo y detalle en
+diff --git a/backend/uploads/.gitkeep b/backend/uploads/.gitkeep
+deleted file mode 100644
+index e69de29b..00000000

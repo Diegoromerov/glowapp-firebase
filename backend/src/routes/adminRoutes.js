@@ -115,6 +115,47 @@ router.get('/providers/profile', authMiddleware, adminMiddleware, async (req, re
   }
 });
 
+// GET /api/admin/salones?q=... — busqueda y listado de salones.
+router.get('/salones', authMiddleware, adminMiddleware, async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 120);
+  if (q.length < 2) {
+    return res.status(400).json({ success: false, error: 'Escribe al menos 2 caracteres para buscar.' });
+  }
+
+  try {
+    const term = `%${q}%`;
+    const { rows } = await pool.query(`
+      SELECT s.id, s.nombre_salon, s.nit, s.direccion, s.telefono, s.ciudad, s.plan_saas,
+             s.id_dueno, s.latitude, s.longitude, s.location_enabled, s.location_public,
+             COUNT(DISTINCT m.user_id) FILTER (WHERE m.status = 'ACTIVE') AS total_colaboradores,
+             bp.name AS business_profile_name,
+             u.nombre AS dueno_nombre,
+             u.email AS dueno_email
+        FROM salones s
+        LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
+        LEFT JOIN usuarios u ON u.id = s.id_dueno
+        LEFT JOIN memberships m ON m.business_profile_id = s.business_profile_id
+       WHERE s.nombre_salon ILIKE $1
+          OR s.nit ILIKE $1
+          OR s.direccion ILIKE $1
+          OR s.ciudad ILIKE $1
+          OR u.nombre ILIKE $1
+          OR u.email ILIKE $1
+       GROUP BY s.id, bp.name, u.nombre, u.email
+       ORDER BY s.nombre_salon ASC
+       LIMIT 100
+    `, [term]);
+
+    return res.json({ success: true, count: rows.length, data: rows.map((row) => ({
+      ...row,
+      total_colaboradores: Number(row.total_colaboradores || 0),
+    })) });
+  } catch (error) {
+    console.error('ERROR EN GET /api/admin/salones:', error);
+    return res.status(500).json({ success: false, error: 'No se pudo consultar los salones.' });
+  }
+});
+
 // Bandeja de disputas: usa app_system dentro del contexto transaccional de la
 // peticion para consultar los registros que cruzan los tenants de cliente y proveedor.
 router.get('/disputes/inbox', authMiddleware, adminMiddleware, async (req, res) => {
