@@ -205,11 +205,14 @@ export default function Sidebar() {
           {links.map((link) => {
             const Icon = link.icon;
             if ('children' in link && link.children) {
-              const isActive = link.children.some((child) => 
-                'children' in child && child.children 
-                  ? child.children.some((grandchild) => pathname === grandchild.href || pathname.startsWith(`${grandchild.href}/`))
-                  : pathname === child.href || pathname.startsWith(`${child.href}/`)
-              );
+              const isActive = link.children.some((child) => {
+                const groupChildren = 'children' in child && Array.isArray(child.children) ? child.children : null;
+                if (groupChildren) {
+                  return groupChildren.some((grandchild) => pathname === grandchild.href || pathname.startsWith(`${grandchild.href}/`));
+                }
+                const href = 'href' in child ? child.href : undefined;
+                return Boolean(href) && (pathname === href || pathname.startsWith(`${href}/`));
+              });
               const isOpen = Boolean(openGroups[link.label]);
               const submenuId = `${link.label.toLowerCase()}-subnav`;
               return (
@@ -232,15 +235,17 @@ export default function Sidebar() {
                   {!collapsed && isOpen && (
                     <div id={submenuId} className="sidebar-subnav">
                       {link.children.map((child) => {
-                        const childHasChildren = 'children' in child && child.children && child.children.length > 0;
+                        const groupChildren = 'children' in child && Array.isArray(child.children) ? child.children : null;
+                        const childHasChildren = Boolean(groupChildren && groupChildren.length > 0);
                         const childIcon = 'icon' in child ? child.icon : undefined;
-                        const childActive = childHasChildren
-                          ? child.children.some((grandchild) => pathname === grandchild.href || pathname.startsWith(`${grandchild.href}/`))
-                          : pathname === child.href || pathname.startsWith(`${child.href}/`);
+                        const childHref = 'href' in child ? (child as { href: string }).href : undefined;
+                        const childActive = groupChildren
+                          ? groupChildren.some((grandchild) => pathname === grandchild.href || pathname.startsWith(`${grandchild.href}/`))
+                          : Boolean(childHref) && (pathname === childHref || pathname.startsWith(`${childHref}/`));
                         const childSubmenuId = `${link.label.toLowerCase()}-${child.label.toLowerCase()}-subnav`;
                         const childIsOpen = Boolean(openGroups[`${link.label}-${child.label}`]);
 
-                        if (childHasChildren) {
+                        if (childHasChildren && groupChildren) {
                           return (
                             <React.Fragment key={child.label}>
                               <button
@@ -258,7 +263,7 @@ export default function Sidebar() {
                               </button>
                               {childIsOpen && (
                                 <div id={childSubmenuId} className="sidebar-subnav ml-6">
-                                  {child.children.map((grandchild) => {
+                                  {groupChildren.map((grandchild) => {
                                     const grandchildActive = pathname === grandchild.href || pathname.startsWith(`${grandchild.href}/`);
                                     return (
                                       <Link
@@ -279,8 +284,8 @@ export default function Sidebar() {
                         }
                         return (
                           <Link
-                            key={child.href}
-                            href={child.href}
+                            key={childHref || child.label}
+                            href={childHref || '#'}
                             onClick={() => setSidebarOpen(false)}
                             className={`nav-link nav-sublink ${childActive ? 'active' : ''}`}
                             aria-current={childActive ? 'page' : undefined}
