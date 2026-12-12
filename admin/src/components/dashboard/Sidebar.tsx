@@ -237,7 +237,7 @@ export default function Sidebar() {
                       {link.children.map((child) => {
                         const groupChildren = 'children' in child && Array.isArray(child.children) ? child.children : null;
                         const childHasChildren = Boolean(groupChildren && groupChildren.length > 0);
-                        const childIcon = 'icon' in child ? child.icon : undefined;
+                        const ChildIcon = 'icon' in child ? child.icon : undefined;
                         const childHref = 'href' in child ? (child as { href: string }).href : undefined;
                         const childActive = groupChildren
                           ? groupChildren.some((grandchild) => pathname === grandchild.href || pathname.startsWith(`${grandchild.href}/`))
@@ -257,7 +257,7 @@ export default function Sidebar() {
                                 aria-expanded={childIsOpen}
                                 aria-controls={childSubmenuId}
                               >
-                                {childIcon && <childIcon className="icon" size={18} aria-hidden="true" />}
+                                {ChildIcon && <ChildIcon className="icon" size={18} aria-hidden="true" />}
                                 <span className="ml-6">{child.label}</span>
                                 <ChevronDown className={`ml-auto transition-transform ${childIsOpen ? 'rotate-180' : ''}`} size={14} aria-hidden="true" />
                               </button>
@@ -290,7 +290,7 @@ export default function Sidebar() {
                             className={`nav-link nav-sublink ${childActive ? 'active' : ''}`}
                             aria-current={childActive ? 'page' : undefined}
                           >
-                            {childIcon && <childIcon className="icon" size={18} aria-hidden="true" />}
+                            {ChildIcon && <ChildIcon className="icon" size={18} aria-hidden="true" />}
                             <span className="ml-6">{child.label}</span>
                           </Link>
                         );
