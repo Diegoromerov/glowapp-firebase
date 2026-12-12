@@ -1,5 +1,11 @@
 -- Fix app_usuario_para_login to reject inactive users during login
 -- This ensures login fails for inactive accounts (complements migration 218)
+--
+-- IDEMPOTENCIA: se re-aplica en cada arranque (MIGRACIONES_ARRANQUE). Como
+-- CREATE OR REPLACE no permite cambiar RETURNS TABLE, se hace DROP previo y se
+-- deja la firma canónica completa (incluye email_verificado, como la 220) para
+-- no degradar la firma respecto de la migración 124/217.
+DROP FUNCTION IF EXISTS app_usuario_para_login(text);
 
 CREATE OR REPLACE FUNCTION app_usuario_para_login(p_email text)
 RETURNS TABLE (
@@ -13,14 +19,16 @@ RETURNS TABLE (
   tenant_id      integer,
   onboarding_completo boolean,
   is_active      boolean,
-  foto_url       text
+  foto_url       text,
+  email_verificado boolean
 )
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
   SELECT u.id, u.email, u.nombre, u.password_hash, u.rol, u.auth_provider,
-         u.provider_id, u.tenant_id, u.onboarding_completo, u.is_active, u.foto_url
+         u.provider_id, u.tenant_id, u.onboarding_completo, u.is_active, u.foto_url,
+         u.email_verificado
     FROM usuarios u
    WHERE lower(u.email) = lower(p_email)
      AND u.is_active IS NOT FALSE
