@@ -95,4 +95,29 @@ void main() {
     expect(find.textContaining('No se identificó un salón activo'),
         findsOneWidget);
   });
+
+  testWidgets('el paso de disponibilidad abre el perfil del salón, no el del prestador',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: const SalonShell(
+          cargarDatos: false,
+          entitlements: <String>[],
+          canShowOnMap: false,
+        ),
+        onGenerateRoute: (settings) => MaterialPageRoute<void>(
+          builder: (_) => Scaffold(body: Text(settings.name ?? 'sin ruta')),
+        ),
+      ),
+    );
+
+    await tester.scrollUntilVisible(
+      find.text('Configurar horario'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Configurar horario'));
+    await tester.pumpAndSettle();
+    expect(find.text('/salon/profile'), findsOneWidget);
+  });
 }

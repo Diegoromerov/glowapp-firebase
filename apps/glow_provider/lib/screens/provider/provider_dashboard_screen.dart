@@ -67,10 +67,12 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
 
   WebSocketChannel? _webSocketChannel;
   Timer? _wsReconnectTimer;
+  Timer? _wsHeartbeatTimer;
   int _wsReconnectAttempts = 0;
   bool _isWsConnecting = false;
 
   String? _userRole;
+  String? _perfilRole;
 
   @override
   void initState() {
@@ -139,6 +141,7 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
   @override
   void dispose() {
     _wsReconnectTimer?.cancel();
+    _wsHeartbeatTimer?.cancel();
     _webSocketChannel?.sink.close();
     _providerGuideEngine.removeListener(_onProviderGuideStateChanged);
     // El engine es compartido: lo dispone la app, no esta pantalla.
@@ -148,6 +151,7 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
 
   void _scheduleWsReconnect() {
     _wsReconnectTimer?.cancel();
+    _wsHeartbeatTimer?.cancel();
     if (!mounted) return;
 
     _wsReconnectAttempts++;
@@ -187,6 +191,10 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
           'token': token,
         }));
       }
+
+      // Railway corta las conexiones WS inactivas (~60 s). Un ping periódico
+      // mantiene viva la conexión para seguir recibiendo nuevas reservas.
+      _iniciarLatidoWs();
 
       _webSocketChannel!.stream.listen(
         (message) {
@@ -243,6 +251,17 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
     }
   }
 
+  void _iniciarLatidoWs() {
+    _wsHeartbeatTimer?.cancel();
+    _wsHeartbeatTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      try {
+        _webSocketChannel?.sink.add(jsonEncode({'type': 'ping'}));
+      } catch (_) {
+        // Si el sink ya está cerrado, el `onDone`/`onError` programa el reintento.
+      }
+    });
+  }
+
   Future<void> _fetchBookings() async {
     if (!mounted) return;
     setState(() {
@@ -291,8 +310,11 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
           return;
         }
       }
+      final esPrestador = data['role'] == 'provider';
+      final perfilRole = (data['role'] ?? '').toString().toLowerCase();
       if (mounted) {
         setState(() {
+          _perfilRole = perfilRole;
           _isActive = data['is_active'] ?? true;
           _ratingAvg = data['rating_avg'] != null
               ? double.tryParse(data['rating_avg'].toString())
@@ -302,8 +324,11 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
           _loadingProfile = false;
         });
 
-        // Si el proveedor está en línea, refrescamos su ubicación en background
-        if (_isActive) {
+        // Solo el prestador tiene fila en `perfiles_prestador` y puede
+        // actualizar su estado/ubicación (`PATCH /api/providers/status`).
+        // Una cuenta de salón (rol SALON) no debe llamar ese endpoint: recibía
+        // 403 "Acceso denegado: solo para proveedores" en cada carga.
+        if (esPrestador && _isActive) {
           _refreshActiveLocation();
         }
       }
@@ -1767,6 +1792,9 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
   }
 
   Future<void> _toggleStatus(bool value) async {
+    // Un salón no tiene perfil de prestador: el endpoint de estado/ubicación
+    // responde 403 "Acceso denegado: solo para proveedores".
+    if (_perfilRole != null && _perfilRole != 'provider') return;
     setState(() {
       _isTogglingStatus = true;
       _isActive = value;

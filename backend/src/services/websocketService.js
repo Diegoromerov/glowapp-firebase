@@ -66,6 +66,11 @@ const initWebSocketServer = (server) => {
     ws.on('message', async (message) => {
       try {
         const data = JSON.parse(message);
+        if (data.type === 'ping') {
+          // Latido del cliente para mantener viva la conexión a través del proxy
+          // de Railway (que corta conexiones inactivas ~60 s).
+          try { ws.send(JSON.stringify({ type: 'pong' })); } catch (_) {}
+        }
         if (data.type === 'register') {
           // El token es OBLIGATORIO. La rama `else if (data.userId)` permitía registrar
           // —y por tanto suplantar— a cualquier usuario enviando solo su id, sin credencial

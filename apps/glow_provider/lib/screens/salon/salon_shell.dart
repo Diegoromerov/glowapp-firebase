@@ -650,9 +650,12 @@ class _GuiaPrimeraOperacion extends StatelessWidget {
         paso(
           titulo: '2. Configura cuándo puedes atender',
           detalle:
-              'Define tu disponibilidad semanal en el perfil del prestador.',
-          boton: 'Configurar disponibilidad',
-          onTap: () => Navigator.pushNamed(context, '/provider/profile'),
+              'Define el horario de atención de la sede en el perfil del salón.',
+          boton: 'Configurar horario',
+          onTap: () async {
+            await Navigator.pushNamed(context, '/salon/profile');
+            await onMapEligibilityRefresh();
+          },
         ),
         paso(
           titulo: '3. Publica al menos un servicio',
