@@ -219,7 +219,12 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    final formState = _formKey.currentState;
+    if (formState != null && !formState.validate()) return;
+    if (_name.text.trim().isEmpty) {
+      setState(() => _error = 'El nombre del salón es obligatorio.');
+      return;
+    }
     final salonId = _salonId;
     if (salonId == null) return;
 
@@ -268,7 +273,10 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
     } catch (error) {
       if (mounted) {
         setState(
-          () => _error = error.toString().replaceFirst('Exception: ', ''),
+          () => _error = error
+              .toString()
+              .replaceFirst('Bad state: ', '')
+              .replaceFirst('Exception: ', ''),
         );
       }
     } finally {
@@ -325,9 +333,11 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
-              child: ListView(
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(20),
-                children: [
+                child: Column(
+                  children: [
                   Text(
                     'Información del establecimiento',
                     style: theme.textTheme.titleLarge,
@@ -384,7 +394,8 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
                     label: Text(_saving ? 'Guardando…' : 'Guardar cambios'),
                   ),
                   const SizedBox(height: 16),
-                ],
+                  ],
+                ),
               ),
             ),
     );
