@@ -38,6 +38,13 @@ const peticion = () => ({ user: { id: 9 } });
 // cada test tiene que declarar la suya.
 beforeEach(() => {
   jest.clearAllMocks();
+  // deleteAccount usa `pool.connect()` para las limpiezas por tabla
+  // (conexiones dedicadas). Sin esta implementación, `client` es undefined y
+  // el `finally { client.release() }` lanza TypeError → 500 en el test.
+  pool.connect.mockResolvedValue({
+    query: jest.fn().mockResolvedValue({ rowCount: 1 }),
+    release: jest.fn(),
+  });
   consentService.deleteBiometricData.mockResolvedValue({
     deleted: true,
     recordsAffected: 3,
