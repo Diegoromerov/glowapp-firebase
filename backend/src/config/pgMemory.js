@@ -138,6 +138,28 @@ const SCHEMA_SQL = `
     city VARCHAR(100) DEFAULT 'Bogotá',
     country VARCHAR(100) DEFAULT 'Colombia',
     metadata JSONB DEFAULT '{}',
+    saas_plan VARCHAR(50) DEFAULT 'FREEMIUM',
+    saas_trial_started_at TIMESTAMP,
+    saas_trial_ends_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS salones (
+    id SERIAL PRIMARY KEY,
+    nombre_salon VARCHAR(150) NOT NULL,
+    nit VARCHAR(50),
+    direccion TEXT,
+    telefono VARCHAR(50),
+    ciudad VARCHAR(120),
+    id_dueno INTEGER NOT NULL,
+    plan_saas VARCHAR(50) DEFAULT 'FREE_TRIAL',
+    latitude NUMERIC(10,7),
+    longitude NUMERIC(10,7),
+    ubicacion JSONB,
+    location_enabled BOOLEAN DEFAULT false,
+    location_public BOOLEAN DEFAULT true,
+    business_profile_id VARCHAR(36),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   );
