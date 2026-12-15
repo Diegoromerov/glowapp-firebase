@@ -132,6 +132,10 @@ const MIGRACIONES_BASE_NUEVA = [
   // carrier_accounts (160 le agrega la FK), 162 routing rules, 163 devoluciones
   // (FK a envios), 164 extiende webhook_events (tabla de 130), 167 DANE, 168 seeds.
   // Todas idempotentes: van también en MIGRACIONES_ARRANQUE para bases ya pobladas.
+  // 083 debe ir ANTES de 093: 093 agrega la FK direccion_entrega_id →
+  // user_delivery_addresses(id), tabla que crea 083. Faltaba en esta lista
+  // (solo estaba en MIGRACIONES_ARRANQUE) y rompía la base vacía de CI.
+  '083_user_delivery_addresses.sql',
   '090_add_metadata_to_pedidos_tienda.sql',
   '092_add_envios_and_estado_timestamps.sql',
   '093_add_structured_address_to_pedidos.sql',
