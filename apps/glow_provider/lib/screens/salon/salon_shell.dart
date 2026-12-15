@@ -27,7 +27,6 @@ import 'package:glow_core/services/auth_service.dart';
 import 'package:glow_core/services/saas_api_service.dart';
 import 'package:glow_core/widgets/provider_services_screen.dart';
 import 'package:glow_core/widgets/locked_feature_card.dart';
-import '../provider/provider_dashboard_screen.dart';
 
 import 'caja_screen.dart';
 import 'inventario_screen.dart';
@@ -463,6 +462,7 @@ class _AgendaTabState extends State<_AgendaTab> {
         canShowOnMap: widget.canShowOnMap,
         mapEligibilityMessage: widget.mapEligibilityMessage,
         onMapEligibilityRefresh: widget.onMapEligibilityRefresh,
+        onRefreshAgenda: _cargar,
       );
     }
     return ListView.separated(
@@ -541,6 +541,7 @@ class _GuiaPrimeraOperacion extends StatelessWidget {
   final bool? canShowOnMap;
   final String mapEligibilityMessage;
   final Future<void> Function() onMapEligibilityRefresh;
+  final Future<void> Function()? onRefreshAgenda;
 
   const _GuiaPrimeraOperacion({
     required this.salonId,
@@ -548,6 +549,7 @@ class _GuiaPrimeraOperacion extends StatelessWidget {
     required this.canShowOnMap,
     required this.mapEligibilityMessage,
     required this.onMapEligibilityRefresh,
+    this.onRefreshAgenda,
   });
 
   @override
@@ -667,19 +669,21 @@ class _GuiaPrimeraOperacion extends StatelessWidget {
         paso(
           titulo: '4. Recibe una reserva desde GlowApp',
           detalle:
-              'Cuando el servicio esté disponible, el cliente podrá elegirlo y solicitar una cita.',
-          boton: 'Ver cómo atender citas',
+              'Cuando el servicio esté disponible, el cliente podrá elegirlo y solicitar una cita. La cita aparecerá aquí, en tu Agenda.',
+          boton: 'Actualizar agenda',
           onTap: salonId == null || !cargar
               ? null
-              : () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ProviderDashboardScreen(
-                        initialIndex: 1,
-                        salonId: salonId,
+              : () async {
+                  await onRefreshAgenda?.call();
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Aún no tienes reservas. Cuando un cliente reserve, la cita aparecerá aquí.',
                       ),
                     ),
-                  ),
+                  );
+                },
         ),
         if (salonId == null)
           const Padding(

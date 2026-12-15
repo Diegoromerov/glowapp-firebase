@@ -84,9 +84,11 @@ void main() {
     );
 
     final boton = tester.widget<TextButton>(
-      find.widgetWithText(TextButton, 'Ver cómo atender citas'),
+      find.widgetWithText(TextButton, 'Actualizar agenda'),
     );
     expect(boton.onPressed, isNull);
+    // El paso 4 ya no navega a la interfaz del prestador (ProviderDashboardScreen).
+    expect(find.text('Ver cómo atender citas'), findsNothing);
     await tester.scrollUntilVisible(
       find.textContaining('No se identificó un salón activo'),
       300,

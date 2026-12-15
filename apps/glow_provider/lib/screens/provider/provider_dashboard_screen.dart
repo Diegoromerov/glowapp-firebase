@@ -70,6 +70,7 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
   Timer? _wsHeartbeatTimer;
   int _wsReconnectAttempts = 0;
   bool _isWsConnecting = false;
+  bool _disposed = false;
 
   String? _userRole;
   String? _perfilRole;
@@ -140,6 +141,10 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
 
   @override
   void dispose() {
+    // `mounted` sigue siendo true dentro de dispose(); marcamos `_disposed`
+    // para que el cierre del sink no dispare un "WebSocket desconectado.
+    // Reintentando..." falso al salir de la pantalla.
+    _disposed = true;
     _wsReconnectTimer?.cancel();
     _wsHeartbeatTimer?.cancel();
     _webSocketChannel?.sink.close();
@@ -152,7 +157,7 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
   void _scheduleWsReconnect() {
     _wsReconnectTimer?.cancel();
     _wsHeartbeatTimer?.cancel();
-    if (!mounted) return;
+    if (!mounted || _disposed) return;
 
     _wsReconnectAttempts++;
     // Backoff exponencial: 5s, 10s, 20s, max 60s
@@ -170,7 +175,7 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
   }
 
   void _initWebSocket() async {
-    if (_isWsConnecting || !mounted) return;
+    if (_isWsConnecting || !mounted || _disposed) return;
     _isWsConnecting = true;
 
     try {
