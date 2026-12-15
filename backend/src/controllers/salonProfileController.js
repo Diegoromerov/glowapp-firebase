@@ -127,11 +127,17 @@ exports.updateSalonProfile = async (req, res) => {
       params.push(latitude, longitude);
       const latitudeParam = params.length - 1;
       const longitudeParam = params.length;
-      updates.push(`latitude = $${latitudeParam}`, `longitude = $${longitudeParam}`);
+      // Un solo tipo para cada parámetro: `double precision` en todas las
+      // apariciones. Mezclar `::numeric` con ST_MakePoint(float8) hacía que
+      // PostgreSQL fallara con "inconsistent types deduced for parameter $N".
       updates.push(
-        `ubicacion = CASE WHEN $${latitudeParam}::numeric IS NULL THEN NULL ` +
-        `ELSE ST_SetSRID(ST_MakePoint($${longitudeParam}, $${latitudeParam}), 4326)::geography END`,
-        `location_enabled = ($${latitudeParam}::numeric IS NOT NULL AND $${longitudeParam}::numeric IS NOT NULL)`
+        `latitude = $${latitudeParam}::double precision`,
+        `longitude = $${longitudeParam}::double precision`
+      );
+      updates.push(
+        `ubicacion = CASE WHEN $${latitudeParam}::double precision IS NULL THEN NULL ` +
+        `ELSE ST_SetSRID(ST_MakePoint($${longitudeParam}::double precision, $${latitudeParam}::double precision), 4326)::geography END`,
+        `location_enabled = ($${latitudeParam}::double precision IS NOT NULL AND $${longitudeParam}::double precision IS NOT NULL)`
       );
     }
 
