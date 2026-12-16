@@ -38,9 +38,13 @@ function dbFalso({ totales, porConcepto = [], salon = [{ tenant_id: 'tenant-1' }
       llamadas.push({ sql: limpio, params });
       // El perfil del negocio se resuelve desde la relación explícita de la sede.
       if (/FROM salones s JOIN business_profiles bp ON bp.id = s.business_profile_id/i.test(limpio)) return { rows: salon };
+      if (/^SELECT nombre_salon, direccion, ciudad FROM salones WHERE id = \$1/i.test(limpio)) {
+        return { rows: [{ nombre_salon: 'Salón QA', direccion: 'Calle 1', ciudad: 'Bogotá' }] };
+      }
       if (/GROUP BY tipo, concepto/i.test(limpio)) return { rows: porConcepto };
       if (/COALESCE\(SUM\(CASE WHEN tipo = 'INGRESO'/i.test(limpio)) return { rows: [totales] };
       if (/INSERT INTO caja_movimientos/i.test(limpio)) return { rows: insert };
+      if (/FROM caja_movimientos WHERE id = \$1 AND salon_id = \$2/i.test(limpio)) return { rows: constancia };
       if (/JOIN salones s ON s\.id = m\.salon_id/i.test(limpio)) return { rows: constancia };
       return { rows: [] };
     },

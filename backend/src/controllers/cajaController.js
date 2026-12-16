@@ -15,7 +15,36 @@
 
 const { pool } = require('../config/db');
 const { hasEntitlement } = require('../config/saasEntitlements');
+const { getActiveClient } = require('../config/tenantRouting');
 const crypto = require('crypto');
+
+// Auth middleware abre la transacción de la petición con el tenant legado del
+// usuario (usuarios.tenant_id, entero). Las tablas operativas del salón
+// (caja_movimientos, inventario_salon, ...) se etiquetan con
+// business_profiles.tenant_id ('tenant-<id>') y su política RLS exige que
+// coincida con app.tenant_id. Sin cambiar el contexto, RLS filtraba todo y la
+// caja devolvía 0 movimientos aunque existieran. Mismo patrón que
+// salonOpsController.getSalonOperationalDb.
+async function getSalonOperationalDb(req, db) {
+  const client = getActiveClient();
+  if (!client) return db; // Pruebas directas del controlador / DB inyectada.
+  if (!req.user?.id || !req.salonId) throw new Error('Falta el contexto autenticado del salón.');
+
+  await client.query("SELECT set_config('app.user_id', $1, true)", [String(req.user.id)]);
+  const { rows } = await client.query(
+    `SELECT bp.tenant_id
+       FROM salones s
+       JOIN business_profiles bp ON bp.id = s.business_profile_id
+      WHERE s.id = $1`,
+    [req.salonId]
+  );
+  if (!rows.length || !rows[0].tenant_id) {
+    throw new Error('El salón no tiene un tenant empresarial activo.');
+  }
+  req.salonOperationalTenantId = String(rows[0].tenant_id);
+  await client.query("SELECT set_config('app.tenant_id', $1, true)", [req.salonOperationalTenantId]);
+  return client;
+}
 
 const ROLES_QUE_VEN_TODO = new Set(['DUEÑO', 'ADMINISTRADOR', 'RECEPCIONISTA', 'MANAGER']);
 const ROLES_QUE_REGISTRAN = new Set(['DUEÑO', 'ADMINISTRADOR', 'RECEPCIONISTA', 'MANAGER']);
@@ -94,9 +123,10 @@ function crearControladorCaja(db = pool) {
        ${filtro.sql}
     `;
     const params = [req.salonId, periodo.inicio, periodo.fin, ...filtro.params];
+    const queryDb = await getSalonOperationalDb(req, db);
 
     try {
-      const totales = await db.query(
+      const totales = await queryDb.query(
         `SELECT
            COALESCE(SUM(CASE WHEN tipo = 'INGRESO' THEN monto END), 0)::numeric AS ingresos,
            COALESCE(SUM(CASE WHEN tipo = 'GASTO'   THEN monto END), 0)::numeric AS gastos,
@@ -105,7 +135,7 @@ function crearControladorCaja(db = pool) {
         params
       );
 
-      const porConcepto = await db.query(
+      const porConcepto = await queryDb.query(
         `SELECT tipo, concepto, COALESCE(SUM(monto), 0)::numeric AS total, COUNT(*)::int AS n
          ${base}
          GROUP BY tipo, concepto
@@ -173,7 +203,8 @@ function crearControladorCaja(db = pool) {
           LIMIT $4 OFFSET $6`;
 
     try {
-      const { rows } = await db.query(sql, params);
+      const queryDb = await getSalonOperationalDb(req, db);
+      const { rows } = await queryDb.query(sql, params);
       return res.json({
         success: true,
         alcance: alcance.veTodo ? 'SALON' : 'PROPIO',
@@ -249,26 +280,33 @@ function crearControladorCaja(db = pool) {
     const requestHash = crypto.createHash('sha256').update(JSON.stringify(solicitud)).digest('hex');
 
     try {
+      const queryDb = await getSalonOperationalDb(req, db);
       // El inquilino sale del perfil de negocio, que es la fuente única
       // (D-GL-027). `salones.tenant_id` es legado y puede estar en NULL: leerlo
       // dejaba la caja en 500 con salones reales, porque el INSERT recibía NULL
       // en una columna NOT NULL.
-      const { rows: perfilRows } = await db.query(
-        `SELECT bp.tenant_id
-           FROM salones s
-           JOIN business_profiles bp ON bp.id = s.business_profile_id
-          WHERE s.id = $1`,
-        [req.salonId]
-      );
-      if (perfilRows.length === 0) {
-        return res.status(409).json({
-          error: 'El salón no tiene identidad provisionada (business_profiles).',
-          salon_id: Number(req.salonId),
-        });
+      // getSalonOperationalDb ya resolvió el tenant empresarial del salón. Solo
+      // en pruebas (sin contexto de petición) se consulta el perfil aquí.
+      let tenantCaja = req.salonOperationalTenantId || null;
+      if (!tenantCaja) {
+        const { rows: perfilRows } = await queryDb.query(
+          `SELECT bp.tenant_id
+             FROM salones s
+             JOIN business_profiles bp ON bp.id = s.business_profile_id
+            WHERE s.id = $1`,
+          [req.salonId]
+        );
+        if (perfilRows.length === 0) {
+          return res.status(409).json({
+            error: 'El salón no tiene identidad provisionada (business_profiles).',
+            salon_id: Number(req.salonId),
+          });
+        }
+        tenantCaja = perfilRows[0].tenant_id;
       }
 
       const constancia = nuevaConstancia(req.salonId);
-      const { rows } = await db.query(
+      const { rows } = await queryDb.query(
         `INSERT INTO caja_movimientos
            (tenant_id, salon_id, tipo, concepto, descripcion, monto, metodo_pago,
             persona_id, booking_id, constancia_ref, registrado_por, fecha_movimiento,
@@ -278,7 +316,7 @@ function crearControladorCaja(db = pool) {
            WHERE idempotency_key IS NOT NULL DO NOTHING
          RETURNING id, tipo, concepto, monto, metodo_pago, constancia_ref, fecha_movimiento`,
         [
-          perfilRows[0].tenant_id, req.salonId, tipoNorm, conceptoNorm,
+          tenantCaja, req.salonId, tipoNorm, conceptoNorm,
           descripcion || null, montoNum, metodoNorm,
           personaId || null, bookingId || null, constancia, req.user.id,
           fecha || null, key, requestHash,
@@ -286,11 +324,11 @@ function crearControladorCaja(db = pool) {
       );
 
       if (!rows.length) {
-        const { rows: previos } = await db.query(
+        const { rows: previos } = await queryDb.query(
           `SELECT id, request_hash, tipo, concepto, monto, metodo_pago, constancia_ref, fecha_movimiento
              FROM caja_movimientos
             WHERE tenant_id = $1 AND salon_id = $2 AND idempotency_key = $3`,
-          [perfilRows[0].tenant_id, req.salonId, key]
+          [tenantCaja, req.salonId, key]
         );
         if (!previos.length || previos[0].request_hash !== requestHash) {
           return res.status(409).json({ error: 'La clave de idempotencia ya se usó con otros datos.' });
@@ -317,13 +355,18 @@ function crearControladorCaja(db = pool) {
   async function constancia(req, res) {
     const alcance = alcanceDe(req.salonMembership);
     try {
-      const { rows } = await db.query(
-        `SELECT m.id, m.tipo, m.concepto, m.descripcion, m.monto, m.moneda,
-                m.metodo_pago, m.persona_id, m.constancia_ref, m.fecha_movimiento,
-                s.nombre_salon, s.direccion, s.ciudad
-           FROM caja_movimientos m
-           JOIN salones s ON s.id = m.salon_id
-          WHERE m.id = $1 AND m.salon_id = $2`,
+      // `salones` evalúa su política RLS con app_current_tenant_id() (entero);
+      // se lee ANTES de cambiar app.tenant_id al tenant empresarial de texto.
+      const salonRes = await db.query(
+        `SELECT nombre_salon, direccion, ciudad FROM salones WHERE id = $1`,
+        [req.salonId]
+      );
+      const queryDb = await getSalonOperationalDb(req, db);
+      const { rows } = await queryDb.query(
+        `SELECT id, tipo, concepto, descripcion, monto, moneda, metodo_pago,
+                persona_id, constancia_ref, fecha_movimiento
+           FROM caja_movimientos
+          WHERE id = $1 AND salon_id = $2`,
         [req.params.movimientoId, req.salonId]
       );
 
@@ -332,6 +375,7 @@ function crearControladorCaja(db = pool) {
       }
 
       const m = rows[0];
+      const salon = (salonRes.rows && salonRes.rows[0]) || {};
       if (!alcance.veTodo && Number(m.persona_id) !== Number(req.user.id)) {
         return res.status(403).json({ error: 'Este movimiento no está a tu nombre.' });
       }
@@ -341,7 +385,7 @@ function crearControladorCaja(db = pool) {
         constancia: {
           numero: m.constancia_ref,
           fecha: m.fecha_movimiento,
-          salon: { nombre: m.nombre_salon, direccion: m.direccion, ciudad: m.ciudad },
+          salon: { nombre: salon.nombre_salon, direccion: salon.direccion, ciudad: salon.ciudad },
           tipo: m.tipo,
           concepto: m.concepto,
           descripcion: m.descripcion,
