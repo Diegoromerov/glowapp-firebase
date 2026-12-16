@@ -516,12 +516,14 @@ class _AgendaTabState extends State<_AgendaTab> {
         );
         _cargar();
       } else {
+        final errorMsg = (res is Map
+            ? (res['error'] ?? res['code'] ?? res['message'])
+            : null) ??
+            'No se pudo marcar la cita como pagada.';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              (res is Map ? res['error']?.toString() : null) ??
-                  'No se pudo marcar la cita como pagada.',
-            ),
+            content: Text('Error: $errorMsg'),
+            backgroundColor: Colors.red,
           ),
         );
       }
@@ -529,8 +531,9 @@ class _AgendaTabState extends State<_AgendaTab> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text(
-                'No se pudo marcar la cita como pagada: ${mensajeHumano(e)}')),
+          content: Text('Error de conexión: ${mensajeHumano(e)}'),
+          backgroundColor: Colors.red,
+        ),
       );
     }
   }
