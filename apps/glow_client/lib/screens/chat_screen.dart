@@ -951,54 +951,120 @@ class _ChatScreenState extends State<ChatScreen> {
                                                                 .symmetric(
                                                                 vertical: 8),
                                                       ),
-                                                      onPressed: () {
-                                                        final meta =
-                                                            _parseAiRecommendation(
-                                                                text);
-                                                        final providerId =
-                                                            meta['providerId'];
-                                                        final serviceId =
-                                                            meta['serviceId'];
+                                                      onPressed: () async {
+                                                                                                              final meta =
+                                                                                                                  _parseAiRecommendation(
+                                                                                                                      text);
+                                                                                                              final providerId =
+                                                                                                                  meta['providerId'];
+                                                                                                              final serviceId =
+                                                                                                                  meta['serviceId'];
 
-                                                        if (providerId !=
-                                                                null &&
-                                                            providerId
-                                                                .isNotEmpty) {
-                                                          if (serviceId !=
-                                                                  null &&
-                                                              serviceId
-                                                                  .isNotEmpty) {
-                                                            final serviceItem =
-                                                                {
-                                                              'id': serviceId,
-                                                              'name': meta[
-                                                                      'serviceName'] ??
-                                                                  'Tratamiento Recomendado',
-                                                              'price': double.tryParse(
-                                                                      meta['price'] ??
-                                                                          '') ??
-                                                                  0.0,
-                                                              'duration_minutes':
-                                                                  60,
-                                                            };
-                                                                                                                        Navigator.pushNamed(
-                                                                                                                          context,
-                                                                                                                          '/booking',
-                                                                                                                          arguments: {
-                                                                                                                            'providerId': providerId,
-                                                                                                                            'providerName': meta['providerName'] ?? 'Prestador',
-                                                                                                                            'services': [serviceItem],
-                                                                                                                            'initialNotes': 'Recomendado por el Asesor de Belleza IA.',
-                                                                                                                          },
-                                                                                                                        );
-                                                                                                                      } else {
-                                                                                                                        Navigator.pushNamed(
-                                                                                                                          context,
-                                                                                                                          '/provider-detail',
-                                                                                                                          arguments: {'providerId': providerId},
-                                                                                                                        );
+                                                                                                              if (providerId !=
+                                                                                                                      null &&
+                                                                                                                  providerId
+                                                                                                                      .isNotEmpty) {
+                                                                                                                if (serviceId !=
+                                                                                                                        null &&
+                                                                                                                    serviceId
+                                                                                                                        .isNotEmpty) {
+                                                                                                                  final serviceItem =
+                                                                                                                      {
+                                                                                                                    'id': serviceId,
+                                                                                                                    'name': meta[
+                                                                                                                            'serviceName'] ??
+                                                                                                                        'Tratamiento Recomendado',
+                                                                                                                    'price': double.tryParse(
+                                                                                                                            meta['price'] ??
+                                                                                                                                '') ??
+                                                                                                                        0.0,
+                                                                                                                    'duration_minutes':
+                                                                                                                        60,
+                                                                                                                  };
+                                                                                                                  // Un salón usa el flujo propio
+                                                                                                                  // (/salon-booking); el prestador
+                                                                                                                  // conserva /booking.
+                                                                                                                  var esSalon = providerId
+                                                                                                                      .startsWith('salon_');
+                                                                                                                  Map<String, dynamic>? prov;
+                                                                                                                  List<dynamic> salones =
+                                                                                                                      const [];
+                                                                                                                  try {
+                                                                                                                    final details =
+                                                                                                                        await ApiService
+                                                                                                                            .fetchProviderDetails(
+                                                                                                                                providerId);
+                                                                                                                    final p =
+                                                                                                                        details['provider'];
+                                                                                                                    if (p is Map) {
+                                                                                                                      prov = Map<
+                                                                                                                          String,
+                                                                                                                          dynamic>.from(
+                                                                                                                          p);
+                                                                                                                      if (p['is_salon'] ==
+                                                                                                                              true ||
+                                                                                                                          p['is_salon']
+                                                                                                                                  ?.toString()
+                                                                                                                                  .toLowerCase() ==
+                                                                                                                              'true') {
+                                                                                                                        esSalon = true;
                                                                                                                       }
-                                                                                                                    } else {
+                                                                                                                    }
+                                                                                                                    if (details['salons']
+                                                                                                                        is List) {
+                                                                                                                      salones = details[
+                                                                                                                              'salons']
+                                                                                                                          as List;
+                                                                                                                    }
+                                                                                                                  } catch (_) {}
+                                                                                                                  if (!context.mounted) {
+                                                                                                                    return;
+                                                                                                                  }
+                                                                                                                  String? salonId;
+                                                                                                                  if (salones.isNotEmpty &&
+                                                                                                                      salones.first
+                                                                                                                          is Map) {
+                                                                                                                    salonId = (salones
+                                                                                                                            .first
+                                                                                                                        as Map)['id']
+                                                                                                                        ?.toString();
+                                                                                                                  } else {
+                                                                                                                    salonId = prov?[
+                                                                                                                            'salon_id']
+                                                                                                                        ?.toString();
+                                                                                                                  }
+                                                                                                                  Navigator.pushNamed(
+                                                                                                                    context,
+                                                                                                                    esSalon
+                                                                                                                        ? '/salon-booking'
+                                                                                                                        : '/booking',
+                                                                                                                    arguments: {
+                                                                                                                      'providerId': providerId,
+                                                                                                                      'providerName': meta[
+                                                                                                                              'providerName'] ??
+                                                                                                                          'Prestador',
+                                                                                                                      'services': [
+                                                                                                                        serviceItem
+                                                                                                                      ],
+                                                                                                                      if (esSalon)
+                                                                                                                        'salonId': salonId,
+                                                                                                                      if (esSalon)
+                                                                                                                        'salons': salones,
+                                                                                                                      'initialNotes':
+                                                                                                                          'Recomendado por el Asesor de Belleza IA.',
+                                                                                                                    },
+                                                                                                                  );
+                                                                                                                } else {
+                                                                                                                  Navigator.pushNamed(
+                                                                                                                    context,
+                                                                                                                    '/provider-detail',
+                                                                                                                    arguments: {
+                                                                                                                      'providerId':
+                                                                                                                          providerId
+                                                                                                                    },
+                                                                                                                  );
+                                                                                                                }
+                                                                                                              } else {
                                                           showDialog(
                                                             context: context,
                                                             builder:

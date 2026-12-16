@@ -1237,10 +1237,19 @@ class _ProvidersScreenState extends State<ProvidersScreen>
       final details = await ApiService.fetchProviderDetails(provider.id);
       final services =
           (details['services'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+      // Un salón usa el flujo propio de salón (/salon-booking): profesional,
+      // dirección fija, pago en punto físico y productos GlowApp. El flujo de
+      // prestadores (/booking) no cambia.
+      final providerMap = details['provider'];
+      final esSalon = provider.isSalon ||
+          provider.id.startsWith('salon_') ||
+          (providerMap is Map &&
+              (providerMap['is_salon'] == true ||
+                  providerMap['is_salon']?.toString().toLowerCase() == 'true'));
       if (context.mounted) {
         Navigator.pushNamed(
           context,
-          '/booking',
+          esSalon ? '/salon-booking' : '/booking',
           arguments: {
             'providerId': (details['provider']?['provider_id'] ?? details['provider']?['id'] ?? provider.id).toString(),
             'providerName': provider.businessName.isNotEmpty
@@ -1255,9 +1264,10 @@ class _ProvidersScreenState extends State<ProvidersScreen>
       }
     } catch (_) {
       if (context.mounted) {
+        final esSalon = provider.isSalon || provider.id.startsWith('salon_');
         Navigator.pushNamed(
           context,
-          '/booking',
+          esSalon ? '/salon-booking' : '/booking',
           arguments: {
             'providerId': provider.id,
             'providerName': provider.businessName.isNotEmpty
