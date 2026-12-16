@@ -852,10 +852,12 @@ exports.getProviderBookings = async (req, res) => {
         b.client_id, b.service_id, b.pin_verificacion, b.service_address,
         s.name as service_name, s.price,
         u.nombre as client_name, u.phone as client_phone,
+        u_prov.nombre as professional_name,
         t.external_id AS wompi_reference, t.status AS payout_status
       FROM bookings b
       JOIN services s ON b.service_id = s.id
       JOIN usuarios u ON b.client_id = u.id
+      LEFT JOIN usuarios u_prov ON b.provider_id = u_prov.id
       LEFT JOIN transactions t ON b.id = t.booking_id
       WHERE (
         (b.provider_id = $1 AND (
@@ -929,6 +931,7 @@ exports.getProviderBookings = async (req, res) => {
       price: parseFloat(row.price) || 0,
       client_name: row.client_name,
       client_phone: row.client_phone,
+      professional_name: row.professional_name || null,
       service_address: row.service_address || '',
       wompi_reference: row.wompi_reference || null,
       payout_status: row.payout_status || null

@@ -442,6 +442,99 @@ class _AgendaTabState extends State<_AgendaTab> {
     }
   }
 
+  // Cita AT_SALON: el propietario/recepción cobra en el punto físico y marca
+  // la cita como pagada. El backend registra el ingreso en Caja.
+  Future<void> _marcarPagadaEnSalon(Map<String, dynamic> c) async {
+    final salonId = widget.salonId;
+    final bookingId = (c['id'] ?? '').toString();
+    if (salonId == null || bookingId.isEmpty) return;
+    const metodos = [
+      'EFECTIVO',
+      'TARJETA',
+      'TRANSFERENCIA',
+      'NEQUI',
+      'DAVIPLATA',
+    ];
+    final elegido = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        String sel = 'EFECTIVO';
+        return StatefulBuilder(
+          builder: (ctx, setSt) => AlertDialog(
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24)),
+            title: const Text('Marcar cita como pagada'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'El servicio se cobra en el salón. Al confirmar, el ingreso queda registrado en Caja.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: metodos
+                      .map((m) => ChoiceChip(
+                            label: Text(m, style: const TextStyle(fontSize: 12)),
+                            selected: sel == m,
+                            onSelected: (_) => setSt(() => sel = m),
+                          ))
+                      .toList(),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, sel),
+                child: const Text('Confirmar pago'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (elegido == null) return;
+    try {
+      final res = await ApiService.patch(
+        '/api/salon/$salonId/bookings/$bookingId/pay-at-salon',
+        {'metodo_pago': elegido},
+      );
+      if (!mounted) return;
+      if (res is Map && res['success'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Cita marcada como pagada. El ingreso quedó registrado en Caja.'),
+          ),
+        );
+        _cargar();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              (res is Map ? res['error']?.toString() : null) ??
+                  'No se pudo marcar la cita como pagada.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(
+                'No se pudo marcar la cita como pagada: ${mensajeHumano(e)}')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Token.of(context);
@@ -476,6 +569,18 @@ class _AgendaTabState extends State<_AgendaTab> {
             (c['service_name'] ?? c['servicio'] ?? 'Servicio').toString();
         final estado = (c['estado'] ?? '').toString();
         final fecha = (c['scheduled_at'] ?? c['fecha'] ?? '').toString();
+        final cliente = (c['client_name'] ?? '').toString();
+        final telefono = (c['client_phone'] ?? '').toString();
+        final profesional = (c['professional_name'] ?? '').toString();
+        final paymentMode =
+            (c['payment_mode'] ?? 'GATEWAY').toString().toUpperCase();
+        final paymentStatus =
+            (c['payment_status'] ?? '').toString().toLowerCase();
+        final esPagoEnSalon = paymentMode == 'AT_SALON';
+        final pagoPendiente = esPagoEnSalon && paymentStatus != 'paid';
+        final total = c['total_amount'] is num
+            ? (c['total_amount'] as num).toDouble()
+            : double.tryParse((c['total_amount'] ?? '').toString()) ?? 0;
         return Container(
           padding: const EdgeInsets.all(Spacing.lg),
           decoration: BoxDecoration(
@@ -483,51 +588,135 @@ class _AgendaTabState extends State<_AgendaTab> {
             borderRadius: BorderRadius.circular(Radii.md),
             border: Border.all(color: t.borderSubtle),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              GlowIcon.resolve(
-                'calendar',
-                size: GlowIconSize.sm,
-                color: t.brandPrimary,
-              ),
-              const SizedBox(width: Spacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      servicio,
-                      style: TypographyTokens.body(t)
-                          .copyWith(fontWeight: FontWeight.w600),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  GlowIcon.resolve(
+                    'calendar',
+                    size: GlowIconSize.sm,
+                    color: t.brandPrimary,
+                  ),
+                  const SizedBox(width: Spacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          servicio,
+                          style: TypographyTokens.body(t)
+                              .copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        if (fecha.isNotEmpty)
+                          Text(
+                            fecha.replaceFirst('T', ' ').split('.').first,
+                            style: TypographyTokens.bodySmall(t)
+                                .copyWith(color: t.textSecondary),
+                          ),
+                        if (cliente.isNotEmpty)
+                          Text(
+                            telefono.isNotEmpty
+                                ? 'Cliente: $cliente · $telefono'
+                                : 'Cliente: $cliente',
+                            style: TypographyTokens.bodySmall(t).copyWith(
+                              color: t.textPrimary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        if (profesional.isNotEmpty)
+                          Text(
+                            'Profesional: $profesional',
+                            style: TypographyTokens.bodySmall(t)
+                                .copyWith(color: t.textSecondary),
+                          ),
+                        if (total > 0)
+                          Text(
+                            'Total: \$${total.toStringAsFixed(0)}',
+                            style: TypographyTokens.bodySmall(t).copyWith(
+                              color: t.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
                     ),
-                    if (fecha.isNotEmpty)
-                      Text(
-                        fecha.replaceFirst('T', ' ').split('.').first,
-                        style: TypographyTokens.bodySmall(t)
-                            .copyWith(color: t.textSecondary),
+                  ),
+                  if (estado.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: Spacing.sm,
+                        vertical: 2,
                       ),
-                  ],
-                ),
+                      decoration: BoxDecoration(
+                        color: t.brandPrimary.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(Radii.sm),
+                      ),
+                      child: Text(
+                        estado,
+                        style: TypographyTokens.bodySmall(t).copyWith(
+                          color: t.brandPrimary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              if (estado.isNotEmpty)
+              if (esPagoEnSalon) ...[
+                const SizedBox(height: Spacing.md),
                 Container(
+                  width: double.infinity,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: Spacing.sm,
-                    vertical: 2,
-                  ),
+                      horizontal: Spacing.sm, vertical: Spacing.sm),
                   decoration: BoxDecoration(
-                    color: t.brandPrimary.withValues(alpha: 0.10),
+                    color: pagoPendiente
+                        ? const Color(0xFFFFF8E6)
+                        : const Color(0xFFECFDF5),
                     borderRadius: BorderRadius.circular(Radii.sm),
-                  ),
-                  child: Text(
-                    estado,
-                    style: TypographyTokens.bodySmall(t).copyWith(
-                      color: t.brandPrimary,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 11,
+                    border: Border.all(
+                      color: pagoPendiente
+                          ? const Color(0xFFD4AF37).withValues(alpha: 0.45)
+                          : const Color(0xFF10B981).withValues(alpha: 0.4),
                     ),
                   ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        pagoPendiente
+                            ? 'Pago pendiente en el salón'
+                            : 'Pagado en el salón',
+                        style: TypographyTokens.bodySmall(t).copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: pagoPendiente
+                              ? const Color(0xFFB45309)
+                              : const Color(0xFF047857),
+                        ),
+                      ),
+                      if (pagoPendiente &&
+                          estado.toUpperCase() != 'CANCELADA' &&
+                          estado.toUpperCase() != 'CANCELLED') ...[
+                        const SizedBox(height: Spacing.sm),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: t.brandPrimary,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () => _marcarPagadaEnSalon(c),
+                            icon: const Icon(
+                                Icons.check_circle_outline,
+                                size: 16),
+                            label: const Text('Marcar como pagado'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
+              ],
             ],
           ),
         );
