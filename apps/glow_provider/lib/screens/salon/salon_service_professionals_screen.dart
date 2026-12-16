@@ -15,6 +15,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:glow_core/core/theme/tokens.dart';
+import 'package:glow_core/glow_core.dart' show mensajeHumano;
 import 'package:glow_core/services/api_service.dart';
 
 class SalonServiceProfessionalsScreen extends StatefulWidget {
@@ -143,7 +144,7 @@ class _SalonServiceProfessionalsScreenState
       if (!mounted) return;
       setState(() => _guardando.remove(professionalId));
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo guardar: $e')),
+        SnackBar(content: Text('No se pudo guardar: ${mensajeHumano(e)}')),
       );
     }
   }

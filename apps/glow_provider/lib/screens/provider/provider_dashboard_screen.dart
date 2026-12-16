@@ -1119,7 +1119,7 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo marcar la cita como pagada: $e')),
+        SnackBar(content: Text('No se pudo marcar la cita como pagada: ${mensajeHumano(e)}')),
       );
     } finally {
       if (mounted) setState(() => _loadingBookings.remove(bookingId));
