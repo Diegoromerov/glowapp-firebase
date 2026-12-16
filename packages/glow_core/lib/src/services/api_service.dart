@@ -1484,6 +1484,247 @@ class ApiService {
   }
 
   // ─────────────────────────────────────────────────────────────
+  // 👥 TRABAJADORES DEL SALÓN: comisión, adelantos y liquidaciones
+  // ─────────────────────────────────────────────────────────────
+
+  /// Configuración de trabajadores del salón (comisión %, recibe_pagos,
+  /// periodicidad de liquidación).
+  static Future<Map<String, dynamic>> fetchSalonWorkerConfig(String salonId) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .get(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/workers/config'),
+          headers: headers,
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Actualiza la comisión y/o recibe_pagos de un trabajador.
+  static Future<Map<String, dynamic>> updateSalonWorkerConfig({
+    required String salonId,
+    required int workerId,
+    double? comisionPorcentaje,
+    bool? recibePagos,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final body = <String, dynamic>{};
+    if (comisionPorcentaje != null) body['comision_porcentaje'] = comisionPorcentaje;
+    if (recibePagos != null) body['recibe_pagos'] = recibePagos;
+    final response = await http
+        .put(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/workers/$workerId/config'),
+          headers: headers,
+          body: json.encode(body),
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Cambia la periodicidad de liquidación del salón (SEMANA, QUINCENA, MES).
+  static Future<Map<String, dynamic>> updateSalonPayoutPeriod({
+    required String salonId,
+    required String periodo,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .put(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/workers/payout-period'),
+          headers: headers,
+          body: json.encode({'periodo': periodo}),
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Liquidaciones del periodo (bruto, comisión, adelantos, neto por trabajador).
+  static Future<Map<String, dynamic>> fetchSalonLiquidaciones({
+    required String salonId,
+    String? desde,
+    String? hasta,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final query = <String>[];
+    if (desde != null && desde.isNotEmpty) query.add('desde=$desde');
+    if (hasta != null && hasta.isNotEmpty) query.add('hasta=$hasta');
+    final qs = query.isEmpty ? '' : '?${query.join('&')}';
+    final response = await http
+        .get(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/workers/liquidaciones$qs'),
+          headers: headers,
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Ejecuta el pago de la liquidación a un trabajador (registra GASTO en Caja
+  /// con concepto NOMINA o COMISION según sub_rol, descuenta adelantos).
+  static Future<Map<String, dynamic>> createSalonWorkerPayout({
+    required String salonId,
+    required int workerId,
+    required String metodoPago,
+    String? periodoDesde,
+    String? periodoHasta,
+    String? descripcion,
+    String? idempotencyKey,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final body = <String, dynamic>{'metodo_pago': metodoPago};
+    if (periodoDesde != null) body['periodo_desde'] = periodoDesde;
+    if (periodoHasta != null) body['periodo_hasta'] = periodoHasta;
+    if (descripcion != null && descripcion.isNotEmpty) body['descripcion'] = descripcion;
+    if (idempotencyKey != null && idempotencyKey.isNotEmpty) {
+      body['idempotency_key'] = idempotencyKey;
+    }
+    final response = await http
+        .post(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/workers/$workerId/payouts'),
+          headers: headers,
+          body: json.encode(body),
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Lista adelantos (vouchers) de un trabajador o de todos.
+  static Future<Map<String, dynamic>> fetchSalonWorkerAdvances({
+    required String salonId,
+    int? workerId,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final query = workerId != null ? '?worker_id=$workerId' : '';
+    final response = await http
+        .get(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/workers/$workerId/advances$query'),
+          headers: headers,
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Registra un adelanto (voucher) para un trabajador. NO genera movimiento
+  /// de Caja; solo se descuenta en la liquidación final (decisión P1).
+  static Future<Map<String, dynamic>> createSalonWorkerAdvance({
+    required String salonId,
+    required int workerId,
+    required double monto,
+    required String metodoPago,
+    String? descripcion,
+    String? idempotencyKey,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final body = <String, dynamic>{
+      'monto': monto,
+      'metodo_pago': metodoPago,
+      if (descripcion != null && descripcion.isNotEmpty) 'descripcion': descripcion,
+      if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+        'idempotency_key': idempotencyKey,
+    };
+    final response = await http
+        .post(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/workers/$workerId/advances'),
+          headers: headers,
+          body: json.encode(body),
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Anula un adelanto pendiente (no descontado aún).
+  static Future<Map<String, dynamic>> annulSalonWorkerAdvance({
+    required String salonId,
+    required int advanceId,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .patch(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/workers/advances/$advanceId/anular'),
+          headers: headers,
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // 👤 VISTA DEL TRABAJADOR (solo lo propio)
+  // ─────────────────────────────────────────────────────────────
+
+  /// Agenda del trabajador autenticado (solo sus citas del salón).
+  static Future<Map<String, dynamic>> fetchMySalonAgenda(String salonId) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .get(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/me/agenda'),
+          headers: headers,
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Ganancias del trabajador autenticado: servicios del periodo actual,
+  /// adelantos y liquidaciones pasadas.
+  static Future<Map<String, dynamic>> fetchMySalonEarnings(String salonId) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .get(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/me/earnings'),
+          headers: headers,
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // 🔹 NUEVOS: Sistema de Chat y Mensajería - REQUIEREN TOKEN
   // ─────────────────────────────────────────────────────────────
 
@@ -2418,6 +2659,116 @@ class ApiService {
 
   static Future<Map<String, dynamic>> fetchOwnerSalones() async {
     final response = await get('/owner/salones');
+    return response ?? {'success': false};
+  }
+
+  // 🔹 TRABAJADORES DEL SALÓN: comisión, adelantos y liquidaciones
+  // Configuración (dueño/admin)
+  static Future<Map<String, dynamic>> fetchWorkerConfig(int salonId) async {
+    final response = await get('/salon/$salonId/workers/config');
+    return response ?? {'success': false};
+  }
+
+  static Future<Map<String, dynamic>> updateWorkerConfig(
+    int salonId,
+    int workerId, {
+    double? comisionPorcentaje,
+    bool? recibePagos,
+  }) async {
+    final body = <String, dynamic>{};
+    if (comisionPorcentaje != null) body['comision_porcentaje'] = comisionPorcentaje;
+    if (recibePagos != null) body['recibe_pagos'] = recibePagos;
+    final response = await put('/salon/$salonId/workers/$workerId/config', body);
+    return response ?? {'success': false};
+  }
+
+  static Future<Map<String, dynamic>> updatePayoutPeriod(
+    int salonId,
+    String periodo,
+  ) async {
+    final response = await put('/salon/$salonId/workers/payout-period', {
+      'periodo': periodo.toUpperCase(),
+    });
+    return response ?? {'success': false};
+  }
+
+  // Liquidaciones (dueño/admin)
+  static Future<Map<String, dynamic>> fetchLiquidaciones(
+    int salonId, {
+    String? desde,
+    String? hasta,
+  }) async {
+    final query = <String, String>{};
+    if (desde != null && desde.isNotEmpty) query['desde'] = desde;
+    if (hasta != null && hasta.isNotEmpty) query['hasta'] = hasta;
+    final qs = query.isNotEmpty ? '?${Uri(queryParameters: query).query}' : '';
+    final response = await get('/salon/$salonId/workers/liquidaciones$qs');
+    return response ?? {'success': false};
+  }
+
+  static Future<Map<String, dynamic>> createPayout(
+    int salonId,
+    int workerId, {
+    required String metodoPago,
+    String? periodoDesde,
+    String? periodoHasta,
+    String? descripcion,
+    String? idempotencyKey,
+  }) async {
+    final body = <String, dynamic>{
+      'metodo_pago': metodoPago,
+    };
+    if (periodoDesde != null) body['periodo_desde'] = periodoDesde;
+    if (periodoHasta != null) body['periodo_hasta'] = periodoHasta;
+    if (descripcion != null) body['descripcion'] = descripcion;
+    if (idempotencyKey != null) body['idempotency_key'] = idempotencyKey;
+    final response = await post('/salon/$salonId/workers/$workerId/payouts', body);
+    return response ?? {'success': false};
+  }
+
+  // Adelantos / Vouchers (dueño/admin)
+  static Future<Map<String, dynamic>> fetchAdvances(int salonId, {int? workerId}) async {
+    final query = <String, String>{};
+    if (workerId != null) query['worker_id'] = workerId.toString();
+    final qs = query.isNotEmpty ? '?${Uri(queryParameters: query).query}' : '';
+    final response = await get('/salon/$salonId/workers/advances$qs');
+    return response ?? {'success': false};
+  }
+
+  static Future<Map<String, dynamic>> createAdvance(
+    int salonId,
+    int workerId, {
+    required double monto,
+    required String metodoPago,
+    String? descripcion,
+    String? idempotencyKey,
+  }) async {
+    final body = <String, dynamic>{
+      'monto': monto,
+      'metodo_pago': metodoPago,
+    };
+    if (descripcion != null) body['descripcion'] = descripcion;
+    if (idempotencyKey != null) body['idempotency_key'] = idempotencyKey;
+    final response = await post('/salon/$salonId/workers/$workerId/advances', body);
+    return response ?? {'success': false};
+  }
+
+  static Future<Map<String, dynamic>> annulAdvance(int salonId, int advanceId) async {
+    final response = await patch('/salon/$salonId/workers/advances/$advanceId/anular', {});
+    return response ?? {'success': false};
+  }
+
+  // Vista del trabajador (solo lo propio)
+  static Future<List<Map<String, dynamic>>> fetchMyAgenda(int salonId) async {
+    final response = await get('/salon/$salonId/me/agenda');
+    if (response != null && response['success'] == true && response['data'] is List) {
+      return List<Map<String, dynamic>>.from(response['data']);
+    }
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> fetchMyEarnings(int salonId) async {
+    final response = await get('/salon/$salonId/me/earnings');
     return response ?? {'success': false};
   }
 }
