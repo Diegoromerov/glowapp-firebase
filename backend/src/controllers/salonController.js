@@ -289,6 +289,30 @@ exports.inviteMember = async (req, res) => {
 // ==========================================
 // 🤝 ACEPTAR INVITACIÓN DE SALÓN
 // ==========================================
+// Al aceptar una invitación de trabajador (EMPLEADO / PRESTADOR_INDEPENDIENTE)
+// la cuenta queda habilitada para recibir reservas de inmediato y la membresía
+// entra a las liquidaciones (recibe_pagos = TRUE). Decisión P4.
+async function habilitarTrabajadorTrasAceptar(userId, businessProfileId, subRol) {
+  const sub = String(subRol || '').toUpperCase();
+  if (!['EMPLEADO', 'PRESTADOR_INDEPENDIENTE'].includes(sub)) return;
+  try {
+    await tenantRouting.runAsSystem({ pool }, async (client) => {
+      await client.query(
+        `UPDATE usuarios SET estado_operativo = 'HABILITADO'
+          WHERE id = $1 AND COALESCE(estado_operativo, '') <> 'HABILITADO'`,
+        [userId]
+      );
+      await client.query(
+        `UPDATE memberships SET recibe_pagos = TRUE
+          WHERE business_profile_id = $1 AND user_id = $2 AND status = 'ACTIVE'`,
+        [businessProfileId, userId]
+      );
+    });
+  } catch (e) {
+    console.error('⚠️ No se pudo habilitar al trabajador tras aceptar la invitación:', e.message);
+  }
+}
+
 exports.acceptInvitation = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -305,6 +329,7 @@ exports.acceptInvitation = async (req, res) => {
 
     try {
       const accepted = await saasMembershipService.accept({ token: cleanToken, user: req.user });
+      await habilitarTrabajadorTrasAceptar(userId, accepted.business_profile_id, accepted.sub_rol || accepted.role);
       const { withBusinessProfileContext } = require('../services/salonMembership');
       const salonRows = await withBusinessProfileContext(pool, accepted.business_profile_id, userId, async (client) => {
         const { rows } = await client.query(
@@ -320,6 +345,7 @@ exports.acceptInvitation = async (req, res) => {
     }
 
     const accepted = await saasMembershipService.acceptLegacySalonInvitation({ token: cleanToken, user: req.user });
+    await habilitarTrabajadorTrasAceptar(userId, accepted.business_profile_id, accepted.sub_rol || accepted.role);
 
     console.log(`🤝 Usuario ID ${userId} aceptó invitación como ${accepted.sub_rol} en Salón ID ${accepted.salon_id}`);
 

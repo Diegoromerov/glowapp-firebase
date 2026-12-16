@@ -845,7 +845,7 @@ exports.getProviderBookings = async (req, res) => {
     // Usamos pool para queries directas si son a tablas no mapeadas (o complejas), 
     // La propiedad/operación se decide en SQL (titular o membresía operativa), no por el rol
     // global del usuario: los empleados SaaS pueden tener rol CLIENTE en auth.
-    const query = `
+    let query = `
       SELECT 
         b.id, b.booking_number, b.scheduled_at, b.estado AS status, b.payment_status, b.payment_mode, b.valor_bruto AS total_amount,
         b.comision_plataforma AS platform_commission, b.impuestos_estado AS state_tax, b.pago_neto_prestador AS provider_net_amount,
@@ -910,6 +910,31 @@ exports.getProviderBookings = async (req, res) => {
     const salonId = getActiveBookingSalonId(req);
     if (Number.isNaN(salonId)) {
       return res.status(400).json({ error: 'salon_id inválido.' });
+    }
+    // Privacidad del trabajador: EMPLEADO / PRESTADOR_INDEPENDIENTE solo ven
+    // sus propias citas (no la agenda completa del salón).
+    if (salonId) {
+      const rolRes = await runAsSystem({ pool }, (client) => client.query(
+        `SELECT CASE
+                  WHEN m.sub_rol IS NOT NULL AND m.sub_rol <> '' THEN upper(m.sub_rol)
+                  WHEN m.role = 'OWNER' THEN 'DUEÑO'
+                  WHEN m.role = 'ADMIN' THEN 'ADMINISTRADOR'
+                  WHEN m.role = 'MANAGER' THEN 'RECEPCIONISTA'
+                  ELSE 'EMPLEADO'
+                END AS sub_rol
+           FROM salones s
+           JOIN memberships m ON m.business_profile_id = s.business_profile_id
+          WHERE s.id = $1 AND m.user_id = $2 AND m.status = 'ACTIVE'
+          LIMIT 1`,
+        [salonId, req.user.id]
+      ));
+      const subRol = String(rolRes.rows[0]?.sub_rol || '').toUpperCase();
+      if (subRol === 'EMPLEADO' || subRol === 'PRESTADOR_INDEPENDIENTE') {
+        query = query.replace(
+          'ORDER BY b.scheduled_at ASC;',
+          'AND b.provider_id = $1\n      ORDER BY b.scheduled_at ASC;'
+        );
+      }
     }
     const result = await runAsSystem({ pool }, (client) => client.query(query, [req.user.id, salonId]));
     

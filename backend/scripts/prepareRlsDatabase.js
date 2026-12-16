@@ -184,6 +184,7 @@ const MIGRACIONES_BASE_NUEVA = [
   '220_fix_auth_lookup_email_verificado.sql',
   '221_salon_booking_flow.sql',
   '222_booking_provider_user_reference.sql',
+  '223_salon_workers_payouts.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -369,6 +370,7 @@ const MIGRACIONES_ARRANQUE = [
   '219_fix_login_reject_inactive.sql',
   '221_salon_booking_flow.sql',
   '222_booking_provider_user_reference.sql',
+  '223_salon_workers_payouts.sql',
 ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {

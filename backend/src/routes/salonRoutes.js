@@ -12,6 +12,7 @@ const {
 } = require('../controllers/salonController');
 const { getSalonProfile, updateSalonProfile } = require('../controllers/salonProfileController');
 const salonBookingController = require('../controllers/salonBookingController');
+const salonWorkersController = require('../controllers/salonWorkersController');
 const { authMiddleware } = require('../middleware/auth');
 const { requireSalonEntitlement } = require('../middleware/salonEntitlement');
 const {
@@ -254,4 +255,78 @@ router.put(
   requireSalonRole(...ROLES_CAJA_REGISTRO),
   requireSalonEntitlement('RECIPES'),
   putInsumosServicio
+);
+
+// ── Trabajadores: comisión, adelantos y liquidación ─────────────────────────
+// Configuración y liquidación: solo dueño/administrador.
+// Vista del trabajador (me/*): cualquier miembro; el controlador filtra por
+// req.user.id (solo su agenda y sus propias ganancias).
+const ROLES_TRABAJADOR_VISTA = [
+  SUB_ROLES.DUENO,
+  SUB_ROLES.ADMINISTRADOR,
+  SUB_ROLES.PRESTADOR_INDEPENDIENTE,
+  SUB_ROLES.EMPLEADO,
+  SUB_ROLES.RECEPCIONISTA,
+];
+
+router.get(
+  '/:salonId/workers/config',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonWorkersController.getConfig
+);
+router.put(
+  '/:salonId/workers/payout-period',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonWorkersController.updatePayoutPeriod
+);
+router.put(
+  '/:salonId/workers/:workerId/config',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonWorkersController.updateWorkerConfig
+);
+router.get(
+  '/:salonId/workers/liquidaciones',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonWorkersController.getLiquidaciones
+);
+router.post(
+  '/:salonId/workers/:workerId/payouts',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonWorkersController.createPayout
+);
+router.get(
+  '/:salonId/workers/:workerId/advances',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonWorkersController.listAdvances
+);
+router.post(
+  '/:salonId/workers/:workerId/advances',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonWorkersController.createAdvance
+);
+router.patch(
+  '/:salonId/workers/advances/:advanceId/anular',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonWorkersController.annulAdvance
+);
+
+router.get(
+  '/:salonId/me/agenda',
+  authMiddleware,
+  requireSalonRole(...ROLES_TRABAJADOR_VISTA),
+  salonWorkersController.myAgenda
+);
+router.get(
+  '/:salonId/me/earnings',
+  authMiddleware,
+  requireSalonRole(...ROLES_TRABAJADOR_VISTA),
+  salonWorkersController.myEarnings
 );
