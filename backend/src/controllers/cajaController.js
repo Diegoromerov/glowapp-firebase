@@ -363,4 +363,4 @@ function crearControladorCaja(db = pool) {
   return { resumen, movimientos, registrar, constancia };
 }
 
-module.exports = { ...crearControladorCaja(), crearControladorCaja };
+module.exports = { ...crearControladorCaja(), crearControladorCaja, nuevaConstancia };

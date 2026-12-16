@@ -87,6 +87,7 @@ async function processAbandonedBookings() {
         WHERE b.business_profile_id IS NOT NULL
           AND b.estado = 'PENDIENTE_PAGO'
           AND COALESCE(b.payment_status, '') <> 'paid'
+          AND COALESCE(b.payment_mode, 'GATEWAY') <> 'AT_SALON'
           AND b.scheduled_at > NOW()
           AND COALESCE(b.productos_adicionales->>'primary_booking_id', b.id::text) = b.id::text
           AND b.created_at < NOW() - INTERVAL '2 hours'

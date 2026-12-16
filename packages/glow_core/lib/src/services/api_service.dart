@@ -1353,6 +1353,137 @@ class ApiService {
   }
 
   // ─────────────────────────────────────────────────────────────
+  // RESERVA DE SALÓN (cliente) — flujo paralelo al de prestadores.
+  // El servicio se paga en el punto físico: no hay Wompi para el servicio.
+  // ─────────────────────────────────────────────────────────────
+
+  /// Profesionales activos del salón (incluye al dueño) que pueden prestar
+  /// [serviceId]. Si el servicio no tiene configuración, devuelve todos los
+  /// profesionales activos del salón.
+  static Future<Map<String, dynamic>> fetchSalonProfessionals(
+    String salonId, {
+    String? serviceId,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final query = (serviceId != null && serviceId.isNotEmpty)
+        ? '?service_id=${Uri.encodeQueryComponent(serviceId)}'
+        : '';
+    final response = await http
+        .get(
+          Uri.parse('$_baseUrl$_apiPath/salons/$salonId/professionals$query'),
+          headers: headers,
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Crea la reserva de salón con pago pendiente en el punto físico
+  /// (`payment_mode='AT_SALON'`, `estado='CONFIRMADA'`). El backend fija la
+  /// dirección del salón: el cliente no la envía.
+  static Future<Map<String, dynamic>> createSalonBooking({
+    required String professionalId,
+    required String salonId,
+    required List<String> serviceIds,
+    required String scheduledAt,
+    String? notes,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .post(
+          Uri.parse('$_baseUrl$_apiPath/bookings/salon'),
+          headers: headers,
+          body: json.encode({
+            'provider_id': professionalId,
+            'salon_id': salonId,
+            'service_ids': serviceIds,
+            'scheduled_at': scheduledAt,
+            if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+          }),
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    final quotaError = parseSaasQuotaExceeded(response.body);
+    if (quotaError != null) throw quotaError;
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Marca como pagada una cita de salón (cobro en el punto físico) y registra
+  /// el ingreso en Caja. Solo propietario/administrador/recepción.
+  static Future<Map<String, dynamic>> payBookingAtSalon({
+    required String salonId,
+    required String bookingId,
+    String metodoPago = 'EFECTIVO',
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .patch(
+          Uri.parse(
+              '$_baseUrl$_apiPath/salon/$salonId/bookings/$bookingId/pay-at-salon'),
+          headers: headers,
+          body: json.encode({'metodo_pago': metodoPago}),
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Configuración de servicios que presta cada profesional del salón
+  /// (pantalla Equipo → profesional → servicios).
+  static Future<Map<String, dynamic>> fetchServiceProfessionals(String salonId) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .get(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/service-professionals'),
+          headers: headers,
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Reemplaza los servicios que presta un profesional del salón.
+  static Future<Map<String, dynamic>> saveProfessionalServices({
+    required String salonId,
+    required int professionalId,
+    required List<String> serviceIds,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .put(
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/service-professionals'),
+          headers: headers,
+          body: json.encode({
+            'professional_id': professionalId,
+            'service_ids': serviceIds,
+          }),
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // 🔹 NUEVOS: Sistema de Chat y Mensajería - REQUIEREN TOKEN
   // ─────────────────────────────────────────────────────────────
 

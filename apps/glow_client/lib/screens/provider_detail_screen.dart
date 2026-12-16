@@ -534,7 +534,14 @@ class _ProviderDetailScreenState extends State<ProviderDetailScreen> {
     }
     if (!await AuthGate.requerir(context, accion: 'reservar una cita')) return;
     if (!context.mounted) return;
-    Navigator.pushNamed(context, '/booking', arguments: argumentos);
+    // Un salón abre el flujo de reserva de salón (paralelo al de prestadores):
+    // profesional + dirección fija + pago en punto físico + productos GlowApp.
+    final esSalon = (provider is Map &&
+            (provider['is_salon'] == true ||
+                provider['is_salon']?.toString().toLowerCase() == 'true')) ||
+        widget.esSalonInicial == true;
+    Navigator.pushNamed(context, esSalon ? '/salon-booking' : '/booking',
+        arguments: argumentos);
   }
 
   Map<String, dynamic>? details;

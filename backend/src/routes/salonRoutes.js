@@ -11,6 +11,7 @@ const {
   removeMember,
 } = require('../controllers/salonController');
 const { getSalonProfile, updateSalonProfile } = require('../controllers/salonProfileController');
+const salonBookingController = require('../controllers/salonBookingController');
 const { authMiddleware } = require('../middleware/auth');
 const { requireSalonEntitlement } = require('../middleware/salonEntitlement');
 const {
@@ -137,6 +138,30 @@ router.get(
   requireSalonRole(...ROLES_CAJA_LECTURA),
   requireSalonEntitlement(['POS_INTEGRATION', 'POS_RECEIPTS_ONLY']),
   getCajaConstancia
+);
+
+// ── Reserva de salón (flujo cliente) — pago en punto físico y configuración ──
+// Marcar una cita AT_SALON como pagada: pasa a payment_status='paid' y registra
+// el ingreso en caja_movimientos (la Caja lo reconoce como pago).
+router.patch(
+  '/:salonId/bookings/:bookingId/pay-at-salon',
+  authMiddleware,
+  requireSalonRole(...ROLES_CAJA_REGISTRO),
+  salonBookingController.payBookingAtSalon
+);
+
+// Servicios que presta cada profesional del salón (configuración del salón).
+router.get(
+  '/:salonId/service-professionals',
+  authMiddleware,
+  requireSalonRole(...ROLES_CAJA_LECTURA),
+  salonBookingController.getServiceProfessionals
+);
+router.put(
+  '/:salonId/service-professionals',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonBookingController.putProfessionalServices
 );
 
 // ── Inventario y alquileres (E-06, D-GL-027) ─────────────────────────────────

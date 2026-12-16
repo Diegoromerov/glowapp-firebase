@@ -6,11 +6,18 @@ const { authMiddleware } = require('../middleware/auth');
 const { requireEmailVerified } = require('../middleware/requireEmailVerified');
 const pilaCheck = require('../middleware/pilaCheck');
 const bookingController = require('../controllers/bookingController');
+const salonBookingController = require('../controllers/salonBookingController');
 const tipController = require('../controllers/tipController');
 const creditController = require('../controllers/creditController');
 
 // 🔹 CREAR RESERVA
 router.post('/bookings', authMiddleware, requireEmailVerified, bookingController.createBooking);
+
+// 🔹 FLUJO DE SALÓN (lado cliente) — paralelo al de proveedores.
+// Profesionales activos del salón (opcionalmente filtrados por servicio).
+router.get('/salons/:salonId/professionals', authMiddleware, salonBookingController.listSalonProfessionals);
+// Reserva de salón con pago en el punto físico (sin Wompi para el servicio).
+router.post('/bookings/salon', authMiddleware, requireEmailVerified, salonBookingController.createSalonBooking);
 
 // 🔹 PANEL DE PRESTADOR: OBTENER CITAS
 router.get('/bookings/provider', authMiddleware, pilaCheck, bookingController.getProviderBookings);

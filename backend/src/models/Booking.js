@@ -108,6 +108,14 @@ const Booking = sequelize.define('Booking', {
     allowNull: true,
     field: 'payment_status'
   },
+  // Migración 221: GATEWAY (cobro por pasarela, flujo de prestadores) o
+  // AT_SALON (reserva ejecutada con pago pendiente en el punto físico).
+  payment_mode: {
+    type: DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: 'GATEWAY',
+    field: 'payment_mode'
+  },
   pin_verificacion: {
     type: DataTypes.STRING(10),
     allowNull: true,

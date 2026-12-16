@@ -43,6 +43,7 @@ import 'screens/programa_puntos_screen.dart';
 import 'screens/glowstore_orders_screen.dart';
 import 'screens/biometric_history_screen.dart';
 import 'screens/booking_screen.dart';
+import 'screens/salon_booking_screen.dart';
 import 'screens/booking_tracking_screen.dart';
 import 'screens/habeas_data_screen.dart';
 import 'screens/faq_screen.dart';
@@ -565,6 +566,26 @@ class GlowClientApp extends ConsumerWidget {
                 initialNotes: args?['initialNotes']?.toString(),
                 initialAddress: args?['initialAddress']?.toString(),
                 preselectedProductId: args?['preselectedProductId']?.toString(),
+                salonId: args?['salonId']?.toString(),
+                salons: ((args?['salons'] as List?) ?? const [])
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList(),
+              ),
+            );
+          case '/salon-booking':
+            // Flujo paralelo para salones (pago en punto físico, profesional,
+            // dirección fija y productos GlowApp con pasarela).
+            final args = settings.arguments as Map<String, dynamic>?;
+            return MaterialPageRoute(
+              builder: (_) => SalonBookingScreen(
+                providerId: (args?['providerId'] ?? '').toString(),
+                providerName: (args?['providerName'] ?? 'Salón').toString(),
+                services: ((args?['services'] as List?) ?? const [])
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList(),
+                initialServiceId: args?['initialServiceId']?.toString(),
                 salonId: args?['salonId']?.toString(),
                 salons: ((args?['salons'] as List?) ?? const [])
                     .whereType<Map>()

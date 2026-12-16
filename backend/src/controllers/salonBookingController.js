@@ -1,0 +1,799 @@
+// backend/src/controllers/salonBookingController.js
+//
+// Flujo de reserva para SALONES (lado cliente) — paralelo al flujo de
+// proveedores, que NO se modifica. Reglas acordadas (docs/.hermes/plans):
+//
+//  * El cliente elige profesional (incluido el dueño) y el horario se calcula
+//    como intersección `salones.horario_atencion` ∩ `perfiles_prestador.weekly_schedule`
+//    del profesional (la misma lógica de `bookingCalendar.js`).
+//  * `salon_service_professionals` configura qué servicios presta cada
+//    profesional. Sin filas activas para un servicio, aplican todos los
+//    profesionales activos del salón (fallback acordado).
+//  * El servicio se paga en el punto físico: la reserva nace CONFIRMADA con
+//    `payment_status='pending_at_salon'` y `payment_mode='AT_SALON'`, sin Wompi.
+//  * Cuando el propietario (o recepción) la marca como pagada, la cita pasa a
+//    `payment_status='paid'` y se registra el ingreso en `caja_movimientos`
+//    para que la Caja lo reconozca como pago.
+//  * La dirección es la del salón (solo lectura para el cliente): el backend la
+//    fija en `service_address`.
+
+'use strict';
+
+const crypto = require('crypto');
+const { pool, systemPool } = require('../config/db');
+const { runAsSystem } = require('../config/tenantRouting');
+const { dedupeServiceIds, missingServiceIds } = require('../utils/serviceSelection');
+const {
+  getColombiaDayRange,
+  getColombiaSchedule,
+  intersectColombiaSchedules,
+  isWithinColombiaSchedule,
+} = require('../utils/bookingCalendar');
+const { evaluarElegibilidadReserva, salonVisibleEnMarketplace } = require('../utils/bookingEligibility');
+const { discriminarIva } = require('../utils/iva');
+const { bookingOriginForAudience } = require('../utils/bookingOrigin');
+const { nuevaConstancia } = require('./cajaController');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const METODOS_CAJA = new Set(['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'NEQUI', 'DAVIPLATA', 'OTRO']);
+
+function enteroPositivo(valor, max = 2147483647) {
+  const texto = String(valor ?? '').trim();
+  if (!/^\d+$/.test(texto)) return null;
+  const n = Number(texto);
+  return Number.isSafeInteger(n) && n > 0 && n <= max ? n : null;
+}
+
+function crearSalonBookingController(deps = {}) {
+  const dbPool = deps.pool || pool;
+  const sysPool = deps.systemPool || systemPool;
+  const conSistema = deps.runAsSystem
+    || ((fn) => runAsSystem({ pool: dbPool, systemPool: sysPool }, fn));
+  const notificar = deps.notifyProviderNewBooking || (async (providerId, mensaje) => {
+    const { notifyProviderNewBooking } = require('../services/websocketService');
+    return notifyProviderNewBooking(providerId, mensaje);
+  });
+
+  /** Profesionales activos (elegibles) del salón. Incluye al dueño. */
+  async function cargarProfesionalesElegibles(client, salonId) {
+    const res = await client.query(
+      `SELECT DISTINCT u.id, u.nombre, u.foto_url,
+              u.is_active AS usuario_activo, u.estado_operativo,
+              p.business_name, p.is_active AS perfil_activo, p.estatus_verificacion,
+              (u.id = s.id_dueno) AS es_dueno
+         FROM salones s
+         JOIN usuarios u ON (
+           u.id = s.id_dueno
+           OR EXISTS (
+             SELECT 1 FROM memberships m
+              WHERE m.business_profile_id = s.business_profile_id
+                AND m.user_id = u.id
+                AND m.status = 'ACTIVE'
+           )
+         )
+         LEFT JOIN perfiles_prestador p ON p.id = u.id
+        WHERE s.id = $1
+        ORDER BY u.id`,
+      [salonId]
+    );
+    return (res.rows || [])
+      .map((row) => ({
+        row,
+        elegibilidad: evaluarElegibilidadReserva({
+          is_active: row.usuario_activo === true,
+          estado_operativo: row.estado_operativo,
+          estatus_verificacion: row.estatus_verificacion,
+        }),
+      }))
+      .filter((item) => item.elegibilidad.permitido)
+      .map(({ row }) => ({
+        id: Number(row.id),
+        nombre: (row.business_name && String(row.business_name).trim()) || row.nombre || 'Profesional',
+        avatar_url: row.foto_url || null,
+        es_dueno: row.es_dueno === true,
+      }));
+  }
+
+  // ── Cliente: profesionales del salón (filtrados por servicio) ──────────────
+  async function listSalonProfessionals(req, res) {
+    try {
+      const salonId = enteroPositivo(req.params.salonId);
+      if (!salonId) {
+        return res.status(400).json({ success: false, error: 'salon_id inválido' });
+      }
+      const serviceId = String(req.query.service_id || '').trim() || null;
+      if (serviceId && !UUID_RE.test(serviceId)) {
+        return res.status(400).json({ success: false, error: 'service_id inválido' });
+      }
+
+      const result = await conSistema(async (client) => {
+        const salonRes = await client.query(
+          `SELECT s.id, s.nombre_salon, s.direccion, s.ciudad, s.business_profile_id,
+                  s.location_enabled, s.location_public,
+                  UPPER(COALESCE(NULLIF(bp.saas_plan, ''), NULLIF(s.plan_saas, ''), 'FREEMIUM')) AS plan_saas
+             FROM salones s
+             LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
+            WHERE s.id = $1`,
+          [salonId]
+        );
+        const salon = salonRes.rows[0];
+        if (!salon) {
+          return { status: 404, body: { success: false, code: 'SALON_NOT_FOUND', error: 'No encontramos el salón.' } };
+        }
+        if (!salonVisibleEnMarketplace(salon)) {
+          return { status: 404, body: { success: false, code: 'SALON_NOT_PUBLIC', error: 'No encontramos el prestador seleccionado.' } };
+        }
+
+        let profesionales = await cargarProfesionalesElegibles(client, salonId);
+
+        if (serviceId) {
+          const mapRes = await client.query(
+            `SELECT professional_id, activo
+               FROM salon_service_professionals
+              WHERE salon_id = $1 AND service_id = $2`,
+            [salonId, serviceId]
+          );
+          const activos = (mapRes.rows || []).filter((r) => r.activo !== false);
+          if (activos.length > 0) {
+            const permitidos = new Set(activos.map((r) => Number(r.professional_id)));
+            profesionales = profesionales.filter((p) => permitidos.has(p.id));
+          }
+        }
+
+        return {
+          status: 200,
+          body: {
+            success: true,
+            salon: {
+              id: Number(salon.id),
+              name: salon.nombre_salon,
+              address: salon.direccion,
+              city: salon.ciudad,
+            },
+            professionals: profesionales,
+          },
+        };
+      });
+
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR listSalonProfessionals:', error.message);
+      return res.status(500).json({ success: false, error: 'No se pudieron cargar los profesionales del salón.' });
+    }
+  }
+
+  // ── Cliente: crear reserva con pago en punto físico ────────────────────────
+  async function createSalonBooking(req, res) {
+    try {
+      const clientId = req.user.id;
+      const body = req.body || {};
+
+      const providerId = enteroPositivo(body.provider_id ?? body.professional_id);
+      if (!providerId) {
+        return res.status(400).json({ success: false, code: 'BOOKING_PROVIDER_INVALID', error: 'provider_id inválido' });
+      }
+      const salonId = enteroPositivo(body.salon_id ?? body.salonId);
+      if (!salonId) {
+        return res.status(400).json({ success: false, code: 'BOOKING_SALON_INVALID', error: 'salon_id inválido' });
+      }
+      const rawIds = Array.isArray(body.service_ids)
+        ? body.service_ids
+        : String(body.service_ids ?? body.service_id ?? '').split(',');
+      const idsPedidos = dedupeServiceIds(rawIds);
+      if (idsPedidos.length === 0 || !body.scheduled_at) {
+        return res.status(400).json({
+          success: false,
+          code: 'BOOKING_FIELDS_MISSING',
+          error: 'Faltan campos requeridos o formato inválido para service_ids',
+        });
+      }
+      const newStart = new Date(body.scheduled_at);
+      if (Number.isNaN(newStart.getTime())) {
+        return res.status(400).json({ success: false, code: 'BOOKING_DATETIME_INVALID', error: 'Fecha de reserva inválida.' });
+      }
+
+      const bookingDay = getColombiaDayRange(newStart);
+      if (!bookingDay) {
+        return res.status(400).json({ success: false, code: 'BOOKING_DATETIME_INVALID', error: 'Fecha de reserva inválida.' });
+      }
+
+      const result = await conSistema(async (client) => {
+        // 1. Profesional elegible (misma regla que el flujo de proveedores).
+        const profRes = await client.query(
+          `SELECT u.id, u.is_active, u.estado_operativo, p.estatus_verificacion
+             FROM usuarios u
+             LEFT JOIN perfiles_prestador p ON p.id = u.id
+            WHERE u.id = $1`,
+          [providerId]
+        );
+        const prof = profRes.rows[0] || null;
+        const elegibilidad = evaluarElegibilidadReserva(prof);
+        if (!elegibilidad.permitido) {
+          return {
+            status: elegibilidad.status,
+            body: { success: false, code: elegibilidad.code, error: elegibilidad.error },
+          };
+        }
+
+        // 2. Salón + puerta de publicación del marketplace para clientes.
+        const salonRes = await client.query(
+          `SELECT s.id, s.id_dueno, s.nombre_salon, s.direccion, s.ciudad, s.business_profile_id,
+                  s.location_enabled, s.location_public, bp.provider_id AS bp_provider_id,
+                  UPPER(COALESCE(NULLIF(bp.saas_plan, ''), NULLIF(s.plan_saas, ''), 'FREEMIUM')) AS plan_saas
+             FROM salones s
+             LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
+            WHERE s.id = $1`,
+          [salonId]
+        );
+        const salon = salonRes.rows[0];
+        if (!salon) {
+          return { status: 404, body: { success: false, code: 'BOOKING_SALON_NOT_FOUND', error: 'La sede no existe.' } };
+        }
+        if (req.appAudience === 'client' && !salonVisibleEnMarketplace(salon)) {
+          return { status: 404, body: { success: false, code: 'SALON_NOT_PUBLIC', error: 'No encontramos el prestador seleccionado.' } };
+        }
+
+        // 3. El profesional debe pertenecer al salón (miembro ACTIVO, dueño o
+        //    titular del perfil de negocio).
+        const perteneceRes = await client.query(
+          `SELECT 1
+             FROM (SELECT CAST($1 AS integer) AS professional_id,
+                          CAST($2 AS text) AS business_profile_id,
+                          CAST($3 AS integer) AS id_dueno) q
+            WHERE q.professional_id = q.id_dueno
+               OR (q.business_profile_id IS NOT NULL AND EXISTS (
+                     SELECT 1 FROM memberships m
+                      WHERE m.business_profile_id = q.business_profile_id
+                        AND m.user_id = q.professional_id
+                        AND m.status = 'ACTIVE'))
+               OR (q.business_profile_id IS NOT NULL AND EXISTS (
+                     SELECT 1 FROM business_profiles bp
+                      WHERE bp.id = q.business_profile_id
+                        AND bp.provider_id = q.professional_id))`,
+          [providerId, salon.business_profile_id, salon.id_dueno]
+        );
+        if (!perteneceRes.rows.length) {
+          return {
+            status: 403,
+            body: {
+              success: false,
+              code: 'BOOKING_PROFESSIONAL_NOT_IN_SALON',
+              error: 'El profesional seleccionado no pertenece a este salón.',
+            },
+          };
+        }
+
+        // 4. Servicios activos de la sede.
+        const svcRes = await client.query(
+          `SELECT id, provider_id, business_profile_id, salon_id, name, price, duration_minutes, category
+             FROM services
+            WHERE id = ANY($1::uuid[])
+              AND is_active = true
+              AND (salon_id = $2 OR (salon_id IS NULL AND business_profile_id = $3))`,
+          [idsPedidos, salonId, salon.business_profile_id]
+        );
+        const services = svcRes.rows || [];
+        const faltantes = missingServiceIds(idsPedidos, services);
+        if (faltantes.length > 0) {
+          return {
+            status: 404,
+            body: {
+              success: false,
+              code: 'SERVICES_NOT_FOUND',
+              error: 'Uno o más servicios no fueron encontrados',
+              missing_service_ids: faltantes,
+            },
+          };
+        }
+        if (services.some((s) => s.business_profile_id && salon.business_profile_id
+          && String(s.business_profile_id) !== String(salon.business_profile_id))) {
+          return {
+            status: 400,
+            body: { success: false, code: 'BOOKING_SCOPE_MISMATCH', error: 'El servicio no pertenece a la sede seleccionada.' },
+          };
+        }
+        const porId = new Map(services.map((s) => [String(s.id), s]));
+        const orderedServices = idsPedidos.map((id) => porId.get(id));
+
+        // 5. El profesional debe prestar cada servicio (si hay configuración).
+        //    Sin filas activas para un servicio → todos los profesionales activos.
+        const mapRes = await client.query(
+          `SELECT service_id, professional_id, activo
+             FROM salon_service_professionals
+            WHERE salon_id = $1 AND service_id = ANY($2::uuid[])`,
+          [salonId, idsPedidos]
+        );
+        for (const svc of orderedServices) {
+          const activos = (mapRes.rows || []).filter(
+            (r) => String(r.service_id) === String(svc.id) && r.activo !== false
+          );
+          if (activos.length > 0 && !activos.some((r) => Number(r.professional_id) === providerId)) {
+            return {
+              status: 403,
+              body: {
+                success: false,
+                code: 'BOOKING_SERVICE_NOT_FOR_PROFESSIONAL',
+                error: 'El profesional seleccionado no presta uno de los servicios elegidos.',
+              },
+            };
+          }
+        }
+
+        // 6. Condición tributaria del negocio que factura (la del salón, no la
+        //    del cliente): titular del perfil de negocio o dueño de la sede.
+        const fiscalId = Number(salon.bp_provider_id || salon.id_dueno || providerId);
+        const fiscalRes = await client.query(
+          'SELECT responsable_iva, tarifa_iva FROM usuarios WHERE id = $1',
+          [fiscalId]
+        );
+        const responsableIva = fiscalRes.rows.length > 0 && fiscalRes.rows[0].responsable_iva === true;
+        const tarifaIvaAplicada = responsableIva ? Number(fiscalRes.rows[0].tarifa_iva ?? 0.19) : 0;
+
+        const totalServicesPrice = orderedServices.reduce((sum, s) => sum + parseFloat(s.price), 0);
+        const totalDurationMinutes = orderedServices.reduce(
+          (sum, s) => sum + parseInt(s.duration_minutes, 10),
+          0
+        );
+        const { subtotalBase, ivaValor } = discriminarIva(totalServicesPrice, tarifaIvaAplicada);
+
+        // 7. Horario: intersección horario del salón ∩ horario del profesional.
+        const newEnd = new Date(newStart.getTime() + totalDurationMinutes * 60 * 1000);
+        if (newStart.getTime() <= Date.now()) {
+          return { status: 400, body: { success: false, code: 'BOOKING_DATETIME_PAST', error: 'Selecciona una fecha y hora futura.' } };
+        }
+
+        await client.query(
+          'SELECT pg_advisory_xact_lock($1, hashtext($2))',
+          [providerId, bookingDay.localDate]
+        );
+
+        const hoursRes = await client.query(
+          `SELECT p.active_start_hour, p.active_end_hour, p.weekly_schedule, s.horario_atencion
+             FROM (SELECT CAST($1 AS integer) AS provider_id, CAST($2 AS integer) AS salon_id) requested
+             LEFT JOIN perfiles_prestador p ON p.id = requested.provider_id
+             LEFT JOIN salones s ON s.id = requested.salon_id`,
+          [providerId, salonId]
+        );
+        const hours = hoursRes.rows[0] || {};
+        const providerSchedule = getColombiaSchedule({
+          date: bookingDay.localDate,
+          weeklySchedule: hours.weekly_schedule,
+          activeStartHour: hours.active_start_hour,
+          activeEndHour: hours.active_end_hour,
+        });
+        const schedule = intersectColombiaSchedules(providerSchedule, hours.horario_atencion, bookingDay.localDate);
+        if (!isWithinColombiaSchedule({
+          scheduledAt: newStart,
+          durationMinutes: totalDurationMinutes,
+          schedule,
+        })) {
+          return {
+            status: 409,
+            body: {
+              success: false,
+              code: 'BOOKING_SLOT_INVALID',
+              error: 'El horario ya no está disponible o está fuera del horario del salón o del profesional.',
+            },
+          };
+        }
+
+        // 8. Idempotencia por doble toque (misma cita, últimos 2 minutos).
+        const dupRes = await client.query(
+          `SELECT b.id
+             FROM bookings b
+            WHERE b.client_id = $1
+              AND b.provider_id = $2
+              AND b.salon_id = $3
+              AND b.scheduled_at = $4
+              AND b.payment_mode = 'AT_SALON'
+              AND b.estado <> 'CANCELADA'
+              AND COALESCE(b.productos_adicionales->>'is_primary', 'true') = 'true'
+              AND b.created_at > now() - interval '2 minutes'
+            LIMIT 1`,
+          [clientId, providerId, salonId, newStart]
+        );
+        if (dupRes.rows.length > 0) {
+          return { status: 200, body: { success: true, booking_id: dupRes.rows[0].id, idempotente: true } };
+        }
+
+        // 9. Solape con otras citas activas del profesional.
+        const existentes = await client.query(
+          `SELECT b.scheduled_at, COALESCE(s.duration_minutes, 60) AS duration_minutes
+             FROM bookings b
+             LEFT JOIN services s ON s.id = b.service_id
+            WHERE b.provider_id = $1
+              AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+              AND b.scheduled_at >= $2
+              AND b.scheduled_at < $3`,
+          [providerId, bookingDay.start, bookingDay.endExclusive]
+        );
+        const solapa = (existentes.rows || []).some((booking) => {
+          const inicio = new Date(booking.scheduled_at);
+          const fin = new Date(inicio.getTime() + Number(booking.duration_minutes || 60) * 60_000);
+          return newStart.getTime() < fin.getTime() && newEnd.getTime() > inicio.getTime();
+        });
+        if (solapa) {
+          return {
+            status: 409,
+            body: {
+              success: false,
+              code: 'BOOKING_SLOT_TAKEN',
+              error: 'El horario seleccionado ya está reservado o entra en conflicto con otra cita.',
+            },
+          };
+        }
+
+        // 10. Crear las citas del grupo (una por servicio, consecutivas).
+        const pin = crypto.randomInt(1000, 10000).toString();
+        const generatedIds = orderedServices.map(() => crypto.randomUUID());
+        const direccionSalon = [salon.direccion, salon.ciudad].filter(Boolean).join(', ') || null;
+        const origin = bookingOriginForAudience(req.appAudience);
+        const createdBookings = [];
+        let cursor = new Date(newStart);
+
+        for (let i = 0; i < orderedServices.length; i++) {
+          const svc = orderedServices[i];
+          const id = generatedIds[i];
+          const isPrimary = i === 0;
+          const metadata = {
+            products: [],
+            booking_origin: origin,
+            payment_mode: 'AT_SALON',
+            linked_booking_ids: generatedIds.filter((x) => x !== id),
+            is_primary: isPrimary,
+            primary_booking_id: generatedIds[0],
+            group_position: i,
+          };
+          const ins = await client.query(
+            `INSERT INTO bookings
+               (id, client_id, provider_id, service_id, business_profile_id, salon_id, scheduled_at,
+                valor_bruto, tarifa_reserva, subtotal_base, iva_valor, tarifa_iva_aplicada,
+                service_address, notes, estado, payment_status, payment_mode, pin_verificacion,
+                productos_adicionales)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10, $11, $12, $13,
+                     'CONFIRMADA', 'pending_at_salon', 'AT_SALON', $14, $15::jsonb)
+             RETURNING id, scheduled_at, estado, payment_status, payment_mode, valor_bruto, pin_verificacion`,
+            [
+              id, clientId, providerId, svc.id,
+              svc.business_profile_id || salon.business_profile_id || null,
+              salonId, cursor,
+              isPrimary ? totalServicesPrice : 0,
+              isPrimary ? subtotalBase : null,
+              isPrimary ? ivaValor : null,
+              isPrimary ? tarifaIvaAplicada : null,
+              direccionSalon,
+              body.notes ? String(body.notes) : null,
+              pin,
+              JSON.stringify(metadata),
+            ]
+          );
+          createdBookings.push(ins.rows[0]);
+          cursor = new Date(cursor.getTime() + parseInt(svc.duration_minutes, 10) * 60 * 1000);
+        }
+
+        return {
+          status: 201,
+          body: {
+            success: true,
+            message: 'Reserva confirmada. El pago del servicio se realiza en el salón.',
+            booking_id: generatedIds[0],
+            pin_verificacion: pin,
+            booking: createdBookings[0],
+            bookings: createdBookings,
+          },
+          notify: { providerId, ownerId: Number(salon.id_dueno) },
+        };
+      });
+
+      if (result.status === 201 && result.notify) {
+        try {
+          const mensaje = '¡Tienes una nueva reserva en GlowApp! Alerta auditiva: GlowApp';
+          await notificar(result.notify.providerId, mensaje);
+          if (result.notify.ownerId && result.notify.ownerId !== result.notify.providerId) {
+            await notificar(result.notify.ownerId, mensaje);
+          }
+        } catch (notifyErr) {
+          console.error('⚠️ Error al notificar al salón de nueva cita:', notifyErr.message);
+        }
+      }
+
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR EN /api/bookings/salon:', { message: error.message, code: error.code });
+      return res.status(500).json({ success: false, error: 'Error al crear la reserva' });
+    }
+  }
+
+  // ── Salón: marcar cita pagada en el punto físico → ingreso en Caja ─────────
+  async function payBookingAtSalon(req, res) {
+    try {
+      const salonId = enteroPositivo(req.salonId ?? req.params.salonId);
+      const bookingId = String(req.params.bookingId ?? req.params.id ?? '').trim();
+      if (!salonId) {
+        return res.status(400).json({ success: false, error: 'salon_id inválido' });
+      }
+      if (!UUID_RE.test(bookingId)) {
+        return res.status(400).json({ success: false, error: 'Identificador de cita inválido' });
+      }
+      const metodoPago = String((req.body && req.body.metodo_pago) || 'EFECTIVO').trim().toUpperCase();
+      if (!METODOS_CAJA.has(metodoPago)) {
+        return res.status(400).json({ success: false, error: 'metodo_pago no válido.', validos: [...METODOS_CAJA] });
+      }
+
+      const result = await conSistema(async (client) => {
+        const bRes = await client.query(
+          `SELECT b.id, b.provider_id, b.salon_id, b.business_profile_id, b.valor_bruto,
+                  b.estado, b.payment_mode, b.payment_status, b.service_id, b.scheduled_at,
+                  s.name AS service_name
+             FROM bookings b
+             LEFT JOIN services s ON s.id = b.service_id
+            WHERE b.id = $1 AND b.salon_id = $2`,
+          [bookingId, salonId]
+        );
+        const booking = bRes.rows[0];
+        if (!booking) {
+          return { status: 404, body: { success: false, code: 'BOOKING_NOT_FOUND', error: 'Cita no encontrada en este salón.' } };
+        }
+        if (String(booking.payment_mode || 'GATEWAY') !== 'AT_SALON') {
+          return {
+            status: 409,
+            body: { success: false, code: 'BOOKING_NOT_AT_SALON', error: 'Esta cita no se cobra en el salón.' },
+          };
+        }
+        if (booking.estado === 'CANCELADA') {
+          return { status: 409, body: { success: false, code: 'BOOKING_CANCELLED', error: 'La cita está cancelada.' } };
+        }
+        if (booking.payment_status === 'paid') {
+          return {
+            status: 200,
+            body: { success: true, booking_id: booking.id, payment_status: 'paid', ya_pagada: true },
+          };
+        }
+
+        const monto = Number(booking.valor_bruto);
+        if (!Number.isFinite(monto) || monto <= 0) {
+          return {
+            status: 400,
+            body: { success: false, error: 'La cita no tiene un valor de servicio para cobrar.' },
+          };
+        }
+
+        const perfilRes = await client.query(
+          `SELECT bp.tenant_id
+             FROM salones s
+             JOIN business_profiles bp ON bp.id = s.business_profile_id
+            WHERE s.id = $1`,
+          [salonId]
+        );
+        if (!perfilRes.rows.length) {
+          return {
+            status: 409,
+            body: {
+              success: false,
+              error: 'El salón no tiene identidad provisionada (business_profiles).',
+              salon_id: salonId,
+            },
+          };
+        }
+        const tenantId = perfilRes.rows[0].tenant_id;
+
+        const upd = await client.query(
+          `UPDATE bookings
+              SET payment_status = 'paid'
+            WHERE id = $1 AND salon_id = $2 AND payment_status IS DISTINCT FROM 'paid'
+            RETURNING id`,
+          [bookingId, salonId]
+        );
+        if (!upd.rows.length) {
+          return {
+            status: 200,
+            body: { success: true, booking_id: bookingId, payment_status: 'paid', ya_pagada: true },
+          };
+        }
+
+        const constancia = nuevaConstancia(salonId);
+        const idempotencyKey = `booking-${bookingId}-pay-at-salon`;
+        const descripcion = `Cita ${String(booking.service_name || '').trim() || 'Servicio'} marcada como pagada en el salón`;
+        const requestHash = crypto
+          .createHash('sha256')
+          .update(JSON.stringify({ booking_id: bookingId, salon_id: salonId, metodo_pago: metodoPago, monto }))
+          .digest('hex');
+
+        const mov = await client.query(
+          `INSERT INTO caja_movimientos
+             (tenant_id, salon_id, tipo, concepto, descripcion, monto, metodo_pago,
+              persona_id, booking_id, constancia_ref, registrado_por, fecha_movimiento,
+              idempotency_key, request_hash)
+           VALUES ($1, $2, 'INGRESO', 'SERVICIO', $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11)
+           ON CONFLICT (tenant_id, salon_id, idempotency_key)
+             WHERE idempotency_key IS NOT NULL DO NOTHING
+           RETURNING id, tipo, concepto, monto, metodo_pago, constancia_ref, fecha_movimiento`,
+          [
+            tenantId, salonId, descripcion, monto, metodoPago,
+            booking.provider_id || null, bookingId, constancia, req.user.id,
+            idempotencyKey, requestHash,
+          ]
+        );
+
+        const movimiento = mov.rows[0] ? { ...mov.rows[0], monto: Number(mov.rows[0].monto) } : null;
+        return {
+          status: 200,
+          body: {
+            success: true,
+            booking_id: bookingId,
+            payment_status: 'paid',
+            movimiento,
+          },
+        };
+      });
+
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR payBookingAtSalon:', error.message);
+      return res.status(500).json({ success: false, error: 'No se pudo marcar la cita como pagada.' });
+    }
+  }
+
+  // ── Salón: configuración de servicios por profesional (app del salón) ──────
+  async function getServiceProfessionals(req, res) {
+    try {
+      const salonId = enteroPositivo(req.salonId ?? req.params.salonId);
+      if (!salonId) return res.status(400).json({ success: false, error: 'salon_id inválido' });
+
+      const result = await conSistema(async (client) => {
+        const salonRes = await client.query(
+          'SELECT id, business_profile_id FROM salones WHERE id = $1',
+          [salonId]
+        );
+        const salon = salonRes.rows[0];
+        if (!salon) return { status: 404, body: { success: false, error: 'Salón no encontrado.' } };
+
+        const profesionales = await cargarProfesionalesElegibles(client, salonId);
+
+        const svcRes = await client.query(
+          `SELECT id, name, price, duration_minutes
+             FROM services
+            WHERE is_active = true
+              AND (salon_id = $1 OR (salon_id IS NULL AND business_profile_id = $2))
+            ORDER BY name`,
+          [salonId, salon.business_profile_id]
+        );
+        const mapRes = await client.query(
+          'SELECT professional_id, service_id, activo FROM salon_service_professionals WHERE salon_id = $1',
+          [salonId]
+        );
+        const porProfesional = new Map();
+        for (const row of mapRes.rows || []) {
+          const key = Number(row.professional_id);
+          if (!porProfesional.has(key)) porProfesional.set(key, { total: 0, activos: [] });
+          const acc = porProfesional.get(key);
+          acc.total += 1;
+          if (row.activo !== false) acc.activos.push(String(row.service_id));
+        }
+
+        return {
+          status: 200,
+          body: {
+            success: true,
+            professionals: profesionales.map((p) => {
+              const acc = porProfesional.get(p.id) || { total: 0, activos: [] };
+              return {
+                ...p,
+                configurado: acc.total > 0,
+                service_ids: acc.total > 0 ? acc.activos : [...(svcRes.rows || []).map((s) => String(s.id))],
+              };
+            }),
+            services: (svcRes.rows || []).map((s) => ({
+              id: String(s.id),
+              name: s.name,
+              price: Number(s.price),
+              duration_minutes: Number(s.duration_minutes),
+            })),
+          },
+        };
+      });
+
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR getServiceProfessionals:', error.message);
+      return res.status(500).json({ success: false, error: 'No se pudo cargar la configuración de servicios.' });
+    }
+  }
+
+  async function putProfessionalServices(req, res) {
+    try {
+      const salonId = enteroPositivo(req.salonId ?? req.params.salonId);
+      if (!salonId) return res.status(400).json({ success: false, error: 'salon_id inválido' });
+      const body = req.body || {};
+      const professionalId = enteroPositivo(body.professional_id);
+      if (!professionalId) {
+        return res.status(400).json({ success: false, error: 'professional_id inválido' });
+      }
+      const rawServices = Array.isArray(body.service_ids) ? body.service_ids : [];
+      const serviceIds = dedupeServiceIds(rawServices);
+      if (serviceIds.some((id) => !UUID_RE.test(id))) {
+        return res.status(400).json({ success: false, error: 'service_ids contiene identificadores inválidos.' });
+      }
+
+      const result = await conSistema(async (client) => {
+        const salonRes = await client.query(
+          'SELECT id, business_profile_id, id_dueno FROM salones WHERE id = $1',
+          [salonId]
+        );
+        const salon = salonRes.rows[0];
+        if (!salon) return { status: 404, body: { success: false, error: 'Salón no encontrado.' } };
+
+        // El profesional debe pertenecer al salón (miembro ACTIVO o dueño).
+        const pertenece = await client.query(
+          `SELECT 1 FROM (
+             SELECT CAST($1 AS integer) AS professional_id,
+                    CAST($2 AS text) AS business_profile_id,
+                    CAST($3 AS integer) AS id_dueno
+           ) q
+           WHERE q.professional_id = q.id_dueno
+              OR (q.business_profile_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM memberships m
+                     WHERE m.business_profile_id = q.business_profile_id
+                       AND m.user_id = q.professional_id
+                       AND m.status = 'ACTIVE'))`,
+          [professionalId, salon.business_profile_id, salon.id_dueno]
+        );
+        if (!pertenece.rows.length) {
+          return { status: 403, body: { success: false, error: 'El profesional no pertenece a este salón.' } };
+        }
+
+        if (serviceIds.length > 0) {
+          const validos = await client.query(
+            `SELECT id FROM services
+              WHERE id = ANY($1::uuid[]) AND is_active = true
+                AND (salon_id = $2 OR (salon_id IS NULL AND business_profile_id = $3))`,
+            [serviceIds, salonId, salon.business_profile_id]
+          );
+          const faltan = missingServiceIds(serviceIds, validos.rows || []);
+          if (faltan.length > 0) {
+            return {
+              status: 400,
+              body: { success: false, error: 'Uno o más servicios no pertenecen a este salón.', missing_service_ids: faltan },
+            };
+          }
+        }
+
+        // Reemplaza la configuración del profesional (una sola asignación por
+        // servicio: las filas del mismo salón para ese profesional son suyas).
+        await client.query(
+          'DELETE FROM salon_service_professionals WHERE salon_id = $1 AND professional_id = $2',
+          [salonId, professionalId]
+        );
+        for (const serviceId of serviceIds) {
+          await client.query(
+            `INSERT INTO salon_service_professionals (salon_id, professional_id, service_id, activo)
+             VALUES ($1, $2, $3, true)
+             ON CONFLICT (salon_id, professional_id, service_id)
+               DO UPDATE SET activo = true, updated_at = NOW()`,
+            [salonId, professionalId, serviceId]
+          );
+        }
+
+        return {
+          status: 200,
+          body: { success: true, professional_id: professionalId, service_ids: serviceIds },
+        };
+      });
+
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR putProfessionalServices:', error.message);
+      return res.status(500).json({ success: false, error: 'No se pudo guardar la configuración de servicios.' });
+    }
+  }
+
+  return {
+    listSalonProfessionals,
+    createSalonBooking,
+    payBookingAtSalon,
+    getServiceProfessionals,
+    putProfessionalServices,
+  };
+}
+
+module.exports = { ...crearSalonBookingController(), crearSalonBookingController };

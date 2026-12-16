@@ -32,6 +32,7 @@ import 'caja_screen.dart';
 import 'inventario_screen.dart';
 import 'recursos_screen.dart';
 import 'salon_loyalty_screen.dart';
+import 'salon_service_professionals_screen.dart';
 import '../saas/team_management_screen.dart';
 
 class SalonShell extends StatefulWidget {
@@ -908,6 +909,21 @@ class _MasTab extends StatelessWidget {
                     context,
                     MaterialPageRoute(
                       builder: (_) => RecursosScreen(salonId: salonId!),
+                    ),
+                  ),
+        ),
+        accion(
+          'Servicios por profesional',
+          salonId == null
+              ? 'Abre primero un salón activo'
+              : 'Define qué servicios presta cada profesional (el cliente elige entre ellos)',
+          salonId == null
+              ? null
+              : () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          SalonServiceProfessionalsScreen(salonId: salonId!),
                     ),
                   ),
         ),

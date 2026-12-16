@@ -847,7 +847,7 @@ exports.getProviderBookings = async (req, res) => {
     // global del usuario: los empleados SaaS pueden tener rol CLIENTE en auth.
     const query = `
       SELECT 
-        b.id, b.booking_number, b.scheduled_at, b.estado AS status, b.payment_status, b.valor_bruto AS total_amount,
+        b.id, b.booking_number, b.scheduled_at, b.estado AS status, b.payment_status, b.payment_mode, b.valor_bruto AS total_amount,
         b.comision_plataforma AS platform_commission, b.impuestos_estado AS state_tax, b.pago_neto_prestador AS provider_net_amount,
         b.client_id, b.service_id, b.pin_verificacion, b.service_address,
         s.name as service_name, s.price,
@@ -919,6 +919,7 @@ exports.getProviderBookings = async (req, res) => {
       status: row.status,
       // Ítem 31: solo las citas pagadas tienen recibo.
       payment_status: row.payment_status || null,
+      payment_mode: row.payment_mode || 'GATEWAY',
       total_amount: parseFloat(row.total_amount) || 0,
       platform_commission: parseFloat(row.platform_commission) || 0,
       state_tax: parseFloat(row.state_tax) || 0,
@@ -999,7 +1000,7 @@ exports.getClientBookings = async (req, res) => {
 
     const query = `
       SELECT 
-        b.id, b.booking_number, b.scheduled_at, b.estado AS status, b.payment_status, b.valor_bruto AS total_amount, b.service_address, b.notes, b.pin_verificacion,
+        b.id, b.booking_number, b.scheduled_at, b.estado AS status, b.payment_status, b.payment_mode, b.valor_bruto AS total_amount, b.service_address, b.notes, b.pin_verificacion,
         b.service_id, b.provider_id, b.salon_id,
         b.productos_adicionales->>'primary_booking_id' AS primary_booking_id,
         CASE WHEN jsonb_typeof(b.productos_adicionales->'linked_booking_ids') = 'array'
@@ -1015,8 +1016,8 @@ exports.getClientBookings = async (req, res) => {
         re.porcentaje_devolucion as refund_porcentaje
       FROM bookings b
       JOIN services s ON b.service_id = s.id
-      JOIN perfiles_prestador p ON b.provider_id = p.id
-      JOIN usuarios u_prov ON p.id = u_prov.id
+      LEFT JOIN perfiles_prestador p ON b.provider_id = p.id
+      LEFT JOIN usuarios u_prov ON p.id = u_prov.id
       LEFT JOIN reviews r ON b.id = r.booking_id
       LEFT JOIN reembolsos re ON re.booking_id = b.id
       LEFT JOIN LATERAL (
@@ -1054,6 +1055,8 @@ exports.getClientBookings = async (req, res) => {
       status: row.status,
       // Ítem 31: solo las citas pagadas tienen recibo.
       payment_status: row.payment_status || null,
+      // 'AT_SALON' = el servicio se paga en el punto físico (el cliente no ve Wompi).
+      payment_mode: row.payment_mode || 'GATEWAY',
       total_amount: parseFloat(row.total_amount) || 0,
       service_address: row.service_address || '',
       notes: row.notes || '',
@@ -1101,15 +1104,15 @@ async function cargarReservaParaRecibo(bookingId, clientId) {
   return sequelize.transaction(async (t) => {
     await sequelize.query('SET LOCAL ROLE app_system', { transaction: t });
     const filas = await sequelize.query(
-      `SELECT b.id, b.scheduled_at, b.estado, b.payment_status, b.valor_bruto,
+      `SELECT b.id, b.scheduled_at, b.estado, b.payment_status, b.payment_mode, b.valor_bruto,
               b.subtotal_base, b.iva_valor, b.tarifa_iva_aplicada, b.propina,
               s.name AS servicio, u.nombre AS prestador,
               p.business_name AS negocio,
               c.nombre AS cliente, c.email AS email_cliente
          FROM bookings b
          JOIN services s ON s.id = b.service_id
-         JOIN perfiles_prestador p ON p.id = b.provider_id
-         JOIN usuarios u ON u.id = p.id
+         LEFT JOIN perfiles_prestador p ON p.id = b.provider_id
+         JOIN usuarios u ON u.id = b.provider_id
          JOIN usuarios c ON c.id = b.client_id
         WHERE b.id = :bookingId AND b.client_id = :clientId
         LIMIT 1`,

@@ -1018,6 +1018,114 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
     );
   }
 
+  // Cita AT_SALON: el propietario/recepción cobra en el punto físico y marca
+  // la cita como pagada. El backend registra el ingreso en Caja (caja_movimientos).
+  Future<void> _marcarPagadaEnSalon(Map<String, dynamic> b) async {
+    final salonId = widget.salonId;
+    if (salonId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Abre un salón activo para registrar el pago en Caja.'),
+        ),
+      );
+      return;
+    }
+    final bookingId = b['id'].toString();
+    const metodos = [
+      'EFECTIVO',
+      'TARJETA',
+      'TRANSFERENCIA',
+      'NEQUI',
+      'DAVIPLATA',
+    ];
+    final elegido = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        String sel = 'EFECTIVO';
+        return StatefulBuilder(
+          builder: (ctx, setSt) => AlertDialog(
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24)),
+            title: const Text('Marcar cita como pagada'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'El servicio se cobra en el salón. Al confirmar, el ingreso queda registrado en Caja.',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Método de pago',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: metodos
+                      .map((m) => ChoiceChip(
+                            label: Text(m, style: const TextStyle(fontSize: 12)),
+                            selected: sel == m,
+                            onSelected: (_) => setSt(() => sel = m),
+                          ))
+                      .toList(),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFC5A052)),
+                onPressed: () => Navigator.pop(ctx, sel),
+                child: const Text('Confirmar pago'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (elegido == null) return;
+    setState(() => _loadingBookings.add(bookingId));
+    try {
+      final res = await ApiService.patch(
+        '/api/salon/$salonId/bookings/$bookingId/pay-at-salon',
+        {'metodo_pago': elegido},
+      );
+      if (!mounted) return;
+      if (res is Map && res['success'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Cita marcada como pagada. El ingreso quedó registrado en Caja.'),
+          ),
+        );
+        _fetchBookings();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              (res is Map ? res['error']?.toString() : null) ??
+                  'No se pudo marcar la cita como pagada.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo marcar la cita como pagada: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _loadingBookings.remove(bookingId));
+    }
+  }
+
   Widget _buildCardActionButtons(Map<String, dynamic> b) {
     final status = (b['status'] as String? ?? 'pending').toUpperCase();
     final bookingId = b['id'].toString();
@@ -3360,6 +3468,12 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
             '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
         final clientInitial = (b['client_name'] ?? '?')[0].toUpperCase();
         final cardStatus = (b['status'] as String? ?? '').toUpperCase();
+        // Flujo de salón: el servicio se paga en el punto físico. Hasta que el
+        // propietario/recepción lo marca como pagado, la cita muestra el aviso.
+        final esPagoEnSalon =
+            (b['payment_mode'] ?? 'GATEWAY').toString().toUpperCase() == 'AT_SALON';
+        final pagoEnSalonPendiente =
+            esPagoEnSalon && (b['payment_status'] ?? '').toString().toLowerCase() != 'paid';
 
         return Stack(
           children: [
@@ -3609,6 +3723,90 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
                         ],
                       ),
                       const SizedBox(height: 12),
+                      if (esPagoEnSalon) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: pagoEnSalonPendiente
+                                ? const Color(0xFFFFF8E6)
+                                : const Color(0xFFECFDF5),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: pagoEnSalonPendiente
+                                  ? const Color(0xFFD4AF37).withOpacity(0.45)
+                                  : const Color(0xFF10B981).withOpacity(0.4),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    pagoEnSalonPendiente
+                                        ? Icons.payments_outlined
+                                        : Icons.verified_outlined,
+                                    size: 16,
+                                    color: pagoEnSalonPendiente
+                                        ? const Color(0xFFD97706)
+                                        : const Color(0xFF059669),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      pagoEnSalonPendiente
+                                          ? 'Pago pendiente en el salón'
+                                          : 'Pagado en el salón',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: pagoEnSalonPendiente
+                                            ? const Color(0xFFB45309)
+                                            : const Color(0xFF047857),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (pagoEnSalonPendiente &&
+                                  cardStatus != 'CANCELADA' &&
+                                  cardStatus != 'CANCELLED') ...[
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: ElevatedButton.icon(
+                                    onPressed: () => _marcarPagadaEnSalon(b),
+                                    icon: const Icon(
+                                        Icons.check_circle_outline,
+                                        size: 16,
+                                        color: Color(0xFFFFFDF8)),
+                                    label: const Text(
+                                      'Marcar como pagado',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFFFFFDF8),
+                                      ),
+                                    ),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: const Color(0xFF1F1A15),
+                                      foregroundColor: const Color(0xFFFFFDF8),
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(30)),
+                                      padding: const EdgeInsets.symmetric(
+                                          vertical: 10),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       _buildCardActionButtons(b),
                     ],
                   ),
