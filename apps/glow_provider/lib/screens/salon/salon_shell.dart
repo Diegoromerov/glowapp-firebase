@@ -356,7 +356,14 @@ class _SalonShellState extends State<SalonShell> {
       ),
       child: BottomNavigationBar(
         currentIndex: _index,
-        onTap: (i) => setState(() => _index = i),
+        onTap: (i) => setState(() {
+          _index = i;
+          // Agenda y Caja dependen de datos que cambian en la otra pestaña:
+          // marcar pagada una cita en Agenda registra un ingreso en Caja. Si la
+          // pestaña destino estaba cacheada, al entrar se reconstruye y vuelve
+          // a consultar la API en vez de mostrar datos viejos.
+          if (i == 0 || i == 1) _construidas[i] = null;
+        }),
         type: BottomNavigationBarType.fixed,
         backgroundColor: t.surfaceLevel1,
         selectedItemColor: t.brandPrimary,
