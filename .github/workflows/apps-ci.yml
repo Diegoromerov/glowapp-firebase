@@ -145,7 +145,7 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   compilar-prestador:
     name: Build glow_provider
-    needs: [verificar]
+    # Sin needs: corre en paralelo con verificar; en push no se ejecuta
     if: github.event_name == 'workflow_dispatch' && (inputs.app == 'prestador' || inputs.app == 'ambas')
     runs-on: ubuntu-latest
     steps:
@@ -195,7 +195,7 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   compilar-cliente:
     name: Build glow_client
-    needs: [verificar]
+    # Sin needs: corre en paralelo con verificar; en push no se ejecuta
     if: github.event_name == 'workflow_dispatch' && (inputs.app == 'cliente' || inputs.app == 'ambas') && (inputs.plataforma != 'android')
     runs-on: ubuntu-latest
     environment: ${{ inputs.canal == 'live' && 'production' || 'glowapp-qa-audit / qa-isolated' }}
@@ -324,7 +324,7 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   compilar-cliente-android:
     name: Build glow_client Android APK
-    needs: [verificar]
+    # Sin needs: corre en paralelo con verificar; en push no se ejecuta
     if: github.event_name == 'workflow_dispatch' && (inputs.app == 'cliente' || inputs.app == 'ambas') && (inputs.plataforma != 'web')
     runs-on: ubuntu-latest
     environment: ${{ inputs.canal == 'live' && 'production' || 'glowapp-qa-audit / qa-isolated' }}
