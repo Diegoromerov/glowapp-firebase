@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/saas/saas_models.dart';
 import '../services/saas_api_service.dart';
+import '../services/api_service.dart';
 
 // ════════════════════════════════════════════════════════════════
 // STATE CLASSES
@@ -572,7 +573,219 @@ class PlansNotifier extends StateNotifier<PlansState> {
       state = state.copyWith(plans: plans, isLoading: false, error: null);
     } catch (e, st) {
       state = state.copyWith(isLoading: false, error: e);
-      if (kDebugMode) debugPrint('PlansNotifier.load error: $e\n$st');
+      if (kDebugMode) debugPrint('PlansNotifier.load error: $e\\n$st');
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SALON WORKERS NOTIFIERS
+// ═══════════════════════════════════════════════════════════════
+
+class SalonWorkersConfigNotifier extends StateNotifier<SalonWorkersConfigState> {
+  SalonWorkersConfigNotifier() : super(const SalonWorkersConfigState());
+
+  Future<void> load(String salonId) async {
+    state = state.copyWith(isLoading: true);
+    try {
+      final data = await ApiService.fetchSalonWorkerConfig(salonId);
+      final workers = (data['workers'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(SalonWorkerConfig.fromJson)
+          .toList();
+      state = state.copyWith(
+        periodoLiquidacion: data['periodo'] as String?,
+        workers: workers,
+        isLoading: false,
+        clearError: true,
+      );
+    } catch (e, st) {
+      state = state.copyWith(isLoading: false, error: e);
+      if (kDebugMode) debugPrint('SalonWorkersConfigNotifier.load error: $e\\n$st');
+    }
+  }
+
+  Future<void> updateWorkerConfig({
+    required String salonId,
+    required int workerId,
+    double? comisionPorcentaje,
+    bool? recibePagos,
+  }) async {
+    state = state.copyWith(isLoading: true);
+    try {
+      await ApiService.updateSalonWorkerConfig(
+        salonId: salonId,
+        workerId: workerId,
+        comisionPorcentaje: comisionPorcentaje,
+        recibePagos: recibePagos,
+      );
+      await load(salonId);
+    } catch (e, st) {
+      state = state.copyWith(isLoading: false, error: e);
+      if (kDebugMode) debugPrint('SalonWorkersConfigNotifier.updateWorkerConfig error: $e\\n$st');
+      rethrow;
+    }
+  }
+
+  Future<void> updatePayoutPeriod({
+    required String salonId,
+    required String periodo,
+  }) async {
+    state = state.copyWith(isLoading: true);
+    try {
+      await ApiService.updateSalonPayoutPeriod(salonId: salonId, periodo: periodo);
+      state = state.copyWith(periodoLiquidacion: periodo, isLoading: false);
+    } catch (e, st) {
+      state = state.copyWith(isLoading: false, error: e);
+      if (kDebugMode) debugPrint('SalonWorkersConfigNotifier.updatePayoutPeriod error: $e\\n$st');
+      rethrow;
+    }
+  }
+}
+
+class SalonLiquidacionesNotifier extends StateNotifier<SalonLiquidacionesState> {
+  SalonLiquidacionesNotifier() : super(const SalonLiquidacionesState());
+
+  Future<void> load({
+    required String salonId,
+    String? desde,
+    String? hasta,
+  }) async {
+    state = state.copyWith(isLoading: true);
+    try {
+      final data = await ApiService.fetchSalonLiquidaciones(
+        salonId: salonId,
+        desde: desde,
+        hasta: hasta,
+      );
+      state = state.copyWith(
+        response: SalonLiquidacionesResponse.fromJson(data),
+        isLoading: false,
+        clearError: true,
+      );
+    } catch (e, st) {
+      state = state.copyWith(isLoading: false, error: e);
+      if (kDebugMode) debugPrint('SalonLiquidacionesNotifier.load error: $e\\n$st');
+    }
+  }
+
+  Future<void> createPayout({
+    required String salonId,
+    required int workerId,
+    required String metodoPago,
+    String? periodoDesde,
+    String? periodoHasta,
+    String? descripcion,
+    String? idempotencyKey,
+  }) async {
+    state = state.copyWith(isLoading: true);
+    try {
+      await ApiService.createSalonWorkerPayout(
+        salonId: salonId,
+        workerId: workerId,
+        metodoPago: metodoPago,
+        periodoDesde: periodoDesde,
+        periodoHasta: periodoHasta,
+        descripcion: descripcion,
+        idempotencyKey: idempotencyKey,
+      );
+      // Recargar liquidaciones
+      final data = await ApiService.fetchSalonLiquidaciones(salonId: salonId);
+      state = state.copyWith(
+        response: SalonLiquidacionesResponse.fromJson(data),
+        isLoading: false,
+      );
+    } catch (e, st) {
+      state = state.copyWith(isLoading: false, error: e);
+      if (kDebugMode) debugPrint('SalonLiquidacionesNotifier.createPayout error: $e\\n$st');
+      rethrow;
+    }
+  }
+}
+
+class SalonAdvancesNotifier extends StateNotifier<SalonAdvancesState> {
+  SalonAdvancesNotifier() : super(const SalonAdvancesState());
+
+  Future<void> load({
+    required String salonId,
+    int? workerId,
+  }) async {
+    state = state.copyWith(isLoading: true);
+    try {
+      final data = await ApiService.fetchSalonWorkerAdvances(
+        salonId: salonId,
+        workerId: workerId,
+      );
+      final advances = (data['advances'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(SalonWorkerAdvance.fromJson)
+          .toList();
+      state = state.copyWith(advances: advances, isLoading: false, clearError: true);
+    } catch (e, st) {
+      state = state.copyWith(isLoading: false, error: e);
+      if (kDebugMode) debugPrint('SalonAdvancesNotifier.load error: $e\\n$st');
+    }
+  }
+
+  Future<void> create({
+    required String salonId,
+    required int workerId,
+    required double monto,
+    required String metodoPago,
+    String? descripcion,
+    String? idempotencyKey,
+  }) async {
+    state = state.copyWith(isLoading: true);
+    try {
+      await ApiService.createSalonWorkerAdvance(
+        salonId: salonId,
+        workerId: workerId,
+        monto: monto,
+        metodoPago: metodoPago,
+        descripcion: descripcion,
+        idempotencyKey: idempotencyKey,
+      );
+      await load(salonId: salonId);
+    } catch (e, st) {
+      state = state.copyWith(isLoading: false, error: e);
+      if (kDebugMode) debugPrint('SalonAdvancesNotifier.create error: $e\\n$st');
+      rethrow;
+    }
+  }
+
+  Future<void> annul({
+    required String salonId,
+    required int advanceId,
+  }) async {
+    state = state.copyWith(isLoading: true);
+    try {
+      await ApiService.annulSalonWorkerAdvance(salonId: salonId, advanceId: advanceId);
+      await load(salonId: salonId);
+    } catch (e, st) {
+      state = state.copyWith(isLoading: false, error: e);
+      if (kDebugMode) debugPrint('SalonAdvancesNotifier.annul error: $e\\n$st');
+      rethrow;
+    }
+  }
+}
+
+class SalonPayoutsNotifier extends StateNotifier<SalonPayoutsState> {
+  SalonPayoutsNotifier() : super(const SalonPayoutsState());
+
+  Future<void> load({
+    required String salonId,
+    int? workerId,
+  }) async {
+    state = state.copyWith(isLoading: true);
+    try {
+      // Usar liquidaciones response que ya trae payouts
+      final data = await ApiService.fetchSalonLiquidaciones(salonId: salonId);
+      // Nota: el backend no expone endpoint separado de payouts por ahora
+      // Se usa la info de liquidaciones (ya_liquidado) + historial
+      state = state.copyWith(isLoading: false, clearError: true);
+    } catch (e, st) {
+      state = state.copyWith(isLoading: false, error: e);
+      if (kDebugMode) debugPrint('SalonPayoutsNotifier.load error: $e\\n$st');
     }
   }
 }
@@ -611,6 +824,30 @@ final plansProvider =
   return PlansNotifier();
 });
 
+// ═══════════════════════════════════════════════════════════════
+// SALON WORKERS PROVIDERS
+// ═══════════════════════════════════════════════════════════════
+
+final salonWorkersConfigProvider =
+    StateNotifierProvider<SalonWorkersConfigNotifier, SalonWorkersConfigState>((ref) {
+  return SalonWorkersConfigNotifier();
+});
+
+final salonLiquidacionesProvider =
+    StateNotifierProvider<SalonLiquidacionesNotifier, SalonLiquidacionesState>((ref) {
+  return SalonLiquidacionesNotifier();
+});
+
+final salonAdvancesProvider =
+    StateNotifierProvider<SalonAdvancesNotifier, SalonAdvancesState>((ref) {
+  return SalonAdvancesNotifier();
+});
+
+final salonPayoutsProvider =
+    StateNotifierProvider<SalonPayoutsNotifier, SalonPayoutsState>((ref) {
+  return SalonPayoutsNotifier();
+});
+
 // Provider para obtener el businessProfileId actual
 final currentBusinessProfileIdProvider = Provider<String?>((ref) {
   final profile = ref.watch(businessProfileProvider).profile;
@@ -622,22 +859,57 @@ final hasBusinessProfileProvider = Provider<bool>((ref) {
   return ref.watch(businessProfileProvider).profile != null;
 });
 
-// Provider combinado para datos del dashboard SaaS
-final saasDashboardProvider = FutureProvider<Map<String, dynamic>>((ref) async {
-  final businessProfileId = ref.watch(currentBusinessProfileIdProvider);
-  if (businessProfileId == null) return {};
+/// Estado de adelantos
+@immutable
+class SalonAdvancesState {
+  final List<SalonWorkerAdvance> advances;
+  final bool isLoading;
+  final Object? error;
 
-  final profile = ref.watch(businessProfileProvider).profile;
-  final team = ref.watch(teamProvider);
-  final billing = ref.watch(billingProvider);
-  final usage = ref.watch(usageProvider);
+  const SalonAdvancesState({
+    this.advances = const [],
+    this.isLoading = false,
+    this.error,
+  });
 
-  return {
-    'profile': profile,
-    'teamCount': team.members.where((m) => m.isActive).length,
-    'pendingInvitations': team.invitations.where((i) => i.isPending).length,
-    'subscription': billing.subscription,
-    'usageSummary': usage.summary,
-  };
-});
+  SalonAdvancesState copyWith({
+    List<SalonWorkerAdvance>? advances,
+    bool? isLoading,
+    Object? error,
+    bool clearError = false,
+  }) {
+    return SalonAdvancesState(
+      advances: advances ?? this.advances,
+      isLoading: isLoading ?? this.isLoading,
+      error: clearError ? null : error ?? this.error,
+    );
+  }
+}
+
+/// Estado de payouts
+@immutable
+class SalonPayoutsState {
+  final List<SalonWorkerPayout> payouts;
+  final bool isLoading;
+  final Object? error;
+
+  const SalonPayoutsState({
+    this.payouts = const [],
+    this.isLoading = false,
+    this.error,
+  });
+
+  SalonPayoutsState copyWith({
+    List<SalonWorkerPayout>? payouts,
+    bool? isLoading,
+    Object? error,
+    bool clearError = false,
+  }) {
+    return SalonPayoutsState(
+      payouts: payouts ?? this.payouts,
+      isLoading: isLoading ?? this.isLoading,
+      error: clearError ? null : error ?? this.error,
+    );
+  }
+}
 

@@ -1388,3 +1388,312 @@ class CheckoutSessionResponse {
     );
   }
 }
+
+// ═══════════════════════════════════════════════════════════════
+// SALON WORKERS: comisión, adelantos, liquidaciones
+// ═══════════════════════════════════════════════════════════════
+
+/// Configuración de liquidación del salón
+enum SalonPayoutPeriod {
+  semana('SEMANA', 'Semanal'),
+  quincena('QUINCENA', 'Quincenal'),
+  mes('MES', 'Mensual');
+
+  final String code;
+  final String label;
+
+  const SalonPayoutPeriod(this.code, this.label);
+
+  static SalonPayoutPeriod fromCode(String code) {
+    final clean = code.toUpperCase().trim();
+    return SalonPayoutPeriod.values.firstWhere(
+      (e) => e.code == clean,
+      orElse: () => SalonPayoutPeriod.quincena,
+    );
+  }
+}
+
+/// Worker del salón con configuración de comisión
+@immutable
+class SalonWorkerConfig {
+  final int userId;
+  final String nombre;
+  final String? email;
+  final String rol;
+  final String subRol;
+  final double? comisionPorcentaje; // null = 100%
+  final bool recibePagos;
+  final bool esTrabajador;
+
+  const SalonWorkerConfig({
+    required this.userId,
+    required this.nombre,
+    this.email,
+    required this.rol,
+    required this.subRol,
+    this.comisionPorcentaje,
+    required this.recibePagos,
+    required this.esTrabajador,
+  });
+
+  double get comisionEfectiva => comisionPorcentaje ?? 100.0;
+
+  factory SalonWorkerConfig.fromJson(Map<String, dynamic> json) {
+    return SalonWorkerConfig(
+      userId: (json['user_id'] as num? ?? 0).toInt(),
+      nombre: json['nombre'] as String? ?? 'Trabajador',
+      email: json['email'] as String?,
+      rol: json['rol'] as String? ?? '',
+      subRol: json['sub_rol'] as String? ?? '',
+      comisionPorcentaje: json['comision_porcentaje'] != null
+          ? (json['comision_porcentaje'] as num).toDouble()
+          : null,
+      recibePagos: json['recibe_pagos'] as bool? ?? false,
+      esTrabajador: json['es_trabajador'] as bool? ?? false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'user_id': userId,
+        'nombre': nombre,
+        'email': email,
+        'rol': rol,
+        'sub_rol': subRol,
+        'comision_porcentaje': comisionPorcentaje,
+        'recibe_pagos': recibePagos,
+        'es_trabajador': esTrabajador,
+      };
+}
+
+/// Liquidación de un trabajador en un periodo
+@immutable
+class SalonWorkerLiquidacion {
+  final int userId;
+  final String nombre;
+  final String subRol;
+  final double comisionPorcentaje;
+  final bool comisionConfigurada;
+  final int servicios;
+  final double bruto;
+  final double comision;
+  final double adelantosPendientes;
+  final double adelantosAplicables;
+  final double neto;
+  final bool yaLiquidado;
+
+  const SalonWorkerLiquidacion({
+    required this.userId,
+    required this.nombre,
+    required this.subRol,
+    required this.comisionPorcentaje,
+    required this.comisionConfigurada,
+    required this.servicios,
+    required this.bruto,
+    required this.comision,
+    required this.adelantosPendientes,
+    required this.adelantosAplicables,
+    required this.neto,
+    required this.yaLiquidado,
+  });
+
+  factory SalonWorkerLiquidacion.fromJson(Map<String, dynamic> json) {
+    return SalonWorkerLiquidacion(
+      userId: (json['user_id'] as num? ?? 0).toInt(),
+      nombre: json['nombre'] as String? ?? 'Trabajador',
+      subRol: json['sub_rol'] as String? ?? '',
+      comisionPorcentaje: (json['comision_porcentaje'] as num? ?? 0).toDouble(),
+      comisionConfigurada: json['comision_configurada'] as bool? ?? false,
+      servicios: (json['servicios'] as num? ?? 0).toInt(),
+      bruto: (json['bruto'] as num? ?? 0).toDouble(),
+      comision: (json['comision'] as num? ?? 0).toDouble(),
+      adelantosPendientes: (json['adelantos_pendientes'] as num? ?? 0).toDouble(),
+      adelantosAplicables: (json['adelantos_aplicables'] as num? ?? 0).toDouble(),
+      neto: (json['neto'] as num? ?? 0).toDouble(),
+      yaLiquidado: json['ya_liquidado'] as bool? ?? false,
+    );
+  }
+}
+
+/// Totales de liquidación del periodo
+@immutable
+class SalonLiquidacionTotales {
+  final double bruto;
+  final double comision;
+  final double adelantos;
+  final double neto;
+
+  const SalonLiquidacionTotales({
+    required this.bruto,
+    required this.comision,
+    required this.adelantos,
+    required this.neto,
+  });
+
+  factory SalonLiquidacionTotales.fromJson(Map<String, dynamic> json) {
+    return SalonLiquidacionTotales(
+      bruto: (json['bruto'] as num? ?? 0).toDouble(),
+      comision: (json['comision'] as num? ?? 0).toDouble(),
+      adelantos: (json['adelantos'] as num? ?? 0).toDouble(),
+      neto: (json['neto'] as num? ?? 0).toDouble(),
+    );
+  }
+}
+
+/// Periodo de liquidación
+@immutable
+class SalonLiquidacionPeriodo {
+  final String tipo;
+  final String desde;
+  final String hasta;
+
+  const SalonLiquidacionPeriodo({
+    required this.tipo,
+    required this.desde,
+    required this.hasta,
+  });
+
+  factory SalonLiquidacionPeriodo.fromJson(Map<String, dynamic> json) {
+    return SalonLiquidacionPeriodo(
+      tipo: json['tipo'] as String? ?? '',
+      desde: json['desde'] as String? ?? '',
+      hasta: json['hasta'] as String? ?? '',
+    );
+  }
+}
+
+/// Respuesta completa de liquidaciones
+@immutable
+class SalonLiquidacionesResponse {
+  final SalonLiquidacionPeriodo periodo;
+  final List<SalonWorkerLiquidacion> workers;
+  final SalonLiquidacionTotales totales;
+
+  const SalonLiquidacionesResponse({
+    required this.periodo,
+    required this.workers,
+    required this.totales,
+  });
+
+  factory SalonLiquidacionesResponse.fromJson(Map<String, dynamic> json) {
+    return SalonLiquidacionesResponse(
+      periodo: SalonLiquidacionPeriodo.fromJson(
+          json['periodo'] as Map<String, dynamic>? ?? {}),
+      workers: (json['workers'] as List<dynamic>? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(SalonWorkerLiquidacion.fromJson)
+          .toList(),
+      totales: SalonLiquidacionTotales.fromJson(
+          json['totales'] as Map<String, dynamic>? ?? {}),
+    );
+  }
+}
+
+/// Adelanto (voucher) de trabajador
+@immutable
+class SalonWorkerAdvance {
+  final int id;
+  final int workerId;
+  final String workerNombre;
+  final double monto;
+  final String? descripcion;
+  final String metodoPago;
+  final String voucherRef;
+  final String estado; // PENDIENTE_DESCUENTO, DESCUENTADO, ANULADO
+  final int? payoutId;
+  final DateTime creadoEn;
+  final DateTime? anuladoEn;
+
+  const SalonWorkerAdvance({
+    required this.id,
+    required this.workerId,
+    required this.workerNombre,
+    required this.monto,
+    this.descripcion,
+    required this.metodoPago,
+    required this.voucherRef,
+    required this.estado,
+    this.payoutId,
+    required this.creadoEn,
+    this.anuladoEn,
+  });
+
+  factory SalonWorkerAdvance.fromJson(Map<String, dynamic> json) {
+    return SalonWorkerAdvance(
+      id: (json['id'] as num? ?? 0).toInt(),
+      workerId: (json['worker_id'] as num? ?? 0).toInt(),
+      workerNombre: json['worker_nombre'] as String? ?? '',
+      monto: (json['monto'] as num? ?? 0).toDouble(),
+      descripcion: json['descripcion'] as String?,
+      metodoPago: json['metodo_pago'] as String? ?? '',
+      voucherRef: json['voucher_ref'] as String? ?? '',
+      estado: json['estado'] as String? ?? 'PENDIENTE_DESCUENTO',
+      payoutId: (json['payout_id'] as num?)?.toInt(),
+      creadoEn: DateTime.tryParse(json['creado_en'] as String? ?? '') ?? DateTime.now(),
+      anuladoEn: json['anulado_en'] != null
+          ? DateTime.tryParse(json['anulado_en'] as String)
+          : null,
+    );
+  }
+
+  bool get isPendiente => estado == 'PENDIENTE_DESCUENTO';
+  bool get isDescontado => estado == 'DESCONTADO';
+  bool get isAnulado => estado == 'ANULADO';
+}
+
+/// Payout (liquidación pagada)
+@immutable
+class SalonWorkerPayout {
+  final int id;
+  final int workerId;
+  final String periodoTipo;
+  final String periodoDesde;
+  final String periodoHasta;
+  final double montoBruto;
+  final double comisionPorcentaje;
+  final double montoComision;
+  final double montoAdelantos;
+  final double montoNeto;
+  final String conceptoCaja; // NOMINA / COMISION
+  final String metodoPago;
+  final String voucherRef;
+  final String estado;
+  final DateTime pagadoEn;
+
+  const SalonWorkerPayout({
+    required this.id,
+    required this.workerId,
+    required this.periodoTipo,
+    required this.periodoDesde,
+    required this.periodoHasta,
+    required this.montoBruto,
+    required this.comisionPorcentaje,
+    required this.montoComision,
+    required this.montoAdelantos,
+    required this.montoNeto,
+    required this.conceptoCaja,
+    required this.metodoPago,
+    required this.voucherRef,
+    required this.estado,
+    required this.pagadoEn,
+  });
+
+  factory SalonWorkerPayout.fromJson(Map<String, dynamic> json) {
+    return SalonWorkerPayout(
+      id: (json['id'] as num? ?? 0).toInt(),
+      workerId: (json['worker_id'] as num? ?? 0).toInt(),
+      periodoTipo: json['periodo_tipo'] as String? ?? '',
+      periodoDesde: json['periodo_desde'] as String? ?? '',
+      periodoHasta: json['periodo_hasta'] as String? ?? '',
+      montoBruto: (json['monto_bruto'] as num? ?? 0).toDouble(),
+      comisionPorcentaje: (json['comision_porcentaje'] as num? ?? 0).toDouble(),
+      montoComision: (json['monto_comision'] as num? ?? 0).toDouble(),
+      montoAdelantos: (json['monto_adelantos'] as num? ?? 0).toDouble(),
+      montoNeto: (json['monto_neto'] as num? ?? 0).toDouble(),
+      conceptoCaja: json['concepto_caja'] as String? ?? '',
+      metodoPago: json['metodo_pago'] as String? ?? '',
+      voucherRef: json['voucher_ref'] as String? ?? '',
+      estado: json['estado'] as String? ?? '',
+      pagadoEn: DateTime.tryParse(json['pagado_en'] as String? ?? '') ?? DateTime.now(),
+    );
+  }
+}

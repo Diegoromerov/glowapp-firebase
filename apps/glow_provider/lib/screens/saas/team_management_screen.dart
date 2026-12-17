@@ -13,19 +13,32 @@ class TeamManagementScreen extends ConsumerStatefulWidget {
       _TeamManagementScreenState();
 }
 
-class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
+class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 4, vsync: this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.read(businessProfileProvider.notifier).load();
     });
   }
 
   @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final businessProfileState = ref.watch(businessProfileProvider);
     final teamState = ref.watch(teamProvider);
+    final configState = ref.watch(salonWorkersConfigProvider);
+    final liquidacionesState = ref.watch(salonLiquidacionesProvider);
+    final advancesState = ref.watch(salonAdvancesProvider);
     final businessProfileId = ref.watch(currentBusinessProfileIdProvider);
     final businessProfile = businessProfileState.profile;
     final canManageMemberships = businessProfileState.membership?.role == MembershipRole.owner;
@@ -34,6 +47,9 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
     if (businessProfileId != null && teamState.members.isEmpty && !teamState.isLoading) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         ref.read(teamProvider.notifier).load(businessProfileId);
+        ref.read(salonWorkersConfigProvider.notifier).load(businessProfileId);
+        ref.read(salonLiquidacionesProvider.notifier).load(salonId: businessProfileId);
+        ref.read(salonAdvancesProvider.notifier).load(salonId: businessProfileId);
       });
     }
 
@@ -43,114 +59,672 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen> {
           title: const Text('Mi Equipo'),
           backgroundColor: const Color(0xFFFAF8F5),
           foregroundColor: const Color(0xFF1F1A15),
+          bottom: TabBar(
+            controller: _tabController,
+            labelColor: const Color(0xFFC5A052),
+            unselectedLabelColor: const Color(0xFF8C7E74),
+            indicatorColor: const Color(0xFFC5A052),
+            tabs: const [
+              Tab(text: 'Equipo'),
+              Tab(text: 'Configuración'),
+              Tab(text: 'Liquidaciones'),
+              Tab(text: 'Adelantos'),
+            ],
+          ),
         ),
-        body: Center(
-          child: businessProfileState.isLoading
-              ? const CircularProgressIndicator()
-              : businessProfileState.error != null
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('No se pudo cargar el perfil del salón.'),
-                        const SizedBox(height: 12),
-                        FilledButton.icon(
-                          onPressed: () => ref
-                              .read(businessProfileProvider.notifier)
-                              .load(),
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Reintentar'),
-                        ),
-                      ],
-                    )
-                  : const Text('No hay perfil de negocio configurado'),
+        body: TabBarView(
+          controller: _tabController,
+          children: [
+            _buildEquipoTab(context, ref, businessProfileId, teamState, canManageMemberships),
+            _buildConfigTab(context, ref, businessProfileId, configState, canManageMemberships),
+            _buildLiquidacionesTab(context, ref, businessProfileId, liquidacionesState, canManageMemberships),
+            _buildAdelantosTab(context, ref, businessProfileId, advancesState, canManageMemberships),
+          ],
         ),
       );
     }
 
     return Scaffold(
-          appBar: AppBar(
-            title: const Text('Mi Equipo'),
-            backgroundColor: const Color(0xFFFAF8F5),
-            foregroundColor: const Color(0xFF1F1A15),
-            elevation: 0,
-            actions: [
-              PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert_rounded, color: Color(0xFFC5A052)),
-                onSelected: (value) {
-                  switch (value) {
-                    case 'billing':
-                      Navigator.pushNamed(context, '/saas/billing');
-                      break;
-                    case 'usage':
-                      Navigator.pushNamed(context, '/saas/usage');
-                      break;
-                    case 'api_keys':
-                      Navigator.pushNamed(context, '/saas/api-keys');
-                      break;
-                  }
-                },
-                itemBuilder: (ctx) => [
-                  const PopupMenuItem(
-                    value: 'billing',
-                    child: Row(children: [Icon(Icons.receipt_long_rounded, size: 18), SizedBox(width: 8), Text('Facturación')]),
-                  ),
-                  const PopupMenuItem(
-                    value: 'usage',
-                    child: Row(children: [Icon(Icons.analytics_rounded, size: 18), SizedBox(width: 8), Text('Uso y Métricas')]),
-                  ),
-                  const PopupMenuItem(
-                    value: 'api_keys',
-                    child: Row(children: [Icon(Icons.vpn_key_rounded, size: 18), SizedBox(width: 8), Text('API Keys')]),
-                  ),
-                ],
+      appBar: AppBar(
+        title: const Text('Mi Equipo'),
+        backgroundColor: const Color(0xFFFAF8F5),
+        foregroundColor: const Color(0xFF1F1A15),
+        elevation: 0,
+        bottom: TabBar(
+          controller: _tabController,
+          labelColor: const Color(0xFFC5A052),
+          unselectedLabelColor: const Color(0xFF8C7E74),
+          indicatorColor: const Color(0xFFC5A052),
+          tabs: const [
+            Tab(text: 'Equipo'),
+            Tab(text: 'Configuración'),
+            Tab(text: 'Liquidaciones'),
+            Tab(text: 'Adelantos'),
+          ],
+        ),
+        actions: [
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_vert_rounded, color: Color(0xFFC5A052)),
+            onSelected: (value) {
+              switch (value) {
+                case 'billing':
+                  Navigator.pushNamed(context, '/saas/billing');
+                  break;
+                case 'usage':
+                  Navigator.pushNamed(context, '/saas/usage');
+                  break;
+                case 'api_keys':
+                  Navigator.pushNamed(context, '/saas/api-keys');
+                  break;
+              }
+            },
+            itemBuilder: (ctx) => [
+              const PopupMenuItem(
+                value: 'billing',
+                child: Row(children: [Icon(Icons.receipt_long_rounded, size: 18), SizedBox(width: 8), Text('Facturación')]),
               ),
-              IconButton(
-                icon: const Icon(Icons.person_add_rounded, color: Color(0xFFC5A052)),
-                onPressed: canManageMemberships ? () => _showInviteDialog(context, ref, businessProfileId) : null,
-                tooltip: 'Invitar miembro',
+              const PopupMenuItem(
+                value: 'usage',
+                child: Row(children: [Icon(Icons.analytics_rounded, size: 18), SizedBox(width: 8), Text('Uso y Métricas')]),
+              ),
+              const PopupMenuItem(
+                value: 'api_keys',
+                child: Row(children: [Icon(Icons.vpn_key_rounded, size: 18), SizedBox(width: 8), Text('API Keys')]),
               ),
             ],
           ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          await ref.read(businessProfileProvider.notifier).load();
-          if (businessProfileId != null) {
-            await ref.read(teamProvider.notifier).load(businessProfileId);
-          }
-        },
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+          IconButton(
+            icon: const Icon(Icons.person_add_rounded, color: Color(0xFFC5A052)),
+            onPressed: canManageMemberships ? () => _showInviteDialog(context, ref, businessProfileId) : null,
+            tooltip: 'Invitar miembro',
+          ),
+        ],
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          _buildEquipoTab(context, ref, businessProfileId, teamState, canManageMemberships),
+          _buildConfigTab(context, ref, businessProfileId, configState, canManageMemberships),
+          _buildLiquidacionesTab(context, ref, businessProfileId, liquidacionesState, canManageMemberships),
+          _buildAdelantosTab(context, ref, businessProfileId, advancesState, canManageMemberships),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEquipoTab(BuildContext context, WidgetRef ref, String? businessProfileId, TeamState teamState, bool canManageMemberships) {
+    return RefreshIndicator(
+      onRefresh: () async {
+        await ref.read(businessProfileProvider.notifier).load();
+        if (businessProfileId != null) {
+          await ref.read(teamProvider.notifier).load(businessProfileId);
+        }
+      },
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _buildCurrentOwnerCard(ref.watch(businessProfileProvider).profile!),
+          const SizedBox(height: 16),
+          if (teamState.members.isNotEmpty) ...[
+            const Text(
+              'Miembros del equipo',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15)),
+            ),
+            const SizedBox(height: 12),
+            ...teamState.members.map((m) => _buildMemberTile(context, ref, businessProfileId, m, canManageMemberships)),
+          ] else ...[
+            _buildEmptyState(context, ref, businessProfileId, canManageMemberships),
+          ],
+          if (teamState.invitations.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            const Text(
+              'Invitaciones pendientes',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15)),
+            ),
+            const SizedBox(height: 12),
+            ...teamState.invitations.map((inv) => _buildInvitationTile(context, ref, businessProfileId, inv, canManageMemberships)),
+          ],
+          if (teamState.isLoading) const Center(child: CircularProgressIndicator()),
+          if (teamState.error != null)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('Error: ${mensajeHumano(teamState.error!)}', style: const TextStyle(color: Colors.red)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildConfigTab(BuildContext context, WidgetRef ref, String? businessProfileId, SalonWorkersConfigState configState, bool canManageMemberships) {
+    if (!canManageMemberships) {
+      return const Center(child: Text('Solo el propietario puede configurar trabajadores.', style: TextStyle(color: Color(0xFF8C7E74))));
+    }
+    if (businessProfileId == null) return const SizedBox.shrink();
+
+    return RefreshIndicator(
+      onRefresh: () => ref.read(salonWorkersConfigProvider.notifier).load(businessProfileId),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Periodicidad de liquidación
+          Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Periodicidad de liquidación', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15))),
+                  const SizedBox(height: 8),
+                  const Text('Define cada cuánto se calculan y pagan las comisiones.', style: TextStyle(fontSize: 13, color: Color(0xFF8C7E74))),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    value: configState.periodoLiquidacion,
+                    decoration: const InputDecoration(labelText: 'Periodo', prefixIcon: Icon(Icons.calendar_today_rounded)),
+                    items: const [
+                      DropdownMenuItem(value: 'SEMANA', child: Text('Semanal')),
+                      DropdownMenuItem(value: 'QUINCENA', child: Text('Quincenal')),
+                      DropdownMenuItem(value: 'MES', child: Text('Mensual')),
+                    ],
+                    onChanged: configState.isLoading ? null : (value) async {
+                      if (value != null) {
+                        await ref.read(salonWorkersConfigProvider.notifier).updatePayoutPeriod(salonId: businessProfileId, periodo: value);
+                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Periodo actualizado a ${value == 'SEMANA' ? 'Semanal' : value == 'QUINCENA' ? 'Quincenal' : 'Mensual'}')));
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          // Configuración por trabajador
+          const Text('Comisión por trabajador', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15))),
+          const SizedBox(height: 8),
+          const Text('Define el % de comisión y si recibe pagos como trabajador.', style: TextStyle(fontSize: 13, color: Color(0xFF8C7E74))),
+          const SizedBox(height: 12),
+          if (configState.isLoading)
+            const Center(child: CircularProgressIndicator())
+          else if (configState.workers.isEmpty)
+            const Card(child: Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No hay trabajadores configurados.', style: TextStyle(color: Color(0xFF8C7E74))))))
+          else
+            ...configState.workers.where((w) => w.esTrabajador).map((w) => _buildWorkerConfigTile(context, ref, businessProfileId, w, configState.isLoading)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWorkerConfigTile(BuildContext context, WidgetRef ref, String businessProfileId, SalonWorkerConfig worker, bool isLoading) {
+    final comisionCtrl = TextEditingController(text: worker.comisionPorcentaje?.toStringAsFixed(0) ?? '');
+    final recibePagos = worker.recibePagos;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildCurrentOwnerCard(businessProfile),
-            const SizedBox(height: 16),
-            if (teamState.members.isNotEmpty) ...[
-              const Text(
-                'Miembros del equipo',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15)),
+            Row(
+              children: [
+                CircleAvatar(backgroundColor: Color(0xFFC5A052).withOpacity(0.1), child: Icon(Icons.person, color: Color(0xFFC5A052))),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(worker.nombre, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text('${worker.subRol} · ${worker.rol}', style: const TextStyle(fontSize: 12, color: Color(0xFF8C7E74))),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: recibePagos,
+                  onChanged: isLoading ? null : (val) async {
+                    await ref.read(salonWorkersConfigProvider.notifier).updateWorkerConfig(
+                      salonId: businessProfileId,
+                      workerId: worker.userId,
+                      recibePagos: val,
+                    );
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(val ? 'Recibe pagos activado' : 'Recibe pagos desactivado')));
+                  },
+                  activeColor: Color(0xFFC5A052),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: comisionCtrl,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: 'Comisión %',
+                hintText: 'Ej: 40 (vacío = 100%)',
+                prefixIcon: const Icon(Icons.percent_rounded),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               ),
-              const SizedBox(height: 12),
-              ...teamState.members.map((m) => _buildMemberTile(context, ref, businessProfileId, m, canManageMemberships)),
-            ] else ...[
-              _buildEmptyState(context, ref, businessProfileId, canManageMemberships),
-            ],
-            if (teamState.invitations.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              const Text(
-                'Invitaciones pendientes',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15)),
-              ),
-              const SizedBox(height: 12),
-              ...teamState.invitations.map((inv) => _buildInvitationTile(context, ref, businessProfileId, inv, canManageMemberships)),
-            ],
-            if (teamState.isLoading) const Center(child: CircularProgressIndicator()),
-            if (teamState.error != null)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text('Error: ${mensajeHumano(teamState.error!)}', style: const TextStyle(color: Colors.red)),
-              ),
+              onSubmitted: isLoading ? null : (val) async {
+                final pct = double.tryParse(val);
+                if (pct != null && pct >= 0 && pct <= 100) {
+                  await ref.read(salonWorkersConfigProvider.notifier).updateWorkerConfig(
+                    salonId: businessProfileId,
+                    workerId: worker.userId,
+                    comisionPorcentaje: pct,
+                  );
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Comisión actualizada a $pct%')));
+                } else if (val.isEmpty) {
+                  await ref.read(salonWorkersConfigProvider.notifier).updateWorkerConfig(
+                    salonId: businessProfileId,
+                    workerId: worker.userId,
+                    comisionPorcentaje: null,
+                  );
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Comisión restablecida a 100%')));
+                } else {
+                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ingresa un valor entre 0 y 100')));
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+            Text('Comisión efectiva: ${worker.comisionEfectiva.toStringAsFixed(0)}%', style: const TextStyle(fontSize: 12, color: Color(0xFF8C7E74))),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildLiquidacionesTab(BuildContext context, WidgetRef ref, String? businessProfileId, SalonLiquidacionesState liquidacionesState, bool canManageMemberships) {
+    if (!canManageMemberships) {
+      return const Center(child: Text('Solo el propietario/administrador ve liquidaciones.', style: TextStyle(color: Color(0xFF8C7E74))));
+    }
+    if (businessProfileId == null) return const SizedBox.shrink();
+
+    final response = liquidacionesState.response;
+
+    return RefreshIndicator(
+      onRefresh: () => ref.read(salonLiquidacionesProvider.notifier).load(salonId: businessProfileId),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (liquidacionesState.isLoading)
+            const Center(child: CircularProgressIndicator())
+          else if (response == null)
+            const Center(child: Text('No hay datos de liquidaciones.', style: TextStyle(color: Color(0xFF8C7E74))))
+          else ...[
+            // Periodo
+            Card(
+              color: const Color(0xFFFAF6EE),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    const Icon(Icons.calendar_today_rounded, color: Color(0xFFC5A052), size: 28),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Periodo: ${response.periodo.tipo} (${response.periodo.desde} → ${response.periodo.hasta})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15))),
+                          const SizedBox(height: 4),
+                          Text('Liquidaciones calculadas sobre servicios con pago en Caja (INGRESO/SERVICIO).', style: const TextStyle(fontSize: 12, color: Color(0xFF8C7E74))),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            // Totales
+            Card(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Totales del periodo', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15))),
+                    const SizedBox(height: 12),
+                    _buildTotalRow('Bruto (servicios)', response.totales.bruto),
+                    _buildTotalRow('Comisión', response.totales.comision, isHighlight: true),
+                    _buildTotalRow('Adelantos aplicados', response.totales.adelantos),
+                    const Divider(height: 24),
+                    _buildTotalRow('Neto a pagar', response.totales.neto, isTotal: true),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            // Por trabajador
+            const Text('Detalle por trabajador', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15))),
+            const SizedBox(height: 12),
+            ...response.workers.map((w) => _buildLiquidacionWorkerTile(context, ref, businessProfileId, w, liquidacionesState.isLoading)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTotalRow(String label, double value, {bool isHighlight = false, bool isTotal = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: TextStyle(fontSize: isTotal ? 16 : 14, fontWeight: isTotal ? FontWeight.bold : FontWeight.normal, color: isHighlight ? Color(0xFFC5A052) : Color(0xFF1F1A15))),
+          Text('\$${value.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP', style: TextStyle(fontSize: isTotal ? 16 : 14, fontWeight: isTotal ? FontWeight.bold : FontWeight.w600, color: isTotal ? Color(0xFF1F1A15) : Color(0xFF1F1A15))),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiquidacionWorkerTile(BuildContext context, WidgetRef ref, String businessProfileId, SalonWorkerLiquidacion worker, bool isLoading) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(backgroundColor: worker.yaLiquidado ? Colors.green.withOpacity(0.1) : Color(0xFFC5A052).withOpacity(0.1), child: Icon(worker.yaLiquidado ? Icons.check_circle : Icons.person, color: worker.yaLiquidado ? Colors.green : Color(0xFFC5A052))),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(worker.nombre, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text('${worker.subRol} · Comisión: ${worker.comisionPorcentaje.toStringAsFixed(0)}%', style: const TextStyle(fontSize: 12, color: Color(0xFF8C7E74))),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: worker.yaLiquidado ? Colors.green : Color(0xFFF59E0B),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(worker.yaLiquidado ? 'LIQUIDADO' : 'PENDIENTE', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: _buildMiniStat('Servicios', worker.servicios.toString())),
+                Expanded(child: _buildMiniStat('Bruto', '\$${worker.bruto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP')),
+                Expanded(child: _buildMiniStat('Comisión', '\$${worker.comision.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: _buildMiniStat('Adelantos pend.', '\$${worker.adelantosPendientes.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP')),
+                Expanded(child: _buildMiniStat('Se descuentan', '\$${worker.adelantosAplicables.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP')),
+                Expanded(child: _buildMiniStat('Neto', '\$${worker.neto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP', isHighlight: true)),
+              ],
+            ),
+            if (!worker.yaLiquidado && worker.neto > 0) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: isLoading ? null : () => _showPayoutDialog(context, ref, businessProfileId, worker),
+                  icon: const Icon(Icons.payments_rounded),
+                  label: const Text('Pagar liquidación'),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC5A052), foregroundColor: const Color(0xFF1F1A15)),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMiniStat(String label, String value, {bool isHighlight = false}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF8C7E74))),
+        const SizedBox(height: 2),
+        Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: isHighlight ? Color(0xFFC5A052) : Color(0xFF1F1A15))),
+      ],
+    );
+  }
+
+  Widget _buildAdelantosTab(BuildContext context, WidgetRef ref, String? businessProfileId, SalonAdvancesState advancesState, bool canManageMemberships) {
+    if (!canManageMemberships) {
+      return const Center(child: Text('Solo el propietario/administrador gestiona adelantos.', style: TextStyle(color: Color(0xFF8C7E74))));
+    }
+    if (businessProfileId == null) return const SizedBox.shrink();
+
+    return RefreshIndicator(
+      onRefresh: () => ref.read(salonAdvancesProvider.notifier).load(salonId: businessProfileId),
+      child: Column(
+        children: [
+          // Header con botón nuevo adelanto
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Adelantos (vouchers)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15))),
+                FilledButton.icon(
+                  onPressed: advancesState.isLoading ? null : () => _showCreateAdvanceDialog(context, ref, businessProfileId),
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Nuevo adelanto'),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC5A052), foregroundColor: const Color(0xFF1F1A15)),
+                ),
+              ],
+            ),
+          ),
+          // Lista
+          Expanded(
+            child: advancesState.isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : advancesState.advances.isEmpty
+                    ? const Center(child: Text('No hay adelantos registrados.', style: TextStyle(color: Color(0xFF8C7E74))))
+                    : ListView.separated(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: advancesState.advances.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 8),
+                        itemBuilder: (_, i) => _buildAdvanceTile(context, ref, businessProfileId, advancesState.advances[i], advancesState.isLoading),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAdvanceTile(BuildContext context, WidgetRef ref, String businessProfileId, SalonWorkerAdvance advance, bool isLoading) {
+    Color estadoColor;
+    IconData estadoIcon;
+    switch (advance.estado) {
+      case 'PENDIENTE_DESCUENTO':
+        estadoColor = Colors.amber;
+        estadoIcon = Icons.pending_rounded;
+        break;
+      case 'DESCONTADO':
+        estadoColor = Colors.green;
+        estadoIcon = Icons.check_circle_rounded;
+        break;
+      case 'ANULADO':
+        estadoColor = Colors.red;
+        estadoIcon = Icons.cancel_rounded;
+        break;
+      default:
+        estadoColor = Colors.grey;
+        estadoIcon = Icons.help_rounded;
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: ListTile(
+        leading: CircleAvatar(backgroundColor: estadoColor.withOpacity(0.1), child: Icon(estadoIcon, color: estadoColor)),
+        title: Text(advance.workerNombre, style: const TextStyle(fontWeight: FontWeight.bold)),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('\$${advance.monto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP · ${advance.metodoPago} · ${advance.voucherRef}'),
+            if (advance.descripcion != null) Text(advance.descripcion!, style: const TextStyle(fontSize: 11, color: Color(0xFF8C7E74))),
+            Text('Creado: ${advance.creadoEn.day}/${advance.creadoEn.month}/${advance.creadoEn.year}', style: const TextStyle(fontSize: 11, color: Color(0xFF8C7E74))),
+          ],
+        ),
+        trailing: advance.isPendiente && !isLoading
+            ? IconButton(
+                icon: const Icon(Icons.cancel_rounded, color: Colors.red, size: 20),
+                onPressed: () async {
+                  final confirm = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+                    title: const Text('Anular adelanto'),
+                    content: Text('¿Anular el adelanto de \$${advance.monto.toStringAsFixed(0)} a ${advance.workerNombre}?'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                      FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Colors.red), child: const Text('Anular')),
+                    ],
+                  ));
+                  if (confirm == true && context.mounted) {
+                    await ref.read(salonAdvancesProvider.notifier).annul(salonId: businessProfileId, advanceId: advance.id);
+                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Adelanto anulado')));
+                  }
+                },
+                tooltip: 'Anular',
+              )
+            : Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: estadoColor.withOpacity(0.1), borderRadius: BorderRadius.circular(20)),
+                child: Text(advance.estado, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: estadoColor)),
+              ),
+      ),
+    );
+  }
+
+  Future<void> _showPayoutDialog(BuildContext context, WidgetRef ref, String businessProfileId, SalonWorkerLiquidacion worker) async {
+    final metodoCtrl = TextEditingController(text: 'EFECTIVO');
+    final metodos = ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'NEQUI', 'DAVIPLATA', 'OTRO'];
+    String selectedMetodo = 'EFECTIVO';
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setState) => AlertDialog(
+        title: Text('Pagar liquidación a ${worker.nombre}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Neto a pagar: \$${worker.neto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFC5A052))),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              value: selectedMetodo,
+              decoration: const InputDecoration(labelText: 'Método de pago', prefixIcon: Icon(Icons.payments_rounded)),
+              items: metodos.map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
+              onChanged: (v) => setState(() => selectedMetodo = v ?? 'EFECTIVO'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              try {
+                await ref.read(salonLiquidacionesProvider.notifier).createPayout(
+                  salonId: businessProfileId,
+                  workerId: worker.userId,
+                  metodoPago: selectedMetodo,
+                );
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Liquidación pagada a ${worker.nombre}')));
+              } catch (e) {
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: ${mensajeHumano(e)}')));
+              }
+            },
+            child: const Text('Confirmar pago'),
+          ),
+        ],
+      )),
+    );
+  }
+
+  Future<void> _showCreateAdvanceDialog(BuildContext context, WidgetRef ref, String businessProfileId) async {
+    final configState = ref.read(salonWorkersConfigProvider);
+    final workers = configState.workers.where((w) => w.esTrabajador && w.recibePagos).toList();
+    if (workers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No hay trabajadores configurados para recibir pagos')));
+      return;
+    }
+
+    int? selectedWorkerId;
+    final montoCtrl = TextEditingController();
+    final descripcionCtrl = TextEditingController();
+    String selectedMetodo = 'EFECTIVO';
+    final metodos = ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'NEQUI', 'DAVIPLATA', 'OTRO'];
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setState) => AlertDialog(
+        title: const Text('Nuevo adelanto (voucher)'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<int>(
+                value: selectedWorkerId,
+                decoration: const InputDecoration(labelText: 'Trabajador', prefixIcon: Icon(Icons.person_rounded)),
+                items: workers.map((w) => DropdownMenuItem(value: w.userId, child: Text(w.nombre))).toList(),
+                onChanged: (v) => setState(() => selectedWorkerId = v),
+                validator: (v) => v == null ? 'Selecciona un trabajador' : null,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: montoCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Monto', hintText: 'Ej: 50000', prefixIcon: Icon(Icons.monetization_on_rounded)),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: selectedMetodo,
+                decoration: const InputDecoration(labelText: 'Método', prefixIcon: Icon(Icons.payments_rounded)),
+                items: metodos.map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
+                onChanged: (v) => setState(() => selectedMetodo = v ?? 'EFECTIVO'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: descripcionCtrl,
+                decoration: const InputDecoration(labelText: 'Descripción (opcional)', prefixIcon: Icon(Icons.description_rounded)),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () async {
+              final monto = double.tryParse(montoCtrl.text);
+              if (selectedWorkerId == null || monto == null || monto <= 0) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Completa trabajador y monto válido')));
+                return;
+              }
+              Navigator.pop(ctx);
+              try {
+                await ref.read(salonAdvancesProvider.notifier).create(
+                  salonId: businessProfileId,
+                  workerId: selectedWorkerId!,
+                  monto: monto,
+                  metodoPago: selectedMetodo,
+                  descripcion: descripcionCtrl.text.trim().isEmpty ? null : descripcionCtrl.text.trim(),
+                );
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Adelanto creado')));
+              } catch (e) {
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: ${mensajeHumano(e)}')));
+              }
+            },
+            child: const Text('Crear'),
+          ),
+        ],
+      )),
     );
   }
 
