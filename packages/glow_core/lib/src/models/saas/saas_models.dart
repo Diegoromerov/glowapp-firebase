@@ -1697,3 +1697,119 @@ class SalonWorkerPayout {
     );
   }
 }
+
+/// ═══════════════════════════════════════════════════════════════
+/// STATE CLASSES (para providers Riverpod)
+/// ═══════════════════════════════════════════════════════════════
+
+/// Estado de configuración de trabajadores del salón
+@immutable
+class SalonWorkersConfigState {
+  final String? periodoLiquidacion; // SEMANA, QUINCENA, MES
+  final List<SalonWorkerConfig> workers;
+  final bool isLoading;
+  final Object? error;
+
+  const SalonWorkersConfigState({
+    this.periodoLiquidacion,
+    this.workers = const [],
+    this.isLoading = false,
+    this.error,
+  });
+
+  SalonWorkersConfigState copyWith({
+    String? periodoLiquidacion,
+    List<SalonWorkerConfig>? workers,
+    bool? isLoading,
+    Object? error,
+    bool clearError = false,
+  }) {
+    return SalonWorkersConfigState(
+      periodoLiquidacion: periodoLiquidacion ?? this.periodoLiquidacion,
+      workers: workers ?? this.workers,
+      isLoading: isLoading ?? this.isLoading,
+      error: clearError ? null : error ?? this.error,
+    );
+  }
+}
+
+/// Estado de liquidaciones
+@immutable
+class SalonLiquidacionesState {
+  final SalonLiquidacionesResponse? response;
+  final bool isLoading;
+  final Object? error;
+
+  const SalonLiquidacionesState({
+    this.response,
+    this.isLoading = false,
+    this.error,
+  });
+
+  SalonLiquidacionesState copyWith({
+    SalonLiquidacionesResponse? response,
+    bool? isLoading,
+    Object? error,
+    bool clearError = false,
+  }) {
+    return SalonLiquidacionesState(
+      response: response ?? this.response,
+      isLoading: isLoading ?? this.isLoading,
+      error: clearError ? null : error ?? this.error,
+    );
+  }
+}
+
+/// Estado de adelantos
+@immutable
+class SalonAdvancesState {
+  final List<SalonWorkerAdvance> advances;
+  final bool isLoading;
+  final Object? error;
+
+  const SalonAdvancesState({
+    this.advances = const [],
+    this.isLoading = false,
+    this.error,
+  });
+
+  SalonAdvancesState copyWith({
+    List<SalonWorkerAdvance>? advances,
+    bool? isLoading,
+    Object? error,
+    bool clearError = false,
+  }) {
+    return SalonAdvancesState(
+      advances: advances ?? this.advances,
+      isLoading: isLoading ?? this.isLoading,
+      error: clearError ? null : error ?? this.error,
+    );
+  }
+}
+
+/// Estado de payouts
+@immutable
+class SalonPayoutsState {
+  final List<SalonWorkerPayout> payouts;
+  final bool isLoading;
+  final Object? error;
+
+  const SalonPayoutsState({
+    this.payouts = const [],
+    this.isLoading = false,
+    this.error,
+  });
+
+  SalonPayoutsState copyWith({
+    List<SalonWorkerPayout>? payouts,
+    bool? isLoading,
+    Object? error,
+    bool clearError = false,
+  }) {
+    return SalonPayoutsState(
+      payouts: payouts ?? this.payouts,
+      isLoading: isLoading ?? this.isLoading,
+      error: clearError ? null : error ?? this.error,
+    );
+  }
+}
