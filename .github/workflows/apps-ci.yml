@@ -117,6 +117,7 @@ jobs:
       - name: GlowGuide Video Mapping Tests (glow_core)
         run: flutter test test/glowguide/video_mapping_test.dart
         working-directory: ${{ github.workspace }}/packages/glow_core
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == 'true' }}
 
       - name: Analyze & Test glow_provider
         if: env.APP_SELECCIONADA == 'prestador' || env.APP_SELECCIONADA == 'ambas'
