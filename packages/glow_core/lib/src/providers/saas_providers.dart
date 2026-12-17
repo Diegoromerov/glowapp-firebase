@@ -583,7 +583,7 @@ class PlansNotifier extends StateNotifier<PlansState> {
 // ═══════════════════════════════════════════════════════════════
 
 class SalonWorkersConfigNotifier extends StateNotifier<SalonWorkersConfigState> {
-  SalonWorkersConfigNotifier() : super(const SalonWorkersConfigState());
+  SalonWorkersConfigNotifier() : super(const SalonWorkersConfigState(periodoLiquidacion: null, workers: [], isLoading: false, error: null));
 
   Future<void> load(String salonId) async {
     state = state.copyWith(isLoading: true);
@@ -644,7 +644,7 @@ class SalonWorkersConfigNotifier extends StateNotifier<SalonWorkersConfigState> 
 }
 
 class SalonLiquidacionesNotifier extends StateNotifier<SalonLiquidacionesState> {
-  SalonLiquidacionesNotifier() : super(const SalonLiquidacionesState());
+  SalonLiquidacionesNotifier() : super(const SalonLiquidacionesState(response: null, isLoading: false, error: null));
 
   Future<void> load({
     required String salonId,
@@ -704,7 +704,7 @@ class SalonLiquidacionesNotifier extends StateNotifier<SalonLiquidacionesState> 
 }
 
 class SalonAdvancesNotifier extends StateNotifier<SalonAdvancesState> {
-  SalonAdvancesNotifier() : super(const SalonAdvancesState());
+  SalonAdvancesNotifier() : super(const SalonAdvancesState(advances: [], isLoading: false, error: null));
 
   Future<void> load({
     required String salonId,
@@ -770,7 +770,7 @@ class SalonAdvancesNotifier extends StateNotifier<SalonAdvancesState> {
 }
 
 class SalonPayoutsNotifier extends StateNotifier<SalonPayoutsState> {
-  SalonPayoutsNotifier() : super(const SalonPayoutsState());
+  SalonPayoutsNotifier() : super(const SalonPayoutsState(payouts: [], isLoading: false, error: null));
 
   Future<void> load({
     required String salonId,
