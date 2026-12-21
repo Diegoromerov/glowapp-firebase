@@ -42,14 +42,19 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
     final businessProfileId = ref.watch(currentBusinessProfileIdProvider);
     final businessProfile = businessProfileState.profile;
     final canManageMemberships = businessProfileState.membership?.role == MembershipRole.owner;
+    // Los endpoints de trabajadores/liquidaciones usan el id numérico del salón
+    // (salones.id), no el business_profile_id (UUID) del SaaS.
+    final salonId = ActiveSalonService.instance.activeSalonId?.toString();
 
     // Carga inicial: el provider no se auto-carga al entrar a la pantalla.
     if (businessProfileId != null && teamState.members.isEmpty && !teamState.isLoading) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         ref.read(teamProvider.notifier).load(businessProfileId);
-        ref.read(salonWorkersConfigProvider.notifier).load(businessProfileId);
-        ref.read(salonLiquidacionesProvider.notifier).load(salonId: businessProfileId);
-        ref.read(salonAdvancesProvider.notifier).load(salonId: businessProfileId);
+        if (salonId != null) {
+          ref.read(salonWorkersConfigProvider.notifier).load(salonId);
+          ref.read(salonLiquidacionesProvider.notifier).load(salonId: salonId);
+          ref.read(salonAdvancesProvider.notifier).load(salonId: salonId);
+        }
       });
     }
 
@@ -59,27 +64,25 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
           title: const Text('Mi Equipo'),
           backgroundColor: const Color(0xFFFAF8F5),
           foregroundColor: const Color(0xFF1F1A15),
-          bottom: TabBar(
-            controller: _tabController,
-            labelColor: const Color(0xFFC5A052),
-            unselectedLabelColor: const Color(0xFF8C7E74),
-            indicatorColor: const Color(0xFFC5A052),
-            tabs: const [
-              Tab(text: 'Equipo'),
-              Tab(text: 'Configuración'),
-              Tab(text: 'Liquidaciones'),
-              Tab(text: 'Adelantos'),
-            ],
-          ),
         ),
-        body: TabBarView(
-          controller: _tabController,
-          children: [
-            _buildEquipoTab(context, ref, businessProfileId, teamState, canManageMemberships),
-            _buildConfigTab(context, ref, businessProfileId, configState, canManageMemberships),
-            _buildLiquidacionesTab(context, ref, businessProfileId, liquidacionesState, canManageMemberships),
-            _buildAdelantosTab(context, ref, businessProfileId, advancesState, canManageMemberships),
-          ],
+        body: Center(
+          child: businessProfileState.isLoading
+              ? const CircularProgressIndicator()
+              : businessProfileState.error != null
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('No se pudo cargar el perfil del salón.'),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: () =>
+                              ref.read(businessProfileProvider.notifier).load(),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Reintentar'),
+                        ),
+                      ],
+                    )
+                  : const Text('No hay perfil de negocio configurado'),
         ),
       );
     }
@@ -144,15 +147,16 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
         controller: _tabController,
         children: [
           _buildEquipoTab(context, ref, businessProfileId, teamState, canManageMemberships),
-          _buildConfigTab(context, ref, businessProfileId, configState, canManageMemberships),
-          _buildLiquidacionesTab(context, ref, businessProfileId, liquidacionesState, canManageMemberships),
-          _buildAdelantosTab(context, ref, businessProfileId, advancesState, canManageMemberships),
+          _buildConfigTab(context, ref, salonId, configState, canManageMemberships),
+          _buildLiquidacionesTab(context, ref, salonId, liquidacionesState, canManageMemberships),
+          _buildAdelantosTab(context, ref, salonId, advancesState, canManageMemberships),
         ],
       ),
     );
   }
 
   Widget _buildEquipoTab(BuildContext context, WidgetRef ref, String? businessProfileId, TeamState teamState, bool canManageMemberships) {
+    final profile = ref.watch(businessProfileProvider).profile;
     return RefreshIndicator(
       onRefresh: () async {
         await ref.read(businessProfileProvider.notifier).load();
@@ -163,7 +167,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _buildCurrentOwnerCard(ref.watch(businessProfileProvider).profile!),
+          if (profile != null) _buildCurrentOwnerCard(profile),
           const SizedBox(height: 16),
           if (teamState.members.isNotEmpty) ...[
             const Text(
@@ -413,7 +417,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: TextStyle(fontSize: isTotal ? 16 : 14, fontWeight: isTotal ? FontWeight.bold : FontWeight.normal, color: isHighlight ? Color(0xFFC5A052) : Color(0xFF1F1A15))),
-          Text('\$${value.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP', style: TextStyle(fontSize: isTotal ? 16 : 14, fontWeight: isTotal ? FontWeight.bold : FontWeight.w600, color: isTotal ? Color(0xFF1F1A15) : Color(0xFF1F1A15))),
+          Text('\$${value.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP', style: TextStyle(fontSize: isTotal ? 16 : 14, fontWeight: isTotal ? FontWeight.bold : FontWeight.w600, color: isTotal ? Color(0xFF1F1A15) : Color(0xFF1F1A15))),
         ],
       ),
     );
@@ -455,16 +459,16 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
             Row(
               children: [
                 Expanded(child: _buildMiniStat('Servicios', worker.servicios.toString())),
-                Expanded(child: _buildMiniStat('Bruto', '\$${worker.bruto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP')),
-                Expanded(child: _buildMiniStat('Comisión', '\$${worker.comision.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP')),
+                Expanded(child: _buildMiniStat('Bruto', '\$${worker.bruto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP')),
+                Expanded(child: _buildMiniStat('Comisión', '\$${worker.comision.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP')),
               ],
             ),
             const SizedBox(height: 8),
             Row(
               children: [
-                Expanded(child: _buildMiniStat('Adelantos pend.', '\$${worker.adelantosPendientes.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP')),
-                Expanded(child: _buildMiniStat('Se descuentan', '\$${worker.adelantosAplicables.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP')),
-                Expanded(child: _buildMiniStat('Neto', '\$${worker.neto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP', isHighlight: true)),
+                Expanded(child: _buildMiniStat('Adelantos pend.', '\$${worker.adelantosPendientes.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP')),
+                Expanded(child: _buildMiniStat('Se descuentan', '\$${worker.adelantosAplicables.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP')),
+                Expanded(child: _buildMiniStat('Neto', '\$${worker.neto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP', isHighlight: true)),
               ],
             ),
             if (!worker.yaLiquidado && worker.neto > 0) ...[
@@ -570,7 +574,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('\$${advance.monto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP · ${advance.metodoPago} · ${advance.voucherRef}'),
+            Text('\$${advance.monto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP · ${advance.metodoPago} · ${advance.voucherRef}'),
             if (advance.descripcion != null) Text(advance.descripcion!, style: const TextStyle(fontSize: 11, color: Color(0xFF8C7E74))),
             Text('Creado: ${advance.creadoEn.day}/${advance.creadoEn.month}/${advance.creadoEn.year}', style: const TextStyle(fontSize: 11, color: Color(0xFF8C7E74))),
           ],
@@ -615,7 +619,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Neto a pagar: \$${worker.neto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\\d{1,3})(?=(\\d{3})+(?!\\d))'), (m) => '${m[1]}.')} COP', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFC5A052))),
+            Text('Neto a pagar: \$${worker.neto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFC5A052))),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               value: selectedMetodo,
