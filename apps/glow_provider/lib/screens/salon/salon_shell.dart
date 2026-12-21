@@ -1127,6 +1127,84 @@ class _MasTab extends StatelessWidget {
                   ),
         ),
         bloqueado('Analytics', 'Se consulta por Aura'),
+        const SizedBox(height: Spacing.lg),
+        Text(
+          'Sesión',
+          style: TypographyTokens.bodySmall(t).copyWith(
+            color: t.textSecondary,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.4,
+          ),
+        ),
+        const SizedBox(height: Spacing.sm),
+        Container(
+          decoration: BoxDecoration(
+            color: t.surfaceLevel1,
+            borderRadius: BorderRadius.circular(Radii.md),
+            border: Border.all(color: t.borderSubtle),
+          ),
+          child: ListTile(
+            leading: const Icon(Icons.logout_rounded, color: Color(0xFF9E4B3D)),
+            title: Text(
+              'Cerrar sesión',
+              style: TypographyTokens.body(t).copyWith(
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF9E4B3D),
+              ),
+            ),
+            trailing: Icon(Icons.chevron_right, color: t.textSecondary),
+            onTap: () async {
+              final confirm = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24)),
+                  title: const Row(
+                    children: [
+                      Icon(Icons.exit_to_app_rounded,
+                          color: Colors.redAccent, size: 28),
+                      SizedBox(width: 8),
+                      Text('¿Cerrar sesión?',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 18)),
+                    ],
+                  ),
+                  content: const Text(
+                      '¿Estás seguro de que deseas cerrar tu sesión actual?'),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Cancelar',
+                          style: TextStyle(
+                              color: Colors.grey,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                    ElevatedButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFFEE2E2),
+                        foregroundColor: const Color(0xFFDC2626),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30)),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
+                      ),
+                      child: const Text('Cerrar Sesión',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+              );
+              if (confirm == true && context.mounted) {
+                final navigator = Navigator.of(context);
+                await AuthService.logout();
+                navigator.pushNamedAndRemoveUntil(
+                    '/auth/login', (route) => false);
+              }
+            },
+          ),
+        ),
       ],
     );
   }
