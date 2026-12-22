@@ -484,15 +484,20 @@ async function executeAuraTool(toolName, args, userId, userRole = 'provider', te
         const timeRange = args.timeRange || 'this_month';
         const statusFilter = args.status || 'all';
 
+        // Los rangos se calculan en hora civil de Colombia (UTC-5). Antes se
+        // comparaba contra CURRENT_DATE (sesión en Etc/UTC): después de las 19:00
+        // hora Colombia "hoy" ya era otro día en UTC y las citas se contaban mal.
+        const local = "(b.scheduled_at AT TIME ZONE 'America/Bogota')";
+        const hoyCol = "(now() AT TIME ZONE 'America/Bogota')::date";
         let dateCondition = '';
         if (timeRange === 'today') {
-          dateCondition = "AND (scheduled_at >= CURRENT_DATE AND scheduled_at < CURRENT_DATE + INTERVAL '1 day')";
+          dateCondition = `AND (${local})::date = ${hoyCol}`;
         } else if (timeRange === 'this_week') {
-          dateCondition = "AND scheduled_at >= DATE_TRUNC('week', CURRENT_DATE) AND scheduled_at < DATE_TRUNC('week', CURRENT_DATE) + INTERVAL '1 week'";
+          dateCondition = `AND ${local} >= date_trunc('week', now() AT TIME ZONE 'America/Bogota') AND ${local} < date_trunc('week', now() AT TIME ZONE 'America/Bogota') + INTERVAL '1 week'`;
         } else if (timeRange === 'this_month') {
-          dateCondition = "AND scheduled_at >= DATE_TRUNC('month', CURRENT_DATE) AND scheduled_at < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'";
+          dateCondition = `AND ${local} >= date_trunc('month', now() AT TIME ZONE 'America/Bogota') AND ${local} < date_trunc('month', now() AT TIME ZONE 'America/Bogota') + INTERVAL '1 month'`;
         } else if (timeRange === 'upcoming') {
-          dateCondition = "AND scheduled_at >= NOW()";
+          dateCondition = "AND b.scheduled_at >= NOW()";
         }
 
         let statusCondition = '';
@@ -538,6 +543,7 @@ async function executeAuraTool(toolName, args, userId, userRole = 'provider', te
           SELECT 
             b.id,
             b.scheduled_at,
+            to_char(b.scheduled_at AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD HH24:MI') AS fecha_colombia,
             b.estado,
             b.valor_bruto,
             b.pago_neto_prestador,
@@ -563,10 +569,11 @@ async function executeAuraTool(toolName, args, userId, userRole = 'provider', te
           previewLimit: PREVIEW_LIMIT,
           previewReturned: appointments.length,
           truncated: totalAppointments > appointments.length,
-          countingNote: 'totalAppointments y breakdownByStatus son el conteo exacto en base. La lista appointments es una muestra; NO la cuentes para responder cuántas citas hay.',
+          countingNote: 'totalAppointments y breakdownByStatus son el conteo exacto en base. La lista appointments es una muestra; NO la cuentes para responder cuántas citas hay. Las horas de las citas están en hora Colombia (UTC-5) en fechaColombia.',
           appointments: appointments.map(apt => ({
             id: apt.id,
             fecha: apt.scheduled_at,
+            fechaColombia: apt.fecha_colombia,
             estado: apt.estado,
             cliente: apt.client_name || 'Cliente GlowApp',
             servicio: apt.service_name || 'Servicio de Belleza',
@@ -583,12 +590,15 @@ async function executeAuraTool(toolName, args, userId, userRole = 'provider', te
         }
 
         const period = args.period || 'this_month';
-        let dateCondition = "AND scheduled_at >= DATE_TRUNC('month', CURRENT_DATE) AND scheduled_at < DATE_TRUNC('month', CURRENT_DATE) + INTERVAL '1 month'";
+        // Igual que en citas: los periodos se calculan en hora Colombia (UTC-5),
+        // no en la zona de la sesión de la base (Etc/UTC).
+        const local = "(scheduled_at AT TIME ZONE 'America/Bogota')";
+        let dateCondition = `AND ${local} >= date_trunc('month', now() AT TIME ZONE 'America/Bogota') AND ${local} < date_trunc('month', now() AT TIME ZONE 'America/Bogota') + INTERVAL '1 month'`;
 
         if (period === 'last_month') {
-          dateCondition = "AND scheduled_at >= DATE_TRUNC('month', CURRENT_DATE - INTERVAL '1 month') AND scheduled_at < DATE_TRUNC('month', CURRENT_DATE)";
+          dateCondition = `AND ${local} >= date_trunc('month', now() AT TIME ZONE 'America/Bogota') - INTERVAL '1 month' AND ${local} < date_trunc('month', now() AT TIME ZONE 'America/Bogota')`;
         } else if (period === 'this_week') {
-          dateCondition = "AND scheduled_at >= DATE_TRUNC('week', CURRENT_DATE) AND scheduled_at < DATE_TRUNC('week', CURRENT_DATE) + INTERVAL '1 week'";
+          dateCondition = `AND ${local} >= date_trunc('week', now() AT TIME ZONE 'America/Bogota') AND ${local} < date_trunc('week', now() AT TIME ZONE 'America/Bogota') + INTERVAL '1 week'`;
         } else if (period === 'all_time') {
           dateCondition = "";
         }

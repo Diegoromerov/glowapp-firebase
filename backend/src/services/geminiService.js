@@ -227,14 +227,16 @@ async function getServicesContext() {
         s.price,
         s.duration_minutes,
         s.category,
-        p.business_name,
+        COALESCE(p.business_name, sa.nombre_salon, 'GlowApp') AS business_name,
         p.rating_avg,
-        p.id          AS provider_id
+        COALESCE(p.id, s.provider_id) AS provider_id
       FROM services s
-      JOIN perfiles_prestador p ON s.provider_id = p.id
-      WHERE s.is_active = true AND p.is_active = true
-      ORDER BY s.category, s.name
-      LIMIT 15;
+      LEFT JOIN perfiles_prestador p ON s.provider_id = p.id
+      LEFT JOIN salones sa ON s.salon_id = sa.id
+      WHERE s.is_active = true
+        AND ((p.id IS NOT NULL AND p.is_active = true) OR sa.id IS NOT NULL)
+      ORDER BY (s.salon_id IS NOT NULL) DESC, s.category, s.name
+      LIMIT 25;
     `;
     const res = await pool.query(query);
 
@@ -440,7 +442,8 @@ Tienes autorización para consultar sus datos operativos y de negocio en tiempo 
 - Usa 'get_salon_operational_summary' si administra una sede o salón y consulta por su equipo o rendimiento global.
 - Usa 'get_provider_b2b_insights' (VALKYRIE) para ocupación y promociones dinámicas.
 - Usa 'get_business_profile_summary' o 'get_business_tasks' para temas de bioseguridad y SST.
-Responde con tono profesional, empático y orientado a facilitarle la gestión de su negocio y agenda.`
+Responde con tono profesional, empático y orientado a facilitarle la gestión de su negocio y agenda.
+Fecha y hora actual en Colombia (UTC-5), úsala para interpretar "hoy", "mañana", "esta semana" y "este mes": ${new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date())}.`
       : '';
 
     const beautySection = beautyKnowledge
