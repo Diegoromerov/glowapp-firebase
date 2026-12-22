@@ -302,6 +302,65 @@ async function generateNvidiaEmbedding(text, inputType = 'query', options = {}) 
 }
 
 /**
+ * Genera embeddings en lote con NVIDIA (input: array de textos), hasta ~50 por
+ * llamada. Devuelve los vectores en el mismo orden de `texts`.
+ * @param {string[]} texts
+ * @param {'query'|'passage'} inputType
+ * @param {Object} options
+ * @returns {Promise<number[][]>}
+ */
+async function generateBatchNvidiaEmbeddings(texts, inputType = 'passage', options = {}) {
+  const config = { ...DEFAULT_CONFIG, ...options };
+  const apiKey = options.apiKey !== undefined ? options.apiKey : (process.env.NVIDIA_API_KEY || config.apiKey);
+  if (!apiKey) throw new Error('NVIDIA_API_KEY no configurada en variables de entorno');
+  const lista = Array.isArray(texts) ? texts : [];
+  const resultados = [];
+  const max = Math.max(1, Math.min(64, Number(options.batchMax || 50)));
+  const url = `${config.baseUrl}/embeddings`;
+
+  for (let i = 0; i < lista.length; i += max) {
+    const lote = lista.slice(i, i + max).map((t) => String(t || '').slice(0, 8000));
+    const body = {
+      model: config.model,
+      input: lote,
+      input_type: inputType,
+      encoding_format: 'float',
+    };
+    let ultimoError;
+    let embs = null;
+    for (let attempt = 1; attempt <= config.maxRetries; attempt++) {
+      try {
+        const response = await axios.post(url, body, {
+          timeout: config.timeout,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        });
+        const arr = response.data && response.data.data;
+        if (!Array.isArray(arr) || arr.length !== lote.length) {
+          throw new Error(`Respuesta NVIDIA batch inválida: ${arr ? arr.length : 0} embeddings para ${lote.length} textos`);
+        }
+        embs = arr.map((d) => d && d.embedding);
+        break;
+      } catch (error) {
+        ultimoError = error;
+        if (!esReintentable(error) || attempt === config.maxRetries) throw error;
+        const delay = retryDelayMs(error, config, attempt);
+        console.warn(`⚠️ NVIDIA batch intento ${attempt}/${config.maxRetries} falló: ${error.message}. Reintentando en ${Math.round(delay)}ms...`);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+    if (!embs) throw ultimoError || new Error('No se pudo generar el lote');
+    for (const emb of embs) {
+      validateEmbeddingDimension(emb, config.expectedDimension);
+      resultados.push(emb);
+    }
+    if (i + max < lista.length) {
+      await new Promise((resolve) => setTimeout(resolve, Number(options.delayMs || 0)));
+    }
+  }
+  return resultados;
+}
+
+/**
  * Genera embedding con circuit breaker integrado
  * @param {string} text - Texto a embeddizar
  * @param {'query'|'passage'} inputType - Tipo de entrada
@@ -358,27 +417,8 @@ async function generateBatchEmbeddings(texts, inputType = 'passage', options = {
     // menos riesgo de 429 que N llamadas individuales).
     return generateBatchGeminiEmbeddings(texts, inputType, options);
   }
-  const {
-    batchSize = 10,
-    delayMs = 100, // 10 chunks/seg = 100ms entre cada
-  } = options;
-
-  const results = [];
-
-  for (let i = 0; i < texts.length; i += batchSize) {
-    const batch = texts.slice(i, i + batchSize);
-
-    const batchPromises = batch.map(text => generateEmbedding(text, inputType, options));
-    const batchResults = await Promise.all(batchPromises);
-
-    results.push(...batchResults);
-
-    if (i + batchSize < texts.length) {
-      await new Promise(resolve => setTimeout(resolve, delayMs));
-    }
-  }
-
-  return results;
+  // NVIDIA NIM acepta `input` como array: un request por lote de hasta ~50.
+  return generateBatchNvidiaEmbeddings(texts, inputType, options);
 }
 
 /**
@@ -400,6 +440,7 @@ module.exports = {
   generateGeminiEmbedding,
   generateBatchEmbeddings,
   generateBatchGeminiEmbeddings,
+  generateBatchNvidiaEmbeddings,
   generateDummyEmbedding,
   validateEmbeddingDimension,
   checkNvidiaAvailability,

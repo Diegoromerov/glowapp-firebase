@@ -63,7 +63,12 @@ describe('embeddingService · proveedor Gemini', () => {
   });
 
   test('reintenta en 429 y luego devuelve el embedding', async () => {
-    const retryable = { response: { status: 429 } };
+    const retryable = {
+      response: {
+        status: 429,
+        data: { error: { message: 'Quota exceeded. Please retry in 0.01s.' } },
+      },
+    };
     axios.post
       .mockRejectedValueOnce(retryable)
       .mockResolvedValueOnce({ data: { embedding: { values: vec() } } });
