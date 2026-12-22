@@ -1,22 +1,31 @@
 // backend/src/controllers/auraSalonController.js
-// F1 — «Aura en el salón»: consultas de LECTURA sobre los datos del salón.
+// «Aura en el salón»: consultas de LECTURA y ACCIONES de escritura con
+// confirmación (F1 + F2 + F3).
 //
-//  · POST /api/salon/:salonId/aura/ask  → responde caja / agenda / liquidaciones
-//    (detección de intención por reglas, sin LLM) y registra la pregunta para
-//    «Preguntas frecuentes de tu salón».
-//  · GET  /api/salon/:salonId/aura/faq  → preguntas más frecuentes del salón.
+//  · POST /api/salon/:salonId/aura/ask      → responde caja / agenda /
+//    liquidaciones (reglas, sin LLM), o propone una acción de escritura
+//    (movimiento de caja, servicio sin cita, adelanto) con token de confirmación.
+//  · POST /api/salon/:salonId/aura/confirm  → ejecuta o rechaza la propuesta.
+//  · GET  /api/salon/:salonId/aura/faq      → preguntas frecuentes (F1/F2).
+//  · PUT  /api/salon/:salonId/aura/faq      → curaduría del dueño/admin (F2).
 //
 // Reglas:
 //  · Respeta el rol: el colaborador no ve la caja completa ni las liquidaciones;
 //    su agenda sólo muestra sus propias citas.
 //  · No inventa cifras: si una consulta falla, lo dice.
-//  · Sin acciones de escritura en F1 (solo lectura).
+//  · Escritura: primero se PROPONE (tabla salon_aura_actions, estado PROPUESTA)
+//    y sólo se ejecuta con POST /confirm del mismo usuario y con su rol permitido.
+//    Cada propuesta queda auditada (parámetros, resultado, quién y cuándo).
 
 'use strict';
 
+const crypto = require('crypto');
 const { pool, systemPool } = require('../config/db');
 const { runAsSystem } = require('../config/tenantRouting');
+const { hasEntitlement } = require('../config/saasEntitlements');
 const salonWorkersController = require('./salonWorkersController');
+const salonBookingController = require('./salonBookingController');
+const { nuevaConstancia } = require('./cajaController');
 
 const SUGERENCIAS = [
   '¿Cuánto ingresó hoy?',
@@ -61,6 +70,216 @@ function detectarPeriodo(q) {
   if (/\bsemana\b|\bsemanal\b/.test(q)) return 'semana';
   if (/\bmes\b|\bmensual\b/.test(q)) return 'mes';
   return 'hoy';
+}
+
+// ── F3: detección y armado de acciones de escritura ─────────────────────────
+
+/** Monto en pesos a partir de «$50.000», «50 mil», «1.5 millones», «50000». */
+function extraerMonto(texto) {
+  const t = String(texto || '');
+  let m = /\$\s*([0-9][0-9.,]*)/.exec(t);
+  if (m) {
+    const n = Number(m[1].replace(/[.,]/g, ''));
+    if (Number.isFinite(n) && n > 0) return Math.round(n);
+  }
+  m = /([0-9]+(?:[.,][0-9]+)?)\s*(mil|millon(?:es)?|k)\b/i.exec(t);
+  if (m) {
+    const base = Number(m[1].replace(',', '.'));
+    const esMil = /^(mil|k)$/i.test(m[2]);
+    const n = base * (esMil ? 1000 : 1000000);
+    if (Number.isFinite(n) && n > 0) return Math.round(n);
+  }
+  m = /\b([0-9]{3,}(?:\.[0-9]{3})*)\b/.exec(t);
+  if (m) {
+    const n = Number(m[1].replace(/\./g, ''));
+    if (Number.isFinite(n) && n > 0) return Math.round(n);
+  }
+  return null;
+}
+
+function detectarMetodo(q) {
+  if (/\bnequi\b/.test(q)) return 'NEQUI';
+  if (/\bdaviplata\b/.test(q)) return 'DAVIPLATA';
+  if (/\btarjeta\b/.test(q)) return 'TARJETA';
+  if (/\btransferencia\b/.test(q)) return 'TRANSFERENCIA';
+  return 'EFECTIVO';
+}
+
+function detectarConcepto(q) {
+  if (/\bproductos?\b/.test(q)) return 'PRODUCTO';
+  if (/\bservicios?\b/.test(q)) return 'SERVICIO';
+  if (/\bpropina\b/.test(q)) return 'PROPINA';
+  if (/\balquiler\b/.test(q)) return 'ALQUILER';
+  if (/\bcomision(es)?\b/.test(q)) return 'COMISION';
+  if (/\binsumos?\b/.test(q)) return 'INSUMO';
+  if (/\bnomina\b/.test(q)) return 'NOMINA';
+  return 'OTRO';
+}
+
+/** ¿La frase pide una acción de escritura? → 'adelanto' | 'walk_in' | 'caja' | null */
+function detectarAccion(q, original) {
+  const verbos = /\b(registra|registrar|anota|anotar|agrega|agregar|crea|crear|dale|da|pon|poner|carga|cargar|apunta|apuntar|mete|meter|haz|hacer|guarda|guardar)\b/;
+  const consulta = /^(cuanto|cuantos|cuantas|que|como|quien|cual|muestra|muestrame|dime|lista|listar|hay|tengo|tenemos|debo)\b/.test(q);
+  const monto = extraerMonto(original);
+  if (/\b(adelanto|vale|vales)\b/.test(q) && monto && !consulta) return 'adelanto';
+  if (/\b(sin cita|walk ?in|walkin|mostrador)\b/.test(q) && !consulta) return 'walk_in';
+  if (/\b(caja|ingreso|gasto|egreso)\b/.test(q) && verbos.test(q) && monto) return 'caja';
+  return null;
+}
+
+/** Busca un elemento por nombre (completo o uno de sus nombres propios). */
+function buscarPorNombre(items, campo, q) {
+  const texto = ` ${q} `;
+  let mejor = null;
+  let mejorLargo = 0;
+  for (const item of items || []) {
+    const nombre = normalizar(item && item[campo]);
+    if (!nombre) continue;
+    if (texto.includes(` ${nombre} `)) return item;
+    for (const token of nombre.split(' ')) {
+      if (token.length < 3) continue;
+      if (texto.includes(` ${token} `) && token.length > mejorLargo) {
+        mejor = item;
+        mejorLargo = token.length;
+      }
+    }
+  }
+  return mejor;
+}
+
+function descripcionTrasPor(pregunta) {
+  const m = /por\s+(.+)$/i.exec(String(pregunta || '').trim());
+  return m && m[1] ? m[1].trim().slice(0, 200) : null;
+}
+
+function armarCajaAccion(q, pregunta) {
+  const monto = extraerMonto(pregunta);
+  const esGasto = /\b(gasto|egreso|salida)\b/.test(q);
+  const esIngreso = /\b(ingreso|entrada|venta|cobro)\b/.test(q);
+  if (!esGasto && !esIngreso) {
+    return { falta: '¿Es un ingreso o un gasto? Dime por ejemplo: "registra un gasto de 20.000 en efectivo por insumos".' };
+  }
+  if (!monto || monto <= 0) {
+    return { falta: '¿De cuánto es el movimiento? Escribe el monto en números, por ejemplo 50.000.' };
+  }
+  if (monto > 999999999) return { falta: 'Ese monto es demasiado grande para un movimiento de caja.' };
+  const tipo = esGasto ? 'GASTO' : 'INGRESO';
+  const metodo = detectarMetodo(q);
+  const concepto = detectarConcepto(q);
+  const descripcion = descripcionTrasPor(pregunta) || `Movimiento registrado con Aura (${concepto.toLowerCase()})`;
+  const parametros = { tipo, concepto, monto, metodo_pago: metodo, descripcion };
+  return {
+    texto: `Voy a registrar un ${tipo === 'INGRESO' ? 'ingreso' : 'gasto'} en la caja por ${cop(monto)} (${concepto.toLowerCase()}, ${metodo.toLowerCase()}). Revisa y confirma.`,
+    propuesta: {
+      accion: 'caja_movimiento',
+      titulo: tipo === 'INGRESO' ? 'Registrar ingreso en Caja' : 'Registrar gasto en Caja',
+      resumen: [
+        `Tipo: ${tipo}`,
+        `Concepto: ${concepto}`,
+        `Monto: ${cop(monto)}`,
+        `Método: ${metodo}`,
+        `Descripción: ${descripcion}`,
+      ],
+      parametros,
+    },
+  };
+}
+
+async function trabajadoresDelSalon(client, ctx) {
+  const r = await client.query(
+    `SELECT m.user_id, COALESCE(NULLIF(u.nombre, ''), u.email) AS nombre
+       FROM memberships m
+       LEFT JOIN usuarios u ON u.id = m.user_id
+      WHERE m.business_profile_id = $1 AND m.status = 'ACTIVE'
+      ORDER BY m.user_id`,
+    [ctx.business_profile_id]
+  );
+  return r.rows || [];
+}
+
+async function armarAdelanto(client, ctx, q, pregunta) {
+  const monto = extraerMonto(pregunta);
+  if (!monto || monto <= 0) {
+    return { falta: '¿De cuánto es el adelanto? Escribe el monto en números, por ejemplo 100.000.' };
+  }
+  const workers = await trabajadoresDelSalon(client, ctx);
+  const worker = buscarPorNombre(workers, 'nombre', q);
+  if (!worker) {
+    return { falta: '¿A qué trabajador le registro el adelanto? Dime su nombre como está en Mi Equipo.' };
+  }
+  const metodo = detectarMetodo(q);
+  const descripcion = descripcionTrasPor(pregunta);
+  const parametros = {
+    worker_id: Number(worker.user_id),
+    worker_nombre: worker.nombre,
+    monto,
+    metodo_pago: metodo,
+    descripcion,
+  };
+  return {
+    texto: `Voy a registrar un adelanto de ${cop(monto)} para ${worker.nombre} (${metodo.toLowerCase()}). Revisa y confirma.`,
+    propuesta: {
+      accion: 'adelanto',
+      titulo: 'Registrar adelanto (vale)',
+      resumen: [
+        `Trabajador: ${worker.nombre}`,
+        `Monto: ${cop(monto)}`,
+        `Método: ${metodo}`,
+        ...(descripcion ? [`Descripción: ${descripcion}`] : []),
+      ],
+      parametros,
+    },
+  };
+}
+
+async function armarWalkIn(client, ctx, salonId, q, pregunta) {
+  const workers = await trabajadoresDelSalon(client, ctx);
+  const worker = buscarPorNombre(workers, 'nombre', q);
+  const svcRes = await client.query(
+    `SELECT id, name, price
+       FROM services
+      WHERE is_active = true
+        AND (salon_id = $1 OR (salon_id IS NULL AND business_profile_id = $2))`,
+    [salonId, ctx.business_profile_id]
+  );
+  const servicio = buscarPorNombre(svcRes.rows || [], 'name', q);
+  if (!worker && !servicio) {
+    return { falta: 'Dime el profesional y el servicio, por ejemplo: "servicio sin cita: corte con Sonia en efectivo".' };
+  }
+  if (!worker) return { falta: '¿Qué profesional atiende el servicio sin cita?' };
+  if (!servicio) return { falta: '¿Qué servicio es? Dime su nombre como está en el catálogo.' };
+  const metodo = detectarMetodo(q);
+  const precio = Number(servicio.price) || 0;
+  const parametros = {
+    provider_id: Number(worker.user_id),
+    professional_nombre: worker.nombre,
+    service_ids: [String(servicio.id)],
+    service_nombre: servicio.name,
+    precio,
+    metodo_pago: metodo,
+  };
+  return {
+    texto: `Voy a registrar la cita sin cita de ${servicio.name} con ${worker.nombre} por ${cop(precio)} y cobrarla en caja (${metodo.toLowerCase()}). Revisa y confirma.`,
+    propuesta: {
+      accion: 'walk_in',
+      titulo: 'Registrar servicio sin cita',
+      resumen: [
+        `Servicio: ${servicio.name}`,
+        `Profesional: ${worker.nombre}`,
+        `Precio: ${cop(precio)}`,
+        `Método: ${metodo}`,
+        'Cobrar ahora en Caja: Sí',
+      ],
+      parametros,
+    },
+  };
+}
+
+async function armarPropuesta(accion, client, ctx, salonId, q, pregunta) {
+  if (accion === 'caja') return armarCajaAccion(q, pregunta);
+  if (accion === 'adelanto') return armarAdelanto(client, ctx, q, pregunta);
+  if (accion === 'walk_in') return armarWalkIn(client, ctx, salonId, q, pregunta);
+  return { falta: 'No entendí la acción.' };
 }
 
 function partesColombia(now = new Date()) {
@@ -124,6 +343,8 @@ function crearAuraSalonController(deps = {}) {
   const conSistema =
     deps.runAsSystem || ((fn) => runAsSystem({ pool: dbPool, systemPool: sysPool }, fn));
   const liquidacionesHandler = deps.getLiquidaciones || salonWorkersController.getLiquidaciones;
+  const walkInHandler = deps.createWalkInBooking || salonBookingController.createWalkInBooking;
+  const adelantoHandler = deps.createAdvance || salonWorkersController.createAdvance;
 
   /** Llama a un handler Express existente (req/res) y captura su respuesta JSON. */
   function invocarHandler(handler, req) {
@@ -311,7 +532,8 @@ function crearAuraSalonController(deps = {}) {
 
       const result = await conSistema(async (client) => {
         const ctxRes = await client.query(
-          `SELECT s.id, s.business_profile_id, bp.tenant_id
+          `SELECT s.id, s.business_profile_id, bp.tenant_id,
+                  UPPER(COALESCE(NULLIF(bp.saas_plan, ''), NULLIF(s.plan_saas, ''), 'FREEMIUM')) AS plan_saas
              FROM salones s
              LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
             WHERE s.id = $1`,
@@ -320,6 +542,65 @@ function crearAuraSalonController(deps = {}) {
         const ctx = ctxRes.rows[0];
         if (!ctx) {
           return { status: 404, body: { success: false, error: 'Salón no encontrado.' } };
+        }
+
+        // ── F3: acciones de escritura → propuesta con confirmación ──────────
+        const accionDetectada = detectarAccion(q, pregunta);
+        if (accionDetectada) {
+          const armado = await armarPropuesta(accionDetectada, client, ctx, salonId, q, pregunta);
+          const periodoBase = {
+            etiqueta: rangoSel.etiqueta,
+            desde: rangoSel.desde,
+            hasta: rangoSel.hasta,
+          };
+          if (armado && armado.propuesta) {
+            const token = crypto.randomUUID();
+            try {
+              await client.query(
+                `INSERT INTO salon_aura_actions (token, tenant_id, salon_id, user_id, accion, parametros, resumen, estado)
+                 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, 'PROPUESTA')`,
+                [
+                  token,
+                  ctx.tenant_id || 'default',
+                  salonId,
+                  req.user.id,
+                  armado.propuesta.accion,
+                  JSON.stringify(armado.propuesta.parametros),
+                  armado.propuesta.resumen.join('\n'),
+                ]
+              );
+            } catch (e) {
+              console.error('⚠️ Aura: no se guardó la propuesta:', e.message);
+              return { status: 500, body: { success: false, error: 'No pude preparar la acción. Inténtalo de nuevo.' } };
+            }
+            return {
+              status: 200,
+              body: {
+                success: true,
+                intent: `accion_${armado.propuesta.accion}`,
+                texto: armado.texto,
+                detalle: [],
+                fuente: null,
+                periodo: periodoBase,
+                datos: null,
+                acciones: [],
+                propuesta: { token, ...armado.propuesta, estado: 'PROPUESTA' },
+              },
+            };
+          }
+          return {
+            status: 200,
+            body: {
+              success: true,
+              intent: 'accion_incompleta',
+              texto: (armado && armado.falta) || 'No entendí la acción.',
+              detalle: [],
+              fuente: null,
+              periodo: periodoBase,
+              datos: null,
+              acciones: [],
+            },
+          };
         }
 
         let base;
@@ -434,6 +715,7 @@ function crearAuraSalonController(deps = {}) {
             WHERE salon_id = $1
               AND intencion NOT IN ('desconocido', 'saludo')
               AND intencion NOT LIKE '%restringida'
+              AND intencion NOT LIKE 'accion_%'
             GROUP BY intencion
             ORDER BY veces DESC, MAX(creado_en) DESC
             LIMIT 10`,
@@ -553,7 +835,227 @@ function crearAuraSalonController(deps = {}) {
     }
   }
 
-  return { askAura, getFaq, putFaq };
+  /** POST /api/salon/:salonId/aura/confirm — ejecuta o rechaza una propuesta. */
+  async function confirmAura(req, res) {
+    try {
+      const salonId = enteroPositivo(req.salonId ?? req.params.salonId);
+      if (!salonId) return res.status(400).json({ success: false, error: 'salon_id inválido.' });
+      const cuerpo = req.body || {};
+      const token = String(cuerpo.token || '').trim().slice(0, 64);
+      const confirmar = cuerpo.confirmar !== false;
+      if (!token) return res.status(400).json({ success: false, error: 'token inválido.' });
+
+      const subRol = String((req.salonMembership && req.salonMembership.sub_rol) || '').toUpperCase();
+      const puedeCaja = ['DUEÑO', 'ADMINISTRADOR', 'RECEPCIONISTA', 'MANAGER'].includes(subRol);
+      const esAdmin = ['DUEÑO', 'ADMINISTRADOR'].includes(subRol);
+
+      // 1) Reclamo atómico: sólo el usuario que la pidió y sólo una vez.
+      const reclamo = await conSistema(async (client) => {
+        const r = await client.query(
+          `SELECT a.id, a.accion, a.parametros, a.estado, a.user_id,
+                  COALESCE(bp.tenant_id, 'default') AS tenant_id,
+                  UPPER(COALESCE(NULLIF(bp.saas_plan, ''), NULLIF(s.plan_saas, ''), 'FREEMIUM')) AS plan_saas
+             FROM salon_aura_actions a
+             JOIN salones s ON s.id = a.salon_id
+             LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
+            WHERE a.salon_id = $1 AND a.token = $2`,
+          [salonId, token]
+        );
+        const fila = r.rows[0];
+        if (!fila) {
+          return { error: { status: 404, body: { success: false, error: 'La propuesta no existe.' } } };
+        }
+        if (Number(fila.user_id) !== Number(req.user.id)) {
+          return { error: { status: 403, body: { success: false, error: 'Esta propuesta la pidió otro usuario.' } } };
+        }
+        if (fila.estado !== 'PROPUESTA') {
+          return {
+            error: {
+              status: 409,
+              body: { success: false, error: 'Esta propuesta ya fue resuelta.', estado: fila.estado },
+            },
+          };
+        }
+        if (!confirmar) {
+          await client.query(
+            `UPDATE salon_aura_actions
+                SET estado = 'RECHAZADA', ejecutado_en = NOW(),
+                    resultado = '{"motivo":"cancelado por el usuario"}'::jsonb
+              WHERE id = $1 AND estado = 'PROPUESTA'`,
+            [fila.id]
+          );
+          return { fila, rechazada: true };
+        }
+        const up = await client.query(
+          `UPDATE salon_aura_actions SET estado = 'EN_CURSO'
+            WHERE id = $1 AND estado = 'PROPUESTA' RETURNING id`,
+          [fila.id]
+        );
+        if (!up.rows.length) {
+          return { error: { status: 409, body: { success: false, error: 'Esta propuesta ya fue resuelta.' } } };
+        }
+        return { fila, rechazada: false };
+      });
+
+      if (reclamo.error) return res.status(reclamo.error.status).json(reclamo.error.body);
+
+      if (reclamo.rechazada) {
+        return res.json({
+          success: true,
+          estado: 'RECHAZADA',
+          texto: 'Cancelado. No hice ningún cambio.',
+          detalle: [],
+          fuente: null,
+          datos: null,
+          acciones: [],
+          propuesta: null,
+        });
+      }
+
+      const fila = reclamo.fila;
+      const parametros = fila.parametros && typeof fila.parametros === 'object' ? fila.parametros : {};
+      let estadoFinal = 'EJECUTADA';
+      let texto = '';
+      let detalle = [];
+      let resultado = null;
+
+      try {
+        if (fila.accion === 'caja_movimiento') {
+          if (!puedeCaja) {
+            throw Object.assign(new Error('Tu rol no puede registrar movimientos de caja.'), { code: 'SIN_PERMISO' });
+          }
+          const plan = String(fila.plan_saas || 'FREEMIUM').toUpperCase();
+          if (!hasEntitlement(plan, 'POS_INTEGRATION') && !hasEntitlement(plan, 'POS_RECEIPTS_ONLY')) {
+            throw Object.assign(new Error('El plan actual no incluye caja.'), { code: 'SIN_PERMISO' });
+          }
+          if (parametros.tipo === 'GASTO' && !hasEntitlement(plan, 'POS_INTEGRATION')) {
+            throw Object.assign(new Error('Tu plan no permite registrar gastos en caja.'), { code: 'SIN_PERMISO' });
+          }
+          resultado = await conSistema(async (client) => {
+            const ins = await client.query(
+              `INSERT INTO caja_movimientos
+                 (tenant_id, salon_id, tipo, concepto, descripcion, monto, metodo_pago,
+                  constancia_ref, registrado_por, fecha_movimiento, idempotency_key, request_hash)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11)
+               ON CONFLICT (tenant_id, salon_id, idempotency_key)
+                 WHERE idempotency_key IS NOT NULL DO NOTHING
+               RETURNING id, tipo, concepto, monto, metodo_pago, constancia_ref`,
+              [
+                fila.tenant_id,
+                salonId,
+                parametros.tipo,
+                parametros.concepto,
+                parametros.descripcion || null,
+                parametros.monto,
+                parametros.metodo_pago,
+                nuevaConstancia(salonId),
+                req.user.id,
+                `aura-${token}`.slice(0, 100),
+                crypto.createHash('sha256').update(JSON.stringify(parametros)).digest('hex'),
+              ]
+            );
+            return ins.rows[0] || null;
+          });
+          if (!resultado) throw new Error('Ese movimiento ya estaba registrado en caja.');
+          texto = `Listo. Registré el ${parametros.tipo === 'INGRESO' ? 'ingreso' : 'gasto'} de ${cop(parametros.monto)} en la caja. Constancia ${resultado.constancia_ref}.`;
+          detalle = [
+            `Concepto: ${resultado.concepto}`,
+            `Método: ${resultado.metodo_pago}`,
+            `Constancia: ${resultado.constancia_ref}`,
+          ];
+        } else if (fila.accion === 'walk_in') {
+          if (!puedeCaja) {
+            throw Object.assign(new Error('Tu rol no puede registrar servicios sin cita.'), { code: 'SIN_PERMISO' });
+          }
+          const out = await invocarHandler(walkInHandler, {
+            user: req.user,
+            salonId,
+            salonMembership: req.salonMembership,
+            params: { salonId: String(salonId) },
+            query: {},
+            body: {
+              provider_id: parametros.provider_id,
+              service_ids: parametros.service_ids,
+              metodo_pago: parametros.metodo_pago,
+              cobrar_ahora: true,
+            },
+          });
+          const b = out && out.body;
+          if (!b || b.success !== true || out.status >= 400) {
+            throw new Error((b && b.error) || 'No se pudo crear la cita sin cita.');
+          }
+          resultado = { booking_id: b.booking_id || null, citas: b.bookings || [] };
+          texto = `Listo. Registré el servicio sin cita de ${parametros.service_nombre} con ${parametros.professional_nombre} y lo cobré en caja (${cop(parametros.precio)}).`;
+          detalle = [
+            `Servicio: ${parametros.service_nombre}`,
+            `Profesional: ${parametros.professional_nombre}`,
+            `Monto: ${cop(parametros.precio)}`,
+          ];
+        } else if (fila.accion === 'adelanto') {
+          if (!esAdmin) {
+            throw Object.assign(new Error('Solo el dueño o un administrador registra adelantos.'), { code: 'SIN_PERMISO' });
+          }
+          const out = await invocarHandler(adelantoHandler, {
+            user: req.user,
+            salonId,
+            salonMembership: req.salonMembership,
+            params: { salonId: String(salonId), workerId: String(parametros.worker_id) },
+            query: {},
+            body: {
+              monto: parametros.monto,
+              metodo_pago: parametros.metodo_pago,
+              descripcion: parametros.descripcion || null,
+              idempotency_key: `aura-${token}`.slice(0, 100),
+            },
+          });
+          const b = out && out.body;
+          if (!b || b.success !== true || out.status >= 400) {
+            throw new Error((b && b.error) || 'No se pudo registrar el adelanto.');
+          }
+          const adv = b.advance || b.adelanto || {};
+          resultado = { advance: adv };
+          texto = `Listo. Registré el adelanto por ${cop(parametros.monto)} para ${parametros.worker_nombre}.`;
+          detalle = [
+            `Trabajador: ${parametros.worker_nombre}`,
+            `Método: ${parametros.metodo_pago}`,
+            ...(adv.voucher_ref || adv.referencia ? [`Vale: ${adv.voucher_ref || adv.referencia}`] : []),
+          ];
+        } else {
+          throw new Error('Acción no soportada.');
+        }
+      } catch (err) {
+        estadoFinal = 'ERROR';
+        resultado = { error: err.message, code: err.code || null };
+        texto = `No pude ejecutarlo: ${err.message}`;
+        detalle = [];
+      }
+
+      await conSistema(async (client) => {
+        await client.query(
+          `UPDATE salon_aura_actions
+              SET estado = $1, resultado = $2::jsonb, ejecutado_en = NOW()
+            WHERE id = $3 AND salon_id = $4`,
+          [estadoFinal, JSON.stringify(resultado || {}), fila.id, salonId]
+        );
+      });
+
+      return res.json({
+        success: true,
+        estado: estadoFinal,
+        texto,
+        detalle,
+        fuente: null,
+        datos: { accion: fila.accion, resultado },
+        acciones: [],
+        propuesta: null,
+      });
+    } catch (error) {
+      console.error('❌ ERROR confirmAura:', error.message);
+      return res.status(500).json({ success: false, error: 'Aura no pudo ejecutar la acción.' });
+    }
+  }
+
+  return { askAura, confirmAura, getFaq, putFaq };
 }
 
 module.exports = { ...crearAuraSalonController(), crearAuraSalonController, SUGERENCIAS };

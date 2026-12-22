@@ -335,6 +335,13 @@ router.post(
   requireSalonRole(...ROLES_TRABAJADOR_VISTA),
   auraSalonController.askAura
 );
+// F3: confirmar / rechazar una propuesta de escritura de Aura (mismo usuario).
+router.post(
+  '/:salonId/aura/confirm',
+  authMiddleware,
+  requireSalonRole(...ROLES_TRABAJADOR_VISTA),
+  auraSalonController.confirmAura
+);
 router.get(
   '/:salonId/aura/faq',
   authMiddleware,

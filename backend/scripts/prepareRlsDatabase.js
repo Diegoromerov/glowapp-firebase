@@ -186,6 +186,7 @@ const MIGRACIONES_BASE_NUEVA = [
   '222_booking_provider_user_reference.sql',
   '223_salon_workers_payouts.sql',
   '224_salon_aura_queries.sql',
+  '225_salon_aura_actions.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -373,6 +374,7 @@ const MIGRACIONES_ARRANQUE = [
   '222_booking_provider_user_reference.sql',
   '223_salon_workers_payouts.sql',
   '224_salon_aura_queries.sql',
+  '225_salon_aura_actions.sql',
 ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {

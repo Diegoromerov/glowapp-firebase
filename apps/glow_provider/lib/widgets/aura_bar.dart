@@ -7,6 +7,8 @@
 //      lectura en voz alta de la respuesta (con detener / repetir), chips de
 //      acción (Ver en Caja / Abrir Agenda / Ver Liquidaciones) y curaduría de
 //      las preguntas frecuentes para dueño/admin (fijar / ocultar).
+//  F3: propuestas de escritura con tarjeta de confirmación (movimiento de caja,
+//      servicio sin cita, adelanto) y botón «Abrir chat completo» (Copilot).
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -17,6 +19,8 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:glow_core/core/theme/tokens.dart';
 import 'package:glow_core/glow_core.dart'
     show ApiService, PermissionRationaleService, mensajeHumano;
+
+import '../screens/provider/provider_ai_copilot_screen.dart';
 
 /// Barra compacta del AppBar: lupa + «Pregúntale a Aura» + micrófono.
 /// En pantallas angostas muestra sólo los iconos.
@@ -590,6 +594,61 @@ class _AuraSheetState extends State<AuraSheet> {
     _scrollAbajo();
   }
 
+  /// F3: confirma o cancela una propuesta de acción y agrega la respuesta.
+  Future<void> _confirmar(Map<String, dynamic> h, bool confirmar) async {
+    final resp = h['respuesta'] as Map<String, dynamic>?;
+    final prop = resp?['propuesta'];
+    if (prop is! Map || _enviando) return;
+    final token = (prop['token'] ?? '').toString();
+    if (token.isEmpty) return;
+    _detenerVoz();
+    setState(() {
+      h['propuestaEstado'] = 'EN_CURSO';
+      _enviando = true;
+    });
+    try {
+      final res = await ApiService.post(
+        '/api/salon/${widget.salonId}/aura/confirm',
+        {'token': token, 'confirmar': confirmar},
+      );
+      if (!mounted) return;
+      if (res is Map && res['success'] == true) {
+        final r = Map<String, dynamic>.from(res);
+        final estado = (r['estado'] ?? '').toString();
+        final detalle = (r['detalle'] as List?) ?? const [];
+        final voz = _textoParaVoz(<String>[
+          (r['texto'] ?? '').toString(),
+          ...detalle.take(6).map((d) => d.toString()),
+        ].where((s) => s.trim().isNotEmpty).join('. '));
+        setState(() {
+          h['propuestaEstado'] = estado;
+          _hilos.add({
+            'pregunta': confirmar ? 'Sí, confirmo' : 'No, cancelar',
+            'respuesta': r,
+            'error': null,
+            'voz': voz,
+          });
+          _enviando = false;
+        });
+        if (_leerRespuestas && voz.isNotEmpty) {
+          _leerEnVozAlta(voz);
+        }
+      } else {
+        setState(() {
+          h['propuestaEstado'] = 'ERROR';
+          _enviando = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        h['propuestaEstado'] = 'ERROR';
+        _enviando = false;
+      });
+    }
+    _scrollAbajo();
+  }
+
   Future<void> _abrirCuraduriaFaq() async {
     final t = Token.of(context);
     final estado = <String, Map<String, dynamic>>{};
@@ -738,6 +797,9 @@ class _AuraSheetState extends State<AuraSheet> {
     final voz = (h['voz'] ?? '').toString();
     final detalle = (resp?['detalle'] as List?) ?? const [];
     final acciones = (resp?['acciones'] as List?) ?? const [];
+    final propRaw = resp?['propuesta'];
+    final propMap = propRaw is Map ? Map<String, dynamic>.from(propRaw) : null;
+    final propEstado = (h['propuestaEstado'] ?? '').toString();
     final periodo = resp?['periodo'];
     final fuente = resp?['fuente'];
     final meta = <String>[
@@ -872,9 +934,156 @@ class _AuraSheetState extends State<AuraSheet> {
                                   .toList(),
                             ),
                           ],
+                          if (propMap != null) ...[
+                            const SizedBox(height: 10),
+                            _tarjetaPropuesta(t, h, propMap, propEstado),
+                          ],
                         ],
                       ),
           ),
+        ],
+      ),
+    );
+  }
+
+  /// F3: tarjeta de confirmación de una acción propuesta por Aura.
+  Widget _tarjetaPropuesta(
+    Token t,
+    Map<String, dynamic> h,
+    Map<String, dynamic> prop,
+    String estado,
+  ) {
+    final titulo = (prop['titulo'] ?? 'Confirmar acción').toString();
+    final resumen = (prop['resumen'] as List?) ?? const [];
+    final resuelta = estado.isNotEmpty && estado != 'PROPUESTA';
+    final ejecutada = estado == 'EJECUTADA';
+    final rechazada = estado == 'RECHAZADA';
+    final enCurso = estado == 'EN_CURSO';
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: t.surfaceLevel0,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: ejecutada
+              ? const Color(0xFF2E7D32)
+              : (rechazada || estado == 'ERROR'
+                  ? const Color(0xFF9E4B3D)
+                  : t.borderSubtle),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                ejecutada
+                    ? Icons.check_circle_rounded
+                    : (rechazada
+                        ? Icons.cancel_rounded
+                        : Icons.fact_check_outlined),
+                size: 16,
+                color: ejecutada ? const Color(0xFF2E7D32) : t.brandPrimary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  titulo,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: t.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ...resumen.map((linea) => Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  linea.toString(),
+                  style: TextStyle(fontSize: 12, color: t.textPrimary),
+                ),
+              )),
+          const SizedBox(height: 8),
+          if (!resuelta)
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF3A2E24),
+                      foregroundColor: Colors.white,
+                      shape: const StadiumBorder(),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: (enCurso || _enviando)
+                        ? null
+                        : () => _confirmar(h, true),
+                    child: enCurso
+                        ? const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white),
+                              ),
+                              SizedBox(width: 6),
+                              Text('Ejecutando…'),
+                            ],
+                          )
+                        : const Text('Confirmar'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      shape: const StadiumBorder(),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: (enCurso || _enviando)
+                        ? null
+                        : () => _confirmar(h, false),
+                    child: Text(
+                      'Cancelar',
+                      style: TextStyle(color: t.textSecondary),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Icon(
+                  ejecutada
+                      ? Icons.check_circle_rounded
+                      : Icons.info_outline_rounded,
+                  size: 14,
+                  color: ejecutada
+                      ? const Color(0xFF2E7D32)
+                      : const Color(0xFF9E4B3D),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  ejecutada
+                      ? 'Acción ejecutada'
+                      : (rechazada
+                          ? 'Cancelada'
+                          : (estado == 'ERROR' ? 'No se ejecutó' : 'Resuelta')),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: t.textSecondary,
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -935,6 +1144,18 @@ class _AuraSheetState extends State<AuraSheet> {
                   ),
                   onPressed: () =>
                       setState(() => _leerRespuestas = !_leerRespuestas),
+                ),
+                IconButton(
+                  tooltip: 'Abrir chat completo',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.open_in_full_rounded,
+                      size: 18, color: t.textSecondary),
+                  onPressed: () {
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    nav.push(MaterialPageRoute(
+                        builder: (_) => const ProviderAiCopilotScreen()));
+                  },
                 ),
                 IconButton(
                   tooltip: 'Cerrar',
@@ -1002,7 +1223,7 @@ class _AuraSheetState extends State<AuraSheet> {
                     ),
                   const SizedBox(height: 12),
                   Text(
-                    'Puedo consultarte la caja, la agenda y las liquidaciones de tu salón. Toca el micrófono para preguntarme con tu voz.',
+                    'Puedo consultarte la caja, la agenda y las liquidaciones de tu salón, y proponerte acciones como registrar un gasto en caja o un servicio sin cita (siempre revisas y confirmas antes de ejecutar). Toca el micrófono para preguntarme con tu voz.',
                     style: TextStyle(fontSize: 11, color: t.textSecondary),
                   ),
                 ] else

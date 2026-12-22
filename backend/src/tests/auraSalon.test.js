@@ -382,3 +382,368 @@ describe('PUT /api/salon/:salonId/aura/faq — F2 (curaduría)', () => {
     expect(r2.statusCode).toBe(400);
   });
 });
+
+// ── F3: acciones de escritura con tarjeta de confirmación ───────────────────
+
+const CTX_F3 = { rows: [{ id: SALON_ID, business_profile_id: 'bp-1', tenant_id: 'tenant-1', plan_saas: 'GROWTH' }] };
+const RE_CTX = /FROM salones s LEFT JOIN business_profiles bp ON bp\.id = s\.business_profile_id WHERE s\.id = \$1/;
+const RE_INSERT_ACTION = /INSERT INTO salon_aura_actions/;
+const RE_WORKERS = /FROM memberships m LEFT JOIN usuarios u ON u\.id = m\.user_id WHERE m\.business_profile_id = \$1 AND m\.status = 'ACTIVE'/;
+const RE_SERVICES = /FROM services WHERE is_active = true AND \(salon_id = \$1 OR \(salon_id IS NULL AND business_profile_id = \$2\)\)/;
+
+describe('Aura F3 — propuestas de acciones (ask)', () => {
+  test('caja: "registra un ingreso de 50 mil por producto en efectivo" arma la propuesta auditada', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_INSERT_ACTION, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'registra un ingreso de 50 mil por producto en efectivo' } }),
+      res
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.intent).toBe('accion_caja_movimiento');
+    expect(res.body.propuesta).toMatchObject({
+      accion: 'caja_movimiento',
+      estado: 'PROPUESTA',
+      titulo: 'Registrar ingreso en Caja',
+    });
+    expect(res.body.propuesta.token).toBeTruthy();
+    expect(res.body.propuesta.parametros).toMatchObject({
+      tipo: 'INGRESO',
+      concepto: 'PRODUCTO',
+      monto: 50000,
+      metodo_pago: 'EFECTIVO',
+    });
+    expect(res.body.propuesta.resumen).toContain('Monto: $50.000');
+    expect(res.body.texto).toContain('$50.000');
+
+    const ins = client.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_actions'));
+    expect(ins).toBeTruthy();
+    // params: [token, tenant, salon, user, accion, parametros, resumen]
+    expect(ins.params[1]).toBe('tenant-1');
+    expect(ins.params[2]).toBe(SALON_ID);
+    expect(ins.params[3]).toBe(OWNER_ID);
+    expect(ins.params[4]).toBe('caja_movimiento');
+    expect(JSON.parse(ins.params[5]).monto).toBe(50000);
+    // Las acciones no se registran como "pregunta frecuente".
+    expect(client.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_queries'))).toBeFalsy();
+  });
+
+  test('caja: si falta el tipo responde pidiendo el dato, sin crear propuesta', async () => {
+    const client = clienteFalso([[RE_CTX, CTX_F3]]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'registra un movimiento de 50 mil en caja' } }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.intent).toBe('accion_incompleta');
+    expect(res.body.texto).toContain('ingreso o un gasto');
+    expect(res.body.propuesta).toBeUndefined();
+    expect(client.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_actions'))).toBeFalsy();
+  });
+
+  test('adelanto: identifica al trabajador por nombre y arma la propuesta', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: [{ user_id: 64, nombre: 'Sonia Herrera' }, { user_id: 65, nombre: 'Adrian Romero' }] }],
+      [RE_INSERT_ACTION, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'dale un adelanto de 100 mil a Sonia en efectivo' } }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.intent).toBe('accion_adelanto');
+    expect(res.body.propuesta.parametros).toMatchObject({
+      worker_id: 64,
+      worker_nombre: 'Sonia Herrera',
+      monto: 100000,
+      metodo_pago: 'EFECTIVO',
+    });
+    expect(res.body.propuesta.resumen).toContain('Trabajador: Sonia Herrera');
+  });
+
+  test('adelanto: sin trabajador reconocible pide el nombre', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: [{ user_id: 64, nombre: 'Sonia Herrera' }] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'dale un adelanto de 100 mil a Pedro' } }),
+      res
+    );
+    expect(res.body.intent).toBe('accion_incompleta');
+    expect(res.body.texto).toContain('¿A qué trabajador');
+  });
+
+  test('servicio sin cita: servicio + profesional + método → propuesta con precio del catálogo', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: [{ user_id: 64, nombre: 'Sonia Herrera' }] }],
+      [RE_SERVICES, { rows: [{ id: 'svc-uuid-1', name: 'Corte', price: '50000' }, { id: 'svc-uuid-2', name: 'Manicure', price: 30000 }] }],
+      [RE_INSERT_ACTION, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'registra un servicio sin cita de corte con Sonia en efectivo' } }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.intent).toBe('accion_walk_in');
+    expect(res.body.propuesta.accion).toBe('walk_in');
+    expect(res.body.propuesta.parametros).toMatchObject({
+      provider_id: 64,
+      service_ids: ['svc-uuid-1'],
+      service_nombre: 'Corte',
+      precio: 50000,
+      metodo_pago: 'EFECTIVO',
+    });
+  });
+
+  test('servicio sin cita: si falta el servicio pide el nombre del catálogo', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: [{ user_id: 64, nombre: 'Sonia Herrera' }] }],
+      [RE_SERVICES, { rows: [{ id: 'svc-uuid-1', name: 'Corte', price: '50000' }] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'servicio sin cita con Sonia' } }),
+      res
+    );
+    expect(res.body.intent).toBe('accion_incompleta');
+    expect(res.body.texto).toContain('¿Qué servicio es?');
+  });
+
+  test('las consultas de lectura siguen siendo lectura (no se confunden con acciones)', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [/FROM caja_movimientos/, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: '¿Cuánto ingresó hoy en caja?' } }),
+      res
+    );
+    expect(res.body.intent).toBe('caja_hoy');
+    expect(res.body.propuesta).toBeUndefined();
+  });
+});
+
+describe('Aura F3 — confirmación (confirmAura)', () => {
+  const RE_SELECT_ACTION = /FROM salon_aura_actions a JOIN salones s ON s\.id = a\.salon_id/;
+  const RE_CLAIM = /UPDATE salon_aura_actions SET estado = 'EN_CURSO'/;
+  const RE_RECHAZO = /UPDATE salon_aura_actions SET estado = 'RECHAZADA'/;
+  const RE_INSERT_CAJA = /INSERT INTO caja_movimientos/;
+  const RE_CIERRE = /UPDATE salon_aura_actions SET estado = \$1/;
+
+  function filaAccion(extra = {}) {
+    return {
+      id: 5,
+      accion: 'caja_movimiento',
+      parametros: {
+        tipo: 'INGRESO', concepto: 'PRODUCTO', monto: 50000, metodo_pago: 'EFECTIVO', descripcion: 'venta de producto',
+      },
+      estado: 'PROPUESTA',
+      user_id: OWNER_ID,
+      tenant_id: 'tenant-1',
+      plan_saas: 'GROWTH',
+      ...extra,
+    };
+  }
+
+  test('caja: confirma → inserta el movimiento con constancia e idempotencia aura-<token>', async () => {
+    const client = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [filaAccion()] }],
+      [RE_CLAIM, { rows: [{ id: 5 }] }],
+      [RE_INSERT_CAJA, { rows: [{ id: 99, tipo: 'INGRESO', concepto: 'PRODUCTO', monto: '50000', metodo_pago: 'EFECTIVO', constancia_ref: 'CJ-17-0001' }] }],
+      [RE_CIERRE, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).confirmAura(reqMock({ body: { token: 'tok-1', confirmar: true } }), res);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.estado).toBe('EJECUTADA');
+    expect(res.body.texto).toContain('Listo');
+    expect(res.body.texto).toContain('$50.000');
+    expect(res.body.texto).toContain('CJ-17-0001');
+    expect(res.body.detalle).toContain('Constancia: CJ-17-0001');
+
+    const ins = client.llamadas.find((c) => c.sql.startsWith('INSERT INTO caja_movimientos'));
+    expect(ins).toBeTruthy();
+    // [tenant, salon, tipo, concepto, descripcion, monto, metodo, constancia, user, idem, hash]
+    expect(ins.params[0]).toBe('tenant-1');
+    expect(ins.params[1]).toBe(SALON_ID);
+    expect(ins.params[2]).toBe('INGRESO');
+    expect(ins.params[5]).toBe(50000);
+    expect(ins.params[9]).toBe('aura-tok-1');
+    expect(ins.params[10]).toHaveLength(64);
+
+    const cierre = client.llamadas.find((c) => c.sql.startsWith('UPDATE salon_aura_actions SET estado = $1'));
+    expect(cierre.params[0]).toBe('EJECUTADA');
+    expect(cierre.params[2]).toBe(5);
+  });
+
+  test('caja: cancelar deja RECHAZADA, no inserta nada y lo dice', async () => {
+    const client = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [filaAccion()] }],
+      [RE_RECHAZO, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).confirmAura(reqMock({ body: { token: 'tok-1', confirmar: false } }), res);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.estado).toBe('RECHAZADA');
+    expect(res.body.texto).toBe('Cancelado. No hice ningún cambio.');
+    expect(client.llamadas.find((c) => c.sql.startsWith('INSERT INTO caja_movimientos'))).toBeFalsy();
+    expect(client.llamadas.find((c) => RE_CLAIM.test(c.sql))).toBeFalsy();
+  });
+
+  test('rol sin permiso: empleado no puede confirmar un movimiento de caja', async () => {
+    const client = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [filaAccion()] }],
+      [RE_CLAIM, { rows: [{ id: 5 }] }],
+      [RE_CIERRE, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).confirmAura(
+      reqMock({ salonMembership: { sub_rol: 'EMPLEADO' }, body: { token: 'tok-1', confirmar: true } }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.estado).toBe('ERROR');
+    expect(res.body.texto).toContain('Tu rol no puede registrar movimientos de caja');
+    expect(client.llamadas.find((c) => c.sql.startsWith('INSERT INTO caja_movimientos'))).toBeFalsy();
+  });
+
+  test('plan freemium: permite el ingreso pero no el gasto de caja', async () => {
+    const ingreso = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [filaAccion({ plan_saas: 'FREEMIUM' })] }],
+      [RE_CLAIM, { rows: [{ id: 5 }] }],
+      [RE_INSERT_CAJA, { rows: [{ id: 99, concepto: 'PRODUCTO', metodo_pago: 'EFECTIVO', constancia_ref: 'CJ-17-0002' }] }],
+      [RE_CIERRE, { rows: [] }],
+    ]);
+    const r1 = resMock();
+    await controlador(ingreso).confirmAura(reqMock({ body: { token: 'tok-1', confirmar: true } }), r1);
+    expect(r1.body.estado).toBe('EJECUTADA');
+
+    const gasto = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [filaAccion({
+        plan_saas: 'FREEMIUM',
+        parametros: { tipo: 'GASTO', concepto: 'INSUMO', monto: 20000, metodo_pago: 'EFECTIVO', descripcion: 'insumos' },
+      })] }],
+      [RE_CLAIM, { rows: [{ id: 5 }] }],
+      [RE_CIERRE, { rows: [] }],
+    ]);
+    const r2 = resMock();
+    await controlador(gasto).confirmAura(reqMock({ body: { token: 'tok-2', confirmar: true } }), r2);
+    expect(r2.body.estado).toBe('ERROR');
+    expect(r2.body.texto).toContain('no permite registrar gastos');
+    expect(gasto.llamadas.find((c) => c.sql.startsWith('INSERT INTO caja_movimientos'))).toBeFalsy();
+  });
+
+  test('propuesta de otro usuario → 403 y no ejecuta', async () => {
+    const client = clienteFalso([[RE_SELECT_ACTION, { rows: [filaAccion({ user_id: 999 })] }]]);
+    const res = resMock();
+    await controlador(client).confirmAura(reqMock({ body: { token: 'tok-1', confirmar: true } }), res);
+    expect(res.statusCode).toBe(403);
+    expect(res.body.error).toContain('otro usuario');
+    expect(client.llamadas.find((c) => RE_CLAIM.test(c.sql))).toBeFalsy();
+  });
+
+  test('propuesta ya resuelta → 409 (no se ejecuta dos veces)', async () => {
+    const client = clienteFalso([[RE_SELECT_ACTION, { rows: [filaAccion({ estado: 'EJECUTADA' })] }]]);
+    const res = resMock();
+    await controlador(client).confirmAura(reqMock({ body: { token: 'tok-1', confirmar: true } }), res);
+    expect(res.statusCode).toBe(409);
+    expect(res.body.estado).toBe('EJECUTADA');
+  });
+
+  test('servicio sin cita: confirma delegando en el handler existente con cobrar_ahora', async () => {
+    const fila = filaAccion({
+      accion: 'walk_in',
+      parametros: {
+        provider_id: 64, professional_nombre: 'Sonia Herrera', service_ids: ['svc-uuid-1'],
+        service_nombre: 'Corte', precio: 50000, metodo_pago: 'EFECTIVO',
+      },
+    });
+    const client = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [fila] }],
+      [RE_CLAIM, { rows: [{ id: 5 }] }],
+      [RE_CIERRE, { rows: [] }],
+    ]);
+    let recibido = null;
+    const fakeWalkIn = async (reqW, resW) => {
+      recibido = reqW;
+      resW.status(201).json({ success: true, booking_id: 'b-1', bookings: [{ id: 'b-1' }], movimientos: [] });
+    };
+    const res = resMock();
+    await controlador(client, { createWalkInBooking: fakeWalkIn }).confirmAura(
+      reqMock({ body: { token: 'tok-w', confirmar: true } }),
+      res
+    );
+    expect(res.body.estado).toBe('EJECUTADA');
+    expect(res.body.texto).toContain('servicio sin cita');
+    expect(res.body.texto).toContain('Sonia Herrera');
+    expect(recibido.body).toMatchObject({
+      provider_id: 64, service_ids: ['svc-uuid-1'], metodo_pago: 'EFECTIVO', cobrar_ahora: true,
+    });
+    expect(recibido.params.salonId).toBe(String(SALON_ID));
+  });
+
+  test('adelanto: dueño/admin confirma y delega en createAdvance con idempotencia aura-<token>', async () => {
+    const fila = filaAccion({
+      accion: 'adelanto',
+      parametros: {
+        worker_id: 64, worker_nombre: 'Sonia Herrera', monto: 100000, metodo_pago: 'EFECTIVO', descripcion: null,
+      },
+    });
+    const client = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [fila] }],
+      [RE_CLAIM, { rows: [{ id: 5 }] }],
+      [RE_CIERRE, { rows: [] }],
+    ]);
+    let recibido = null;
+    const fakeAdvance = async (reqA, resA) => {
+      recibido = reqA;
+      resA.status(201).json({ success: true, advance: { voucher_ref: 'ADV-0001', monto: 100000 } });
+    };
+    const res = resMock();
+    await controlador(client, { createAdvance: fakeAdvance }).confirmAura(
+      reqMock({ salonMembership: { sub_rol: 'ADMINISTRADOR' }, body: { token: 'tok-a', confirmar: true } }),
+      res
+    );
+    expect(res.body.estado).toBe('EJECUTADA');
+    expect(res.body.texto).toContain('adelanto');
+    expect(res.body.detalle).toContain('Vale: ADV-0001');
+    expect(recibido.params.workerId).toBe('64');
+    expect(recibido.body).toMatchObject({ monto: 100000, metodo_pago: 'EFECTIVO', idempotency_key: 'aura-tok-a' });
+  });
+
+  test('un empleado no puede confirmar un adelanto', async () => {
+    const fila = filaAccion({
+      accion: 'adelanto',
+      parametros: { worker_id: 64, worker_nombre: 'Sonia Herrera', monto: 100000, metodo_pago: 'EFECTIVO' },
+    });
+    const client = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [fila] }],
+      [RE_CLAIM, { rows: [{ id: 5 }] }],
+      [RE_CIERRE, { rows: [] }],
+    ]);
+    let llamado = false;
+    const res = resMock();
+    await controlador(client, { createAdvance: async () => { llamado = true; } }).confirmAura(
+      reqMock({ salonMembership: { sub_rol: 'EMPLEADO' }, body: { token: 'tok-a', confirmar: true } }),
+      res
+    );
+    expect(res.body.estado).toBe('ERROR');
+    expect(res.body.texto).toContain('Solo el dueño o un administrador');
+    expect(llamado).toBe(false);
+  });
+});
