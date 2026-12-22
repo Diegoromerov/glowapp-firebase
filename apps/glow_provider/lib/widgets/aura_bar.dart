@@ -157,7 +157,9 @@ class _AuraSheetState extends State<AuraSheet> {
   Future<void> _initTts() async {
     try {
       await _tts.setLanguage('es-CO');
-      await _tts.setSpeechRate(0.5);
+      // En web utterance.rate=1 es la velocidad normal (0.5 sonaría lenta y
+      // robótica); en Android/iOS 0.5 ya es la velocidad natural.
+      await _tts.setSpeechRate(kIsWeb ? 0.95 : 0.5);
       await _tts.setPitch(1.0);
       await _tts.setVolume(1.0);
       await _tts.awaitSpeakCompletion(false);
@@ -317,6 +319,92 @@ class _AuraSheetState extends State<AuraSheet> {
     if (mounted) setState(() => _hablando = false);
   }
 
+  // ── Lectura natural de montos en pesos colombianos ────────────────────────
+  // La voz lee «$420.000» como «cuatrocientos veinte mil dólares». Para la
+  // lectura en voz alta se convierte el monto a palabras + «pesos colombianos»
+  // (el texto en pantalla no cambia).
+
+  static const List<String> _unidadesPalabra = [
+    'cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho',
+    'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis',
+    'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiuno',
+    'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis',
+    'veintisiete', 'veintiocho', 'veintinueve',
+  ];
+  static const List<String> _decenasPalabra = [
+    '', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta',
+    'ochenta', 'noventa',
+  ];
+  static const List<String> _centenasPalabra = [
+    '', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos',
+    'seiscientos', 'setecientos', 'ochocientos', 'novecientos',
+  ];
+
+  static String _hasta999Palabras(int n) {
+    if (n <= 0) return '';
+    if (n == 100) return 'cien';
+    final c = n ~/ 100;
+    final r = n % 100;
+    final partes = <String>[];
+    if (c > 0) partes.add(_centenasPalabra[c]);
+    if (r > 0) {
+      if (r < 30) {
+        partes.add(_unidadesPalabra[r]);
+      } else {
+        final d = r ~/ 10;
+        final u = r % 10;
+        partes.add(u == 0
+            ? _decenasPalabra[d]
+            : '${_decenasPalabra[d]} y ${_unidadesPalabra[u]}');
+      }
+    }
+    return partes.join(' ');
+  }
+
+  /// Cardinal en español para montos de caja (0 … 999.999.999).
+  static String? _numeroEnPalabras(int n) {
+    if (n < 0 || n >= 1000000000) return null;
+    if (n == 0) return 'cero';
+    final partes = <String>[];
+    final millones = n ~/ 1000000;
+    final miles = (n % 1000000) ~/ 1000;
+    final resto = n % 1000;
+    if (millones > 0) {
+      if (millones == 1) {
+        partes.add('un millón');
+      } else {
+        partes.add('${_hasta999Palabras(millones)} millones');
+      }
+    }
+    if (miles > 0) {
+      if (miles == 1) {
+        partes.add('mil');
+      } else {
+        // «veintiuno mil» → «veintiún mil», «treinta y uno mil» → «...ún mil»
+        final t = _hasta999Palabras(miles).replaceFirst(RegExp(r'uno$'), 'ún');
+        partes.add('$t mil');
+      }
+    }
+    if (resto > 0) partes.add(_hasta999Palabras(resto));
+    return partes.join(' ');
+  }
+
+  /// Reemplaza «$420.000» (y «-$50.000») por «cuatrocientos veinte mil pesos
+  /// colombianos» para la lectura en voz alta.
+  static String _textoParaVoz(String texto) {
+    final re = RegExp(r'-?\s?\$\s?([0-9][0-9\.]*)');
+    return texto.replaceAllMapped(re, (m) {
+      final completo = m.group(0) ?? '';
+      final negativo = completo.trimLeft().startsWith('-');
+      final crudo = (m.group(1) ?? '').replaceAll('.', '');
+      final numero = int.tryParse(crudo);
+      if (numero == null) return completo;
+      final palabras = _numeroEnPalabras(numero);
+      if (palabras == null) return completo;
+      return '${negativo ? 'menos ' : ''}$palabras pesos colombianos';
+    });
+  }
+
   List<String> get _preguntasVisibles {
     final visibles = <String>[];
     for (final f in _faq) {
@@ -470,10 +558,11 @@ class _AuraSheetState extends State<AuraSheet> {
       if (res is Map && res['success'] == true) {
         final resp = Map<String, dynamic>.from(res);
         final detalle = (resp['detalle'] as List?) ?? const [];
-        final voz = <String>[
+        final vozPlano = <String>[
           (resp['texto'] ?? '').toString(),
           ...detalle.take(6).map((d) => d.toString()),
         ].where((s) => s.trim().isNotEmpty).join('. ');
+        final voz = _textoParaVoz(vozPlano);
         setState(() {
           _hilos[_hilos.length - 1]['respuesta'] = resp;
           _hilos[_hilos.length - 1]['voz'] = voz;
