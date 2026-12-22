@@ -26,13 +26,30 @@ const { hasEntitlement } = require('../config/saasEntitlements');
 const salonWorkersController = require('./salonWorkersController');
 const salonBookingController = require('./salonBookingController');
 const { nuevaConstancia } = require('./cajaController');
+const { PLAN_CATALOG } = require('../config/saasCatalog');
+const usageMeteringService = require('../services/usageMeteringService');
 
 const SUGERENCIAS = [
   '¿Cuánto ingresó hoy?',
   '¿Qué citas hay hoy?',
   '¿Qué citas hay mañana?',
   '¿Cuánto debo liquidar este periodo?',
+  '¿Hay stock bajo?',
+  '¿Quiénes son mis clientes más frecuentes?',
+  '¿Cuál es mi plan?',
 ];
+
+/** F4: sugerencias según el rol (el empleado sólo ve su agenda). */
+function sugerenciasPara(subRol) {
+  const rol = String(subRol || '').toUpperCase();
+  if (['EMPLEADO', 'PRESTADOR_INDEPENDIENTE'].includes(rol)) {
+    return ['¿Qué citas hay hoy?', '¿Qué citas hay mañana?'];
+  }
+  if (['RECEPCIONISTA', 'MANAGER'].includes(rol)) {
+    return SUGERENCIAS.filter((s) => !/plan/i.test(s));
+  }
+  return SUGERENCIAS;
+}
 
 const MAX_PREGUNTA = 300;
 
@@ -53,6 +70,17 @@ function normalizar(texto) {
 }
 
 function detectarIntencion(q) {
+  if (/\b(inventario|stock|insumos?|agotad[oa]s?|existencias?)\b/.test(q)) return 'inventario';
+  if (
+    /\bproductos?\b/.test(q) &&
+    !/\b(caja|ingres\w*|gast\w*|vend\w*|factur\w*|dinero|plata|servicio)\b/.test(q)
+  ) {
+    return 'inventario';
+  }
+  if (/\b(clientes?|clientela|fidelizacion|fidelizados?|recurrentes?|inactivos?)\b/.test(q)) return 'clientes';
+  if (/\b(plan|planes|suscripcion|suscripciones|limites|proximo cobro|proximo pago|cuanto pago|uso del plan)\b/.test(q)) {
+    return 'plan';
+  }
   if (/\b(liquidacion|liquidaciones|liquidar|comision|comisiones|adelanto|adelantos|nomina|pagarle|debo pagar|pago a|a quien le pago)\b/.test(q)) {
     return 'liquidaciones';
   }
@@ -337,6 +365,160 @@ function horaColombia(valor) {
   return `${String(co.getUTCHours()).padStart(2, '0')}:${String(co.getUTCMinutes()).padStart(2, '0')}`;
 }
 
+function fechaCorta(valor) {
+  const d = new Date(valor);
+  if (Number.isNaN(d.getTime())) return '—';
+  const co = new Date(d.getTime() - 5 * 3600 * 1000);
+  return `${String(co.getUTCDate()).padStart(2, '0')}/${String(co.getUTCMonth() + 1).padStart(2, '0')}/${co.getUTCFullYear()}`;
+}
+
+// ── F4: intenciones de inventario, clientes y plan ──────────────────────────
+
+const LIMITES_PLAN_LABELS = [
+  ['RESOURCES', 'Recursos alquilables'],
+  ['AURA_QUERIES', 'Consultas a Aura al mes'],
+  ['WHATSAPP_MESSAGES', 'Mensajes de WhatsApp al mes'],
+  ['INVOICING_DOCUMENTS', 'Documentos de facturación al mes'],
+  ['DIRECT_BOOKINGS', 'Reservas directas al mes'],
+  ['API_CALLS', 'Llamadas a la API al mes'],
+];
+
+async function responderInventario(client, salonId) {
+  const r = await client.query(
+    `SELECT nombre, categoria, unidad, stock_actual, stock_minimo,
+            (stock_actual <= stock_minimo) AS stock_bajo
+       FROM inventario_salon
+      WHERE salon_id = $1 AND activo = true
+      ORDER BY (stock_actual <= stock_minimo) DESC, nombre ASC`,
+    [salonId]
+  );
+  const items = (r.rows || []).map((row) => ({
+    nombre: row.nombre || 'Producto',
+    categoria: row.categoria || '',
+    unidad: row.unidad || 'UNIDAD',
+    stock_actual: Number(row.stock_actual) || 0,
+    stock_minimo: Number(row.stock_minimo) || 0,
+    stock_bajo: !!row.stock_bajo,
+  }));
+  const total = items.length;
+  const bajos = items.filter((i) => i.stock_bajo);
+  const agotados = items.filter((i) => i.stock_actual <= 0);
+  let texto;
+  if (total === 0) {
+    texto = 'No hay productos ni insumos registrados en el inventario del salón.';
+  } else if (bajos.length === 0) {
+    texto = `El inventario está al día: ${total} producto${total === 1 ? '' : 's'} activo${total === 1 ? '' : 's'} y ninguno con stock bajo.`;
+  } else {
+    texto =
+      `Hay ${bajos.length} de ${total} producto${total === 1 ? '' : 's'} con stock bajo o agotado` +
+      (agotados.length ? ` (${agotados.length} agotado${agotados.length === 1 ? '' : 's'})` : '') +
+      '.';
+  }
+  return {
+    texto,
+    detalle: bajos
+      .slice(0, 12)
+      .map((i) => `${i.nombre}: ${i.stock_actual} ${String(i.unidad).toLowerCase()} (mínimo ${i.stock_minimo})`),
+    fuente: 'Inventario del salón',
+    datos: { total, bajos: bajos.length, agotados: agotados.length, items: bajos.slice(0, 20) },
+    acciones: [{ id: 'abrir_inventario', label: 'Ver Inventario' }],
+    periodo: null,
+  };
+}
+
+async function responderClientes(client, salonId) {
+  const r = await client.query(
+    `SELECT uc.nombre, COUNT(*)::int AS citas, MAX(b.scheduled_at) AS ultima
+       FROM bookings b
+       JOIN usuarios uc ON uc.id = b.client_id
+      WHERE b.salon_id = $1
+        AND b.scheduled_at >= NOW() - INTERVAL '180 days'
+        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+        AND COALESCE(uc.email, '') NOT LIKE 'mostrador+salon%@glowapp.local'
+      GROUP BY uc.id, uc.nombre
+      ORDER BY citas DESC, ultima DESC`,
+    [salonId]
+  );
+  const ahora = Date.now();
+  // Activo = vino en los últimos 60 días; inactivo = no vuelve hace más de 60 días.
+  const corteActivo = ahora - 60 * 86400000;
+  const clientes = (r.rows || []).map((row) => {
+    const ultima = row.ultima ? new Date(row.ultima) : null;
+    return {
+      nombre: row.nombre || 'Cliente',
+      citas: Number(row.citas) || 0,
+      ultima,
+      ultimaMs: ultima ? ultima.getTime() : 0,
+    };
+  });
+  const total = clientes.length;
+  const recurrentes = clientes.filter((c) => c.citas >= 2);
+  const activos = clientes.filter((c) => c.ultimaMs >= corteActivo);
+  const inactivos = clientes.filter((c) => c.ultimaMs > 0 && c.ultimaMs < corteActivo);
+  const texto = total === 0
+    ? 'No hay clientes con citas en los últimos 6 meses.'
+    : `En los últimos 6 meses atendiste ${total} cliente${total === 1 ? '' : 's'}: ${recurrentes.length} recurrente${recurrentes.length === 1 ? '' : 's'} (2 o más citas), ${activos.length} activo${activos.length === 1 ? '' : 's'} en los últimos 60 días y ${inactivos.length} sin volver hace más de 60 días.`;
+  return {
+    texto,
+    detalle: recurrentes
+      .slice(0, 5)
+      .map((c) => `${c.nombre}: ${c.citas} citas · última ${fechaCorta(c.ultima)}`),
+    fuente: 'Agenda del salón',
+    datos: {
+      total,
+      recurrentes: recurrentes.length,
+      activos: activos.length,
+      inactivos: inactivos.length,
+      top: recurrentes.slice(0, 10).map((c) => ({ nombre: c.nombre, citas: c.citas })),
+    },
+    acciones: [{ id: 'abrir_agenda', label: 'Abrir Agenda' }],
+    periodo: null,
+  };
+}
+
+async function responderPlan(client, ctx) {
+  const plan = String(ctx.plan_saas || 'FREEMIUM').toUpperCase();
+  const def = PLAN_CATALOG[plan] || null;
+  const nombre = (def && def.name) || plan;
+  const limites = usageMeteringService.getPlanLimits(plan) || {};
+  const miembrosRes = await client.query(
+    `SELECT COUNT(*)::int AS n FROM memberships
+      WHERE business_profile_id = $1 AND status = 'ACTIVE'`,
+    [ctx.business_profile_id]
+  );
+  const miembros = Number((miembrosRes.rows[0] || {}).n) || 0;
+  const sedesRes = await client.query(
+    `SELECT COUNT(*)::int AS n FROM salones WHERE business_profile_id = $1`,
+    [ctx.business_profile_id]
+  );
+  const sedes = Number((sedesRes.rows[0] || {}).n) || 0;
+  const fmt = (v) => (v === null || v === undefined ? 'sin límite' : String(v));
+  const detalle = [
+    `Plan: ${nombre} (${plan})`,
+    `Miembros activos: ${miembros} de ${fmt(limites.TEAM_SEATS)}`,
+    `Sedes: ${sedes} de ${fmt(limites.SITES)}`,
+  ];
+  for (const [clave, label] of LIMITES_PLAN_LABELS) {
+    if (!(clave in limites)) continue;
+    detalle.push(`${label}: ${fmt(limites[clave])}`);
+  }
+  const precio = def && (def.priceCop || def.proposedPriceCop);
+  if (precio) detalle.push(`Precio: ${cop(precio)}/mes${def.priceCop ? '' : ' (propuesto)'}`);
+  const caps = def && Array.isArray(def.capabilities) ? def.capabilities.length : 0;
+  const texto =
+    `Tu plan es ${nombre}${caps ? `, con ${caps} funciones incluidas` : ''}. ` +
+    `Tienes ${miembros} miembro${miembros === 1 ? '' : 's'} activo${miembros === 1 ? '' : 's'} de ${fmt(limites.TEAM_SEATS)} ` +
+    `y ${sedes} sede${sedes === 1 ? '' : 's'} de ${fmt(limites.SITES)}.`;
+  return {
+    texto,
+    detalle,
+    fuente: 'Plan del salón',
+    datos: { plan, nombre, limites, uso: { miembros, sedes } },
+    acciones: [{ id: 'abrir_facturacion', label: 'Facturación del plan' }],
+    periodo: null,
+  };
+}
+
 function crearAuraSalonController(deps = {}) {
   const dbPool = deps.pool || pool;
   const sysPool = deps.systemPool || systemPool;
@@ -606,13 +788,60 @@ function crearAuraSalonController(deps = {}) {
         let base;
         let intent = intencionBase;
 
-        if (intencionBase === 'caja' && !veTodo) {
+        if (intencionBase === 'inventario' && !veTodo) {
+          intent = 'inventario_restringida';
+          base = {
+            texto: 'Tu rol no puede ver el inventario del salón.',
+            detalle: [],
+            fuente: null,
+            datos: null,
+            periodo: null,
+          };
+        } else if (intencionBase === 'inventario' && !hasEntitlement(ctx.plan_saas, 'INVENTORY')) {
+          intent = 'inventario_plan';
+          base = {
+            texto: 'El plan actual del salón no incluye inventario. Puedes revisar los planes en Facturación del plan.',
+            detalle: [],
+            fuente: null,
+            datos: null,
+            acciones: [{ id: 'abrir_facturacion', label: 'Facturación del plan' }],
+            periodo: null,
+          };
+        } else if (intencionBase === 'clientes' && !veTodo) {
+          intent = 'clientes_restringida';
+          base = {
+            texto: 'Tu rol no puede ver los clientes del salón.',
+            detalle: [],
+            fuente: null,
+            datos: null,
+            periodo: null,
+          };
+        } else if (intencionBase === 'plan' && !esAdmin) {
+          intent = 'plan_restringida';
+          base = {
+            texto: 'Solo el dueño o un administrador puede consultar el plan y la facturación.',
+            detalle: [],
+            fuente: null,
+            datos: null,
+            periodo: null,
+          };
+        } else if (intencionBase === 'inventario') {
+          intent = 'inventario';
+          base = await responderInventario(client, salonId);
+        } else if (intencionBase === 'clientes') {
+          intent = 'clientes';
+          base = await responderClientes(client, salonId);
+        } else if (intencionBase === 'plan') {
+          intent = 'plan';
+          base = await responderPlan(client, ctx);
+        } else if (intencionBase === 'caja' && !veTodo) {
           intent = 'caja_restringida';
           base = {
             texto: 'Tu rol no puede ver la caja completa del salón. Pregunta a un administrador o revisa tus ganancias.',
             detalle: [],
             fuente: null,
             datos: null,
+            periodo: null,
           };
         } else if (intencionBase === 'liquidaciones' && !esAdmin) {
           intent = 'liquidaciones_restringida';
@@ -621,6 +850,7 @@ function crearAuraSalonController(deps = {}) {
             detalle: [],
             fuente: null,
             datos: null,
+            periodo: null,
           };
         } else if (intencionBase === 'caja') {
           intent = `caja_${periodoKey}`;
@@ -636,7 +866,7 @@ function crearAuraSalonController(deps = {}) {
         } else if (intencionBase === 'saludo') {
           intent = 'saludo';
           base = {
-            texto: 'Hola. Pregúntame por la caja, la agenda o las liquidaciones de tu salón.',
+            texto: 'Hola. Pregúntame por la caja, la agenda, el inventario, tus clientes, tu plan o las liquidaciones de tu salón.',
             detalle: [],
             fuente: null,
             datos: null,
@@ -647,7 +877,7 @@ function crearAuraSalonController(deps = {}) {
             detalle: [],
             fuente: null,
             datos: null,
-            sugerencias: SUGERENCIAS,
+            sugerencias: sugerenciasPara(subRol),
           };
         }
 
@@ -668,11 +898,13 @@ function crearAuraSalonController(deps = {}) {
           texto: base.texto,
           detalle: base.detalle || [],
           fuente: base.fuente || null,
-          periodo: base.periodo || {
-            etiqueta: rangoSel.etiqueta,
-            desde: rangoSel.desde,
-            hasta: rangoSel.hasta,
-          },
+          periodo: base.periodo === undefined
+            ? {
+                etiqueta: rangoSel.etiqueta,
+                desde: rangoSel.desde,
+                hasta: rangoSel.hasta,
+              }
+            : base.periodo,
           datos: base.datos === undefined ? null : base.datos,
           acciones: base.acciones || [],
         };
@@ -713,7 +945,7 @@ function crearAuraSalonController(deps = {}) {
                   COUNT(*)::int AS veces
              FROM salon_aura_queries
             WHERE salon_id = $1
-              AND intencion NOT IN ('desconocido', 'saludo')
+              AND intencion NOT IN ('desconocido', 'saludo', 'inventario_plan')
               AND intencion NOT LIKE '%restringida'
               AND intencion NOT LIKE 'accion_%'
             GROUP BY intencion
@@ -766,7 +998,7 @@ function crearAuraSalonController(deps = {}) {
         const frecuentes = ordenadas.length > 0
           ? ordenadas.slice(0, 8)
           : (sinDatos
-              ? SUGERENCIAS.map((p) => ({ pregunta: p, intencion: '', veces: 0, fijada: false }))
+              ? sugerenciasPara(subRol).map((p) => ({ pregunta: p, intencion: '', veces: 0, fijada: false }))
               : []);
 
         return {

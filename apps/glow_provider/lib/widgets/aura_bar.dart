@@ -123,6 +123,9 @@ class _AuraSheetState extends State<AuraSheet> {
     '¿Qué citas hay hoy?',
     '¿Qué citas hay mañana?',
     '¿Cuánto debo liquidar este periodo?',
+    '¿Hay stock bajo?',
+    '¿Quiénes son mis clientes más frecuentes?',
+    '¿Cuál es mi plan?',
   ];
 
   final TextEditingController _ctrl = TextEditingController();

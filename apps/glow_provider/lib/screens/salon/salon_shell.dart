@@ -210,6 +210,15 @@ class _SalonShellState extends State<SalonShell> {
       case 'abrir_liquidaciones':
         Navigator.pushNamed(context, '/saas/team');
         break;
+      case 'abrir_inventario':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => InventarioScreen(salonId: _salonId)),
+        );
+        break;
+      case 'abrir_facturacion':
+        Navigator.pushNamed(context, '/saas/billing');
+        break;
     }
   }
 
