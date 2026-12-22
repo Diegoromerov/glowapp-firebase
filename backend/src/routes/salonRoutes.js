@@ -13,6 +13,7 @@ const {
 const { getSalonProfile, updateSalonProfile } = require('../controllers/salonProfileController');
 const salonBookingController = require('../controllers/salonBookingController');
 const salonWorkersController = require('../controllers/salonWorkersController');
+const auraSalonController = require('../controllers/auraSalonController');
 const { authMiddleware } = require('../middleware/auth');
 const { requireSalonEntitlement } = require('../middleware/salonEntitlement');
 const {
@@ -325,6 +326,26 @@ router.patch(
   authMiddleware,
   requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
   salonWorkersController.annulAdvance
+);
+
+// ── Aura en el salón (F1): consultas de lectura + preguntas frecuentes ───────
+router.post(
+  '/:salonId/aura/ask',
+  authMiddleware,
+  requireSalonRole(...ROLES_TRABAJADOR_VISTA),
+  auraSalonController.askAura
+);
+router.get(
+  '/:salonId/aura/faq',
+  authMiddleware,
+  requireSalonRole(...ROLES_TRABAJADOR_VISTA),
+  auraSalonController.getFaq
+);
+router.put(
+  '/:salonId/aura/faq',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  auraSalonController.putFaq
 );
 
 router.get(

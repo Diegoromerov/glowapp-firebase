@@ -1,0 +1,893 @@
+// lib/widgets/aura_bar.dart
+// Aura en el salón — barra de consulta que reemplaza el icono «?» del AppBar.
+//
+//  F1: hoja con «Preguntas frecuentes de tu salón», respuestas de lectura
+//      (caja, agenda, liquidaciones) y campo de texto.
+//  F2: dictado por voz (tocar para iniciar / tocar para detener y enviar),
+//      lectura en voz alta de la respuesta (con detener / repetir), chips de
+//      acción (Ver en Caja / Abrir Agenda / Ver Liquidaciones) y curaduría de
+//      las preguntas frecuentes para dueño/admin (fijar / ocultar).
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
+
+import 'package:glow_core/core/theme/tokens.dart';
+import 'package:glow_core/glow_core.dart'
+    show ApiService, PermissionRationaleService, mensajeHumano;
+
+/// Barra compacta del AppBar: lupa + «Pregúntale a Aura» + micrófono.
+/// En pantallas angostas muestra sólo los iconos.
+class AuraBar extends StatelessWidget {
+  final int? salonId;
+
+  /// Acción de navegación pedida por los chips de la respuesta
+  /// ('abrir_caja', 'abrir_agenda', 'abrir_liquidaciones').
+  final void Function(String accion)? onAccion;
+
+  const AuraBar({super.key, required this.salonId, this.onAccion});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Token.of(context);
+    final ancho = MediaQuery.of(context).size.width;
+    final mostrarTexto = ancho >= 430;
+    final activo = salonId != null;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: t.surfaceLevel1,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: activo ? () => _abrir(context) : null,
+          child: Container(
+            height: 34,
+            padding: EdgeInsets.symmetric(horizontal: mostrarTexto ? 10 : 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: t.borderSubtle),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.search_rounded,
+                    size: 18,
+                    color: activo ? t.textPrimary : t.textSecondary),
+                if (mostrarTexto) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    'Pregúntale a Aura',
+                    style: TypographyTokens.bodySmall(t).copyWith(
+                      fontSize: 12,
+                      color: t.textSecondary,
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.mic_none_rounded,
+                  size: 18,
+                  color: activo ? t.brandPrimary : t.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _abrir(BuildContext context) async {
+    final id = salonId;
+    if (id == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final mq = MediaQuery.of(ctx);
+        return Padding(
+          padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
+          child: SizedBox(
+            height: mq.size.height * 0.75,
+            child: AuraSheet(salonId: id, onAccion: onAccion),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Hoja de conversación con Aura: preguntas frecuentes, respuestas, voz y
+/// chips de acción.
+class AuraSheet extends StatefulWidget {
+  final int salonId;
+  final void Function(String accion)? onAccion;
+
+  const AuraSheet({super.key, required this.salonId, this.onAccion});
+
+  @override
+  State<AuraSheet> createState() => _AuraSheetState();
+}
+
+class _AuraSheetState extends State<AuraSheet> {
+  static const List<String> _sugerenciasBase = [
+    '¿Cuánto ingresó hoy?',
+    '¿Qué citas hay hoy?',
+    '¿Qué citas hay mañana?',
+    '¿Cuánto debo liquidar este periodo?',
+  ];
+
+  final TextEditingController _ctrl = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  final FlutterTts _tts = FlutterTts();
+
+  final List<Map<String, dynamic>> _hilos = [];
+  List<Map<String, dynamic>> _faq = const [];
+  bool _puedeCurar = false;
+  bool _cargandoFaq = true;
+  bool _enviando = false;
+
+  bool _escuchando = false;
+  bool _ttsListo = false;
+  bool _leerRespuestas = true;
+  bool _hablando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarFaq();
+    _initTts();
+  }
+
+  @override
+  void dispose() {
+    _speech.stop();
+    _tts.stop();
+    _ctrl.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initTts() async {
+    try {
+      await _tts.setLanguage('es-CO');
+      await _tts.setSpeechRate(0.52);
+      await _tts.setPitch(1.0);
+      await _tts.setVolume(1.0);
+      await _tts.awaitSpeakCompletion(false);
+      _tts.setCompletionHandler(() {
+        if (mounted) setState(() => _hablando = false);
+      });
+      _tts.setCancelHandler(() {
+        if (mounted) setState(() => _hablando = false);
+      });
+      _tts.setErrorHandler(() {
+        if (mounted) setState(() => _hablando = false);
+      });
+      if (mounted) setState(() => _ttsListo = true);
+    } catch (_) {
+      // Sin TTS disponible: Aura responde sólo en texto.
+    }
+  }
+
+  Future<void> _leerEnVozAlta(String texto) async {
+    final limpio = texto.trim();
+    if (!_ttsListo || limpio.isEmpty) return;
+    try {
+      await _tts.stop();
+      if (mounted) setState(() => _hablando = true);
+      await _tts.speak(limpio);
+    } catch (_) {
+      if (mounted) setState(() => _hablando = false);
+    }
+  }
+
+  Future<void> _detenerVoz() async {
+    try {
+      await _tts.stop();
+    } catch (_) {}
+    if (mounted) setState(() => _hablando = false);
+  }
+
+  List<String> get _preguntasVisibles {
+    final visibles = <String>[];
+    for (final f in _faq) {
+      if (f['oculta'] == true) continue;
+      final p = (f['pregunta'] ?? '').toString().trim();
+      if (p.isNotEmpty) visibles.add(p);
+    }
+    return visibles.isEmpty ? _sugerenciasBase : visibles;
+  }
+
+  Future<void> _cargarFaq() async {
+    try {
+      final res = await ApiService.get('/api/salon/${widget.salonId}/aura/faq');
+      if (!mounted) return;
+      final lista = <Map<String, dynamic>>[];
+      var puedeCurar = false;
+      if (res is Map && res['success'] == true) {
+        puedeCurar = res['puede_curar'] == true;
+        if (res['frecuentes'] is List) {
+          for (final f in (res['frecuentes'] as List)) {
+            if (f is Map) lista.add(Map<String, dynamic>.from(f));
+          }
+        }
+      }
+      setState(() {
+        _faq = lista;
+        _puedeCurar = puedeCurar;
+        _cargandoFaq = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _faq = const [];
+        _cargandoFaq = false;
+      });
+    }
+  }
+
+  void _scrollAbajo() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  Future<void> _toggleEscucha() async {
+    if (_escuchando) {
+      await _speech.stop();
+      if (!mounted) return;
+      setState(() => _escuchando = false);
+      final texto = _ctrl.text.trim();
+      if (texto.isNotEmpty) {
+        await _preguntar(texto, canal: 'voz');
+      }
+      return;
+    }
+
+    // Permisos de micrófono (mismo patrón que VoiceInput).
+    final micStatus = await Permission.microphone.status;
+    if (!mounted) return;
+    if (micStatus.isPermanentlyDenied || micStatus.isRestricted) {
+      final abrirAjustes = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(
+            kIsWeb
+                ? 'Permiso de micrófono bloqueado en el navegador'
+                : 'Permiso de micrófono bloqueado',
+          ),
+          content: Text(
+            kIsWeb
+                ? 'Para usar el dictado, permite el micrófono para este sitio desde el menú de permisos junto a la dirección del navegador y vuelve a intentarlo. También puedes escribir tu pregunta.'
+                : 'Para usar el dictado por voz, habilita el micrófono en los ajustes de GlowApp. También puedes escribir tu pregunta.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Ahora no'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(kIsWeb ? 'Entendido' : 'Abrir ajustes'),
+            ),
+          ],
+        ),
+      );
+      if (abrirAjustes == true && !kIsWeb) await openAppSettings();
+      return;
+    }
+    if (micStatus.isDenied) {
+      final aceptado = await PermissionRationaleService.showRationaleDialog(
+        context,
+        Permission.microphone,
+      );
+      if (!mounted || !aceptado) return;
+    }
+
+    final disponible = await _speech.initialize();
+    if (!mounted) return;
+    if (!disponible) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text(
+              'No se pudo iniciar el micrófono. Revisa los permisos de voz o escribe tu pregunta.'),
+        ),
+      );
+      return;
+    }
+    if (_hablando) await _detenerVoz();
+
+    // speech_to_text 7.5: el estado llega por `statusListener` (no por listen).
+    _speech.statusListener = (status) {
+      if (!mounted) return;
+      if (status == 'done' && _escuchando) {
+        setState(() => _escuchando = false);
+      }
+    };
+
+    setState(() {
+      _escuchando = true;
+      _ctrl.clear();
+    });
+    await _speech.listen(
+      listenOptions: stt.SpeechListenOptions(localeId: 'es-CO'),
+      onResult: (result) {
+        if (!mounted) return;
+        setState(() => _ctrl.text = result.recognizedWords);
+      },
+    );
+  }
+
+  Future<void> _preguntar(String texto, {String canal = 'texto'}) async {
+    final q = texto.trim();
+    if (q.isEmpty || _enviando) return;
+    _ctrl.clear();
+    setState(() {
+      _hilos.add({'pregunta': q, 'respuesta': null, 'error': null, 'voz': ''});
+      _enviando = true;
+    });
+    _scrollAbajo();
+    try {
+      final res = await ApiService.post(
+        '/api/salon/${widget.salonId}/aura/ask',
+        {'question': q, 'canal': canal},
+      );
+      if (!mounted) return;
+      if (res is Map && res['success'] == true) {
+        final resp = Map<String, dynamic>.from(res);
+        final detalle = (resp['detalle'] as List?) ?? const [];
+        final voz = <String>[
+          (resp['texto'] ?? '').toString(),
+          ...detalle.take(6).map((d) => d.toString()),
+        ].where((s) => s.trim().isNotEmpty).join('. ');
+        setState(() {
+          _hilos[_hilos.length - 1]['respuesta'] = resp;
+          _hilos[_hilos.length - 1]['voz'] = voz;
+          _enviando = false;
+        });
+        if (_leerRespuestas && voz.isNotEmpty) {
+          _leerEnVozAlta(voz);
+        }
+      } else {
+        setState(() {
+          _hilos[_hilos.length - 1]['error'] = res is Map
+              ? (res['error']?.toString() ?? 'Aura no pudo responder.')
+              : 'Aura no pudo responder.';
+          _enviando = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _hilos[_hilos.length - 1]['error'] =
+            'No se pudo conectar con Aura: ${mensajeHumano(e)}';
+        _enviando = false;
+      });
+    }
+    _scrollAbajo();
+  }
+
+  Future<void> _abrirCuraduriaFaq() async {
+    final t = Token.of(context);
+    final estado = <String, Map<String, dynamic>>{};
+    for (final f in _faq) {
+      final intencion = '${f['intencion'] ?? ''}';
+      if (intencion.isEmpty) continue;
+      estado[intencion] = {
+        'pregunta': '${f['pregunta'] ?? ''}',
+        'fijada': f['fijada'] == true,
+        'oculta': f['oculta'] == true,
+      };
+    }
+    if (estado.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Aún no hay preguntas frecuentes para editar.')),
+      );
+      return;
+    }
+    final guardar = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setD) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24)),
+              title: const Text('Preguntas frecuentes'),
+              content: SizedBox(
+                width: 380,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Fija las que quieres arriba u oculta las que no quieras mostrar.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    const SizedBox(height: 8),
+                    Flexible(
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: estado.entries.map((e) {
+                          final v = e.value;
+                          final fijada = v['fijada'] == true;
+                          final oculta = v['oculta'] == true;
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              '${v['pregunta']}',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: oculta ? t.textSecondary : t.textPrimary,
+                              ),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: fijada
+                                      ? 'Quitar de fijadas'
+                                      : 'Fijar arriba',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(
+                                    fijada
+                                        ? Icons.push_pin
+                                        : Icons.push_pin_outlined,
+                                    size: 18,
+                                    color: fijada
+                                        ? t.brandPrimary
+                                        : t.textSecondary,
+                                  ),
+                                  onPressed: () =>
+                                      setD(() => v['fijada'] = !fijada),
+                                ),
+                                IconButton(
+                                  tooltip: oculta ? 'Mostrar' : 'Ocultar',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(
+                                    oculta
+                                        ? Icons.visibility_off
+                                        : Icons.visibility,
+                                    size: 18,
+                                    color: oculta
+                                        ? const Color(0xFF9E4B3D)
+                                        : t.textSecondary,
+                                  ),
+                                  onPressed: () =>
+                                      setD(() => v['oculta'] = !oculta),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancelar'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF3A2E24),
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Guardar'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (guardar != true) return;
+    try {
+      for (final e in estado.entries) {
+        await ApiService.put('/api/salon/${widget.salonId}/aura/faq', {
+          'intencion': e.key,
+          'pregunta': '${e.value['pregunta']}',
+          'fijada': e.value['fijada'] == true,
+          'oculta': e.value['oculta'] == true,
+        });
+      }
+      await _cargarFaq();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudo guardar: ${mensajeHumano(e)}'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  Widget _burbuja(Token t, Map<String, dynamic> h) {
+    final pregunta = (h['pregunta'] ?? '').toString();
+    final resp = h['respuesta'] as Map<String, dynamic>?;
+    final error = h['error'] as String?;
+    final voz = (h['voz'] ?? '').toString();
+    final detalle = (resp?['detalle'] as List?) ?? const [];
+    final acciones = (resp?['acciones'] as List?) ?? const [];
+    final periodo = resp?['periodo'];
+    final fuente = resp?['fuente'];
+    final meta = <String>[
+      if (fuente != null) 'Fuente: $fuente',
+      if (periodo is Map)
+        'Periodo: ${periodo['etiqueta'] ?? ''} (${periodo['desde'] ?? ''} → ${periodo['hasta'] ?? ''})',
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 6, left: 40),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF3A2E24),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                pregunta,
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: t.surfaceLevel1,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: t.borderSubtle),
+            ),
+            child: error != null
+                ? Text(
+                    error,
+                    style: TextStyle(fontSize: 13, color: t.textSecondary),
+                  )
+                : resp == null
+                    ? Row(
+                        children: [
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Aura está consultando…',
+                            style: TextStyle(
+                                fontSize: 12, color: t.textSecondary),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  (resp['texto'] ?? '').toString(),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: t.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              if (voz.isNotEmpty)
+                                IconButton(
+                                  tooltip: 'Repetir en voz alta',
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                      minWidth: 30, minHeight: 30),
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                    Icons.volume_up_rounded,
+                                    size: 18,
+                                    color: t.textSecondary,
+                                  ),
+                                  onPressed: () => _leerEnVozAlta(voz),
+                                ),
+                            ],
+                          ),
+                          if (detalle.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            ...detalle.map((d) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 2),
+                                  child: Text(
+                                    '• $d',
+                                    style: TextStyle(
+                                        fontSize: 12, color: t.textPrimary),
+                                  ),
+                                )),
+                          ],
+                          if (meta.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              meta,
+                              style: TextStyle(
+                                  fontSize: 10, color: t.textSecondary),
+                            ),
+                          ],
+                          if (acciones.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: acciones
+                                  .whereType<Map>()
+                                  .map((a) => ActionChip(
+                                        avatar: Icon(
+                                          Icons.arrow_forward_rounded,
+                                          size: 14,
+                                          color: t.brandPrimary,
+                                        ),
+                                        label: Text(
+                                          (a['label'] ?? 'Abrir').toString(),
+                                          style: const TextStyle(fontSize: 12),
+                                        ),
+                                        onPressed: () {
+                                          final id =
+                                              (a['id'] ?? '').toString();
+                                          Navigator.pop(context);
+                                          widget.onAccion?.call(id);
+                                        },
+                                      ))
+                                  .toList(),
+                            ),
+                          ],
+                        ],
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Token.of(context);
+    final visibles = _preguntasVisibles;
+    return Container(
+      decoration: BoxDecoration(
+        color: t.surfaceLevel0,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 4),
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: t.borderSubtle,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 4, 4),
+            child: Row(
+              children: [
+                Icon(Icons.auto_awesome, size: 18, color: t.brandPrimary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Aura · Tu salón',
+                    style: TypographyTokens.h3(t).copyWith(fontSize: 16),
+                  ),
+                ),
+                if (_hablando)
+                  IconButton(
+                    tooltip: 'Detener voz',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.stop_circle_outlined,
+                        color: Color(0xFF9E4B3D)),
+                    onPressed: _detenerVoz,
+                  ),
+                IconButton(
+                  tooltip: _leerRespuestas
+                      ? 'No leer respuestas en voz alta'
+                      : 'Leer respuestas en voz alta',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    _leerRespuestas
+                        ? Icons.volume_up_rounded
+                        : Icons.volume_off_rounded,
+                    color: _leerRespuestas ? t.brandPrimary : t.textSecondary,
+                  ),
+                  onPressed: () =>
+                      setState(() => _leerRespuestas = !_leerRespuestas),
+                ),
+                IconButton(
+                  tooltip: 'Cerrar',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.close, color: t.textSecondary),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              controller: _scroll,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              children: [
+                if (_hilos.isEmpty) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Preguntas frecuentes de tu salón',
+                          style: TypographyTokens.bodySmall(t).copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: t.textSecondary,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
+                      if (_puedeCurar && !_cargandoFaq)
+                        IconButton(
+                          tooltip: 'Editar preguntas frecuentes',
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(
+                              minWidth: 32, minHeight: 32),
+                          padding: EdgeInsets.zero,
+                          icon: Icon(Icons.tune_rounded,
+                              size: 18, color: t.textSecondary),
+                          onPressed: _abrirCuraduriaFaq,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (_cargandoFaq)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: visibles
+                          .map((p) => ActionChip(
+                                label: Text(p,
+                                    style: const TextStyle(fontSize: 12)),
+                                onPressed: _enviando
+                                    ? null
+                                    : () => _preguntar(p),
+                              ))
+                          .toList(),
+                    ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Puedo consultarte la caja, la agenda y las liquidaciones de tu salón. Toca el micrófono para preguntarme con tu voz.',
+                    style: TextStyle(fontSize: 11, color: t.textSecondary),
+                  ),
+                ] else
+                  ..._hilos.map((h) => _burbuja(t, h)),
+                const SizedBox(height: 12),
+              ],
+            ),
+          ),
+          if (_escuchando)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Row(
+                children: [
+                  const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Escuchando… toca el botón para detener y enviar',
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: const Color(0xFF9E4B3D),
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _ctrl,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: _enviando ? null : (v) => _preguntar(v),
+                      decoration: InputDecoration(
+                        hintText: _escuchando
+                            ? 'Habla ahora…'
+                            : 'Pregúntale a Aura…',
+                        isDense: true,
+                        filled: true,
+                        fillColor: t.surfaceLevel1,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide(color: t.borderSubtle),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide(color: t.borderSubtle),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: _escuchando
+                        ? 'Detener y preguntar'
+                        : 'Preguntar con tu voz',
+                    onPressed: _enviando ? null : _toggleEscucha,
+                    style: _escuchando
+                        ? IconButton.styleFrom(
+                            backgroundColor: const Color(0xFF9E4B3D),
+                            foregroundColor: Colors.white,
+                          )
+                        : null,
+                    icon: Icon(
+                      _escuchando
+                          ? Icons.stop_rounded
+                          : Icons.mic_none_rounded,
+                      color: _escuchando ? Colors.white : t.brandPrimary,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Preguntar',
+                    onPressed:
+                        _enviando ? null : () => _preguntar(_ctrl.text),
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xFF3A2E24),
+                      foregroundColor: Colors.white,
+                    ),
+                    icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -193,8 +193,8 @@ class _CajaScreenState extends State<CajaScreen> {
             children: [
               Row(
                 children: [
-                  GlowIcon.resolve(
-                    'money',
+                  Icon(
+                    Icons.payments_outlined,
                     size: GlowIconSize.sm,
                     color: t.brandPrimary,
                   ),

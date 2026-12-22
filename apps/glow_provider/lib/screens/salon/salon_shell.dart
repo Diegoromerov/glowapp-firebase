@@ -28,6 +28,7 @@ import 'package:glow_core/services/saas_api_service.dart';
 import 'package:glow_core/widgets/provider_services_screen.dart';
 import 'package:glow_core/widgets/locked_feature_card.dart';
 
+import '../../widgets/aura_bar.dart';
 import '../../widgets/glass_surface.dart';
 import 'caja_screen.dart';
 import 'inventario_screen.dart';
@@ -190,6 +191,28 @@ class _SalonShellState extends State<SalonShell> {
     }
   }
 
+  /// F2 «Aura en el salón»: navegación desde los chips de acción de la hoja.
+  void _accionAura(String accion) {
+    if (!mounted) return;
+    switch (accion) {
+      case 'abrir_agenda':
+        setState(() {
+          _index = 0;
+          _construidas[0] = null;
+        });
+        break;
+      case 'abrir_caja':
+        setState(() {
+          _index = 1;
+          _construidas[1] = null;
+        });
+        break;
+      case 'abrir_liquidaciones':
+        Navigator.pushNamed(context, '/saas/team');
+        break;
+    }
+  }
+
   String _mensajeElegibilidadMapa() {
     if (_canShowOnMap == true) {
       return 'La ubicación y el plan cumplen los requisitos de mapa. La publicación también depende de los requisitos de operación y de tener servicios activos.';
@@ -278,11 +301,7 @@ class _SalonShellState extends State<SalonShell> {
         titleSpacing: Spacing.lg,
         title: Row(
           children: [
-            GlowIcon.resolve(
-              'store',
-              size: GlowIconSize.sm,
-              color: t.brandPrimary,
-            ),
+            Icon(Icons.storefront_outlined, size: 20, color: t.brandPrimary),
             const SizedBox(width: Spacing.sm),
             Text(
               'Mi salón',
@@ -291,15 +310,8 @@ class _SalonShellState extends State<SalonShell> {
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'Resumen del salón',
-            icon: GlowIcon.resolve(
-              'dashboard',
-              size: GlowIconSize.sm,
-              color: t.textSecondary,
-            ),
-            onPressed: () => Navigator.pushNamed(context, '/salon'),
-          ),
+          // F1/F2 «Aura en el salón»: reemplaza el antiguo botón «?».
+          AuraBar(salonId: _salonId, onAccion: _accionAura),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
