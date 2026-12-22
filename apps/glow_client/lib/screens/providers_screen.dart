@@ -479,7 +479,6 @@ class _ProvidersScreenState extends State<ProvidersScreen>
             offset: const Offset(0, 2),
           ),
         ],
-        borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
