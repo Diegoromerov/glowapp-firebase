@@ -68,9 +68,13 @@ function retryDelayMs(error, config, attempt) {
   const status = error && error.response && error.response.status;
   const body = error && error.response && error.response.data;
   const mensaje = body && body.error && body.error.message;
-  if (status === 429 && typeof mensaje === 'string') {
-    const m = /Please retry in ([0-9.]+)s/i.exec(mensaje);
-    if (m) return Math.min(120000, Math.ceil(parseFloat(m[1]) * 1000) + 1500);
+  if (status === 429) {
+    if (typeof mensaje === 'string') {
+      const m = /Please retry in ([0-9.]+)s/i.exec(mensaje);
+      if (m) return Math.min(120000, Math.ceil(parseFloat(m[1]) * 1000) + 1500);
+    }
+    // Cuota por minuto (ventana fija): esperar a que abra la siguiente ventana.
+    return 60000 + Math.floor(Math.random() * 5000);
   }
   const tope = Math.max(Number(config.maxDelayMs) || 10000, 30000);
   return Math.min((Number(config.baseDelayMs) || 1000) * Math.pow(2, attempt - 1) + Math.random() * 1000, tope);
