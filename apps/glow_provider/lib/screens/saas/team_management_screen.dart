@@ -401,10 +401,10 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFFC5A052),
-                  side: const BorderSide(color: Color(0xFFC5A052)),
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF3A2E24),
+                  foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
                   minimumSize: const Size(0, 32),
                   visualDensity: VisualDensity.compact,
@@ -1923,7 +1923,7 @@ class _ExportarLiquidacionesPdfDialogState
         FilledButton(
           onPressed: (_generando || _cargando) ? null : _generar,
           style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFFC5A052),
+            backgroundColor: const Color(0xFF3A2E24),
             foregroundColor: Colors.white,
           ),
           child: Row(

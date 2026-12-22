@@ -219,10 +219,10 @@ class _CajaScreenState extends State<CajaScreen> {
                       ),
                     ),
                   const SizedBox(width: Spacing.sm),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: t.brandPrimary,
-                      side: BorderSide(color: t.brandPrimary),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF3A2E24),
+                      foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 0),
                       minimumSize: const Size(0, 30),
@@ -1110,6 +1110,10 @@ class _ExportarPdfDialogState extends State<_ExportarPdfDialog> {
         ),
         FilledButton(
           onPressed: _generando ? null : _generar,
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF3A2E24),
+            foregroundColor: Colors.white,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

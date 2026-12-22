@@ -790,10 +790,10 @@ class _AgendaTabState extends State<_AgendaTab> {
                 ),
                 const SizedBox(width: Spacing.sm),
                 Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: t.brandPrimary,
-                      side: BorderSide(color: t.brandPrimary),
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF3A2E24),
+                      foregroundColor: Colors.white,
                     ),
                     onPressed: _abrirCalendario,
                     icon: const Icon(Icons.calendar_month_outlined, size: 18),
