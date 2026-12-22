@@ -417,6 +417,28 @@ class _Destino {
   const _Destino(this.etiqueta, this.icono, this.iconoActivo);
 }
 
+/// Convierte `scheduled_at` (ISO UTC que envía el backend) a la **hora civil de
+/// Colombia** (UTC-5 fijo, sin horario de verano). Sin esto, una cita de las
+/// 14:00 en Colombia se mostraba como 19:00 UTC, y el calendario comparaba
+/// fechas en la zona del navegador.
+DateTime? horaColombiaDe(Object? valor) {
+  final raw = (valor ?? '').toString().trim();
+  if (raw.isEmpty) return null;
+  final dt = DateTime.tryParse(raw);
+  if (dt == null) return null;
+  return dt.toUtc().subtract(const Duration(hours: 5));
+}
+
+String _dosDigitos(int n) => n.toString().padLeft(2, '0');
+
+String fechaHoraColombia(Object? valor) {
+  final raw = (valor ?? '').toString();
+  final co = horaColombiaDe(raw);
+  if (co == null) return raw.replaceFirst('T', ' ').split('.').first;
+  return '${co.year}-${_dosDigitos(co.month)}-${_dosDigitos(co.day)} '
+      '${_dosDigitos(co.hour)}:${_dosDigitos(co.minute)}';
+}
+
 // ── Agenda ───────────────────────────────────────────────────────────────────
 
 class _AgendaTab extends StatefulWidget {
@@ -677,7 +699,7 @@ class _AgendaTabState extends State<_AgendaTab> {
                         ),
                         if (fecha.isNotEmpty)
                           Text(
-                            fecha.replaceFirst('T', ' ').split('.').first,
+                            fechaHoraColombia(fecha),
                             style: TypographyTokens.bodySmall(t)
                                 .copyWith(color: t.textSecondary),
                           ),
@@ -860,17 +882,56 @@ class _CalendarioCitasDialogState extends State<_CalendarioCitasDialog> {
     super.initState();
     final now = DateTime.now();
     _hoy = DateTime(now.year, now.month, now.day);
-    _dia = _hoy;
+    // Abrir en el día más cercano con citas: si hoy está vacío pero mañana
+    // tiene citas, el calendario las muestra de una vez en vez de "Hoy" vacío.
+    final dias = <DateTime>{};
+    for (final c in widget.citas) {
+      final dt =
+          horaColombiaDe(c['scheduled_at'] ?? c['fecha']);
+      if (dt == null) continue;
+      dias.add(DateTime(dt.year, dt.month, dt.day));
+    }
+    var dia = _hoy;
+    if (!dias.contains(_hoy) && dias.isNotEmpty) {
+      final ordenados = dias.toList()
+        ..sort((a, b) => a
+            .difference(_hoy)
+            .inDays
+            .abs()
+            .compareTo(b.difference(_hoy).inDays.abs()));
+      final cercano = ordenados.first;
+      if (cercano.difference(_hoy).inDays.abs() <= 31) dia = cercano;
+    }
+    _dia = dia;
   }
 
   void _mover(int dias) {
     setState(() => _dia = DateTime(_dia.year, _dia.month, _dia.day + dias));
   }
 
-  DateTime? _fechaLocal(Map<String, dynamic> c) {
-    final raw = (c['scheduled_at'] ?? c['fecha'] ?? '').toString();
-    if (raw.isEmpty) return null;
-    return DateTime.tryParse(raw)?.toLocal();
+  DateTime? _fechaLocal(Map<String, dynamic> c) =>
+      horaColombiaDe(c['scheduled_at'] ?? c['fecha']);
+
+  int _conteoDia(DateTime d) => widget.citas.where((c) {
+        final dt = _fechaLocal(c);
+        return dt != null &&
+            dt.year == d.year &&
+            dt.month == d.month &&
+            dt.day == d.day;
+      }).length;
+
+  Widget _chipDia(Token t, String label, int offset) {
+    final d = DateTime(_hoy.year, _hoy.month, _hoy.day + offset);
+    final n = _conteoDia(d);
+    return ChoiceChip(
+      label: Text(
+        '$label${n > 0 ? ' ($n)' : ''}',
+        style: const TextStyle(fontSize: 11),
+      ),
+      selected: d == _dia,
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => setState(() => _dia = d),
+    );
   }
 
   String _hora(DateTime dt) =>
@@ -941,9 +1002,23 @@ class _CalendarioCitasDialogState extends State<_CalendarioCitasDialog> {
       ),
       content: SizedBox(
         width: 420,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 360),
-          child: citas.isEmpty
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _chipDia(t, 'Ayer', -1),
+                const SizedBox(width: 6),
+                _chipDia(t, 'Hoy', 0),
+                const SizedBox(width: 6),
+                _chipDia(t, 'Mañana', 1),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 360),
+              child: citas.isEmpty
               ? Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Center(
@@ -1040,6 +1115,8 @@ class _CalendarioCitasDialogState extends State<_CalendarioCitasDialog> {
                     );
                   },
                 ),
+            ),
+          ],
         ),
       ),
       actions: [
