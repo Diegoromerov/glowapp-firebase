@@ -166,7 +166,7 @@ class _AuraSheetState extends State<AuraSheet> {
       _tts.setCancelHandler(() {
         if (mounted) setState(() => _hablando = false);
       });
-      _tts.setErrorHandler(() {
+      _tts.setErrorHandler((dynamic _) {
         if (mounted) setState(() => _hablando = false);
       });
       if (mounted) setState(() => _ttsListo = true);
