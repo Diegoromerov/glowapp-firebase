@@ -75,6 +75,8 @@ class _ProvidersScreenState extends State<ProvidersScreen>
   final TextEditingController _searchController = TextEditingController();
   final LatLng _bogotaCenter = const LatLng(4.6735, -74.1422);
   LatLng? _userLocation;
+  bool _locationLoading = false;
+  String? _locationSource; // 'gps', 'manual', 'fallback'
   // Zoom con el que se agruparon los pines: si cambia la escala hay que
   // reagrupar, o el número del círculo miente.
   double _zoomRender = 13.5;
@@ -341,16 +343,23 @@ class _ProvidersScreenState extends State<ProvidersScreen>
   /// Nunca muestra el diálogo del sistema: si no hay permiso, la pantalla sigue
   /// con el centro por defecto y la búsqueda manual. (ítem 11)
   Future<void> _centrarPorUbicacionConocida() async {
+    setState(() => _locationLoading = true);
     final resultado = await ubicacionDisponible();
     if (!mounted) return;
 
     if (resultado.ok) {
       setState(() {
         _userLocation = LatLng(resultado.lat!, resultado.lon!);
+        _locationSource = 'gps';
+        _locationLoading = false;
       });
       _mapController.move(_userLocation!, 13.5);
-      // Solo recargamos si cambió el centro: el arranque ya pidió la lista.
       _loadProviders();
+    } else {
+      setState(() {
+        _locationLoading = false;
+        _locationSource = 'fallback';
+      });
     }
   }
 
@@ -358,6 +367,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
   /// gesto del usuario. Cada negativa se explica y, si es definitiva, se ofrece
   /// abrir los ajustes. (ítem 11)
   Future<void> _irAMiUbicacion() async {
+    setState(() => _locationLoading = true);
     final resultado = await solicitarUbicacion();
     if (!mounted) return;
 
@@ -365,6 +375,8 @@ class _ProvidersScreenState extends State<ProvidersScreen>
       case EstadoUbicacion.concedida:
         setState(() {
           _userLocation = LatLng(resultado.lat!, resultado.lon!);
+          _locationSource = 'gps';
+          _locationLoading = false;
         });
         _animatedMapMove(_userLocation!, 15.0);
         _loadProviders();
@@ -421,6 +433,126 @@ class _ProvidersScreenState extends State<ProvidersScreen>
           ),
         );
         break;
+    }
+  }
+
+  /// Construye el indicador de ubicación (arriba a la derecha)
+  Widget _buildLocationIndicator() {
+    IconData sourceIcon;
+    Color sourceColor;
+    String sourceLabel;
+    switch (_locationSource) {
+      case 'gps':
+        sourceIcon = Icons.gps_fixed;
+        sourceColor = Colors.green;
+        sourceLabel = 'GPS';
+        break;
+      case 'manual':
+        sourceIcon = Icons.location_on;
+        sourceColor = Colors.blue;
+        sourceLabel = 'Manual';
+        break;
+      case 'fallback':
+        sourceIcon = Icons.warning_amber;
+        sourceColor = Colors.orange;
+        sourceLabel = 'Defecto';
+        break;
+      default:
+        sourceIcon = Icons.location_off;
+        sourceColor = Colors.grey;
+        sourceLabel = 'Desconocido';
+    }
+
+    final lat = _userLocation?.latitude ?? _bogotaCenter.latitude;
+    final lon = _userLocation?.longitude ?? _bogotaCenter.longitude;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.95),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFD4AF37).withValues(alpha: 0.5), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.1),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_locationLoading)
+            const Padding(
+              padding: EdgeInsets.only(right: 8),
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          else
+            Icon(sourceIcon, color: sourceColor, size: 20),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Ubicación: $sourceLabel',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1F1A15),
+                ),
+              ),
+              Text(
+                '${lat.toStringAsFixed(4)}, ${lon.toStringAsFixed(4)}',
+                style: const TextStyle(
+                  fontSize: 10,
+                  color: Colors.grey,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(width: 8),
+          if (!_locationLoading)
+            InkWell(
+              onTap: _locationLoading ? null : _refreshLocation,
+              borderRadius: BorderRadius.circular(20),
+              child: const Padding(
+                padding: EdgeInsets.all(8),
+                child: Icon(Icons.refresh, size: 20, color: Color(0xFFC5A052)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Refresca la ubicación forzando una nueva lectura GPS
+  Future<void> _refreshLocation() async {
+    setState(() => _locationLoading = true);
+    final resultado = await solicitarUbicacion();
+    if (!mounted) return;
+
+    if (resultado.ok) {
+      setState(() {
+        _userLocation = LatLng(resultado.lat!, resultado.lon!);
+        _locationSource = 'gps';
+        _locationLoading = false;
+      });
+      _mapController.move(_userLocation!, 13.5);
+      _loadProviders();
+    } else {
+      setState(() => _locationLoading = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo actualizar la ubicación: ${resultado.estado}')),
+        );
+      }
     }
   }
 
@@ -554,6 +686,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                             Navigator.pop(context);
                             setState(() {
                               _userLocation = position;
+                              _locationSource = 'manual';
                             });
                             _mapController.move(_userLocation!, 13.5);
                             _loadProviders();
@@ -2418,6 +2551,13 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                   },
                 ),
                 children: [
+                  // Indicador de ubicación (arriba a la derecha)
+                  Positioned(
+                    top: MediaQuery.of(context).padding.top + 16,
+                    right: 16,
+                    child: _buildLocationIndicator(),
+                  ),
+
                   if (MapTileConfig.enabled) ...[
                     TileLayer(
                     urlTemplate:
@@ -3510,7 +3650,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                   ),
                   const SizedBox(height: 20),
 
-                  // Indicador de progreso con 4 puntos interactivos
+                  /// Indicador de progreso con 4 puntos interactivos
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: List.generate(4, (index) {
