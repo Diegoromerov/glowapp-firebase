@@ -3,6 +3,8 @@ const { sequelize } = require('../config/database');
 const { QueryTypes } = require('sequelize');
 const { processAssistantMessage, AI_USER_ID } = require('../services/geminiService');
 const { notifyUserChatMessage } = require('../services/websocketService');
+const { pool } = require('../config/db');
+const tenantRouting = require('../config/tenantRouting');
 
 // GET /api/chat/conversations → Listar conversaciones activas
 exports.getConversations = async (req, res) => {
@@ -182,9 +184,31 @@ exports.sendMessage = async (req, res) => {
       // SaaS metrics and Aura business tools use the canonical business profile
       // from the verified session, never the legacy numeric tenant partition.
       const senderTenantId = req.user?.businessProfileId || null;
-      processAssistantMessage(senderId, message.trim(), image_path, senderRole, senderTenantId).catch(err => {
-        console.error('❌ Error en procesamiento asíncrono del Asistente de IA:', err);
-      });
+      const tenantId = req.user?.tenant_id ?? null;
+
+      // El asistente corre DESPUÉS de responder. La transacción de la petición
+      // ya hizo COMMIT y soltó su conexión: el app.tenant_id local se perdió y,
+      // bajo RLS (FORCE), las consultas del asistente devuelven 0 filas —
+      // respondía "0 citas" y "catálogo de servicios vacío" aunque hubiera
+      // datos. Se le abre su propia transacción con el tenant del usuario.
+      const ejecutarAsistente = async () => {
+        try {
+          if (tenantRouting.isPerRequestTransactionEnabled() && typeof pool.connect === 'function') {
+            await tenantRouting.runInTenantTransaction(
+              { pool },
+              tenantId,
+              senderId,
+              () => processAssistantMessage(senderId, message.trim(), image_path, senderRole, senderTenantId)
+            );
+          } else {
+            await processAssistantMessage(senderId, message.trim(), image_path, senderRole, senderTenantId);
+          }
+        } catch (err) {
+          console.error('❌ Error en procesamiento asíncrono del Asistente de IA:', err);
+        }
+      };
+
+      ejecutarAsistente();
     }
 
   } catch (error) {
