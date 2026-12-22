@@ -30,7 +30,7 @@ const SOURCE = fs.readFileSync(SRC_PATH, 'utf8');
 
 function servicioFresco(env = {}) {
   const guardados = {};
-  const claves = ['NVIDIA_EMBEDDING_MODEL', 'GEMINI_EMBEDDING_MODEL', 'GEMINI_API_KEY', 'EMBEDDING_PROVIDER'];
+  const claves = ['NVIDIA_EMBEDDING_MODEL', 'GEMINI_EMBEDDING_MODEL', 'GEMINI_API_KEY', 'EMBEDDING_PROVIDER', 'VOYAGE_API_KEY', 'VOYAGE_MODEL'];
   for (const k of claves) guardados[k] = process.env[k];
   for (const k of claves) delete process.env[k];
   Object.assign(process.env, env);

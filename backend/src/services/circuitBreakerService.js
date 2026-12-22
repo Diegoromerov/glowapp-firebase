@@ -81,6 +81,8 @@ const breakers = {
   // Reemplaza a NVIDIA, cuyo modelo vigente en la cuenta (nemotron-3-embed-1b)
   // quedó EOL el 2026-11-23 y los nemotron-3.5 responden DEGRADED.
   geminiEmbeddings: new CircuitBreaker('Gemini Embeddings'),
+  // Proveedor preferido actual: Voyage AI (voyage-3-large, 2048 d).
+  voyageEmbeddings: new CircuitBreaker('Voyage Embeddings'),
 };
 
 module.exports = {

@@ -45,6 +45,32 @@ const GEMINI_EMBED_CONFIG = {
 
 const GEMINI_TASK_TYPE = { query: 'RETRIEVAL_QUERY', passage: 'RETRIEVAL_DOCUMENT' };
 
+// ── Proveedor primario propuesto: Voyage AI (voyage-3-large, 2048 d) ─────────
+// Misma dimensión que halfvec(2048): no requiere DDL. input_type de Voyage es
+// 'query' / 'document' (se mapea 'passage' → 'document'). Lote máx. 128 textos
+// (límite API) y 120K tokens por request en voyage-3-large.
+const VOYAGE_EMBED_CONFIG = {
+  baseUrl: (process.env.VOYAGE_EMBED_URL || 'https://api.voyageai.com/v1').replace(/\/$/, ''),
+  model: process.env.VOYAGE_MODEL || 'voyage-3-large',
+  expectedDimension: 2048,
+  timeout: 20000,
+  maxRetries: 3,
+  baseDelayMs: 1000,
+  maxDelayMs: 10000,
+  maxChars: 5000,
+  batchMax: 100,
+};
+
+const VOYAGE_TASK_TYPE = { query: 'query', passage: 'document' };
+
+function voyageApiKey(options = {}) {
+  return options.voyageApiKey !== undefined ? options.voyageApiKey : (process.env.VOYAGE_API_KEY || '');
+}
+
+function voyageTaskType(inputType) {
+  return VOYAGE_TASK_TYPE[inputType] || 'query';
+}
+
 function geminiApiKey(options = {}) {
   return options.apiKey !== undefined ? options.apiKey : (process.env.GEMINI_API_KEY || '');
 }
@@ -192,11 +218,117 @@ async function generateBatchGeminiEmbeddings(texts, inputType = 'passage', optio
   return resultados;
 }
 
-/** Proveedor de embeddings: opción explícita > EMBEDDING_PROVIDER > (GEMINI_API_KEY ? gemini : nvidia). */
+/** Proveedor de embeddings: opción explícita > EMBEDDING_PROVIDER > auto (voyage → gemini → nvidia). */
 function resolverProveedor(options = {}) {
   const explicito = String(options.provider || process.env.EMBEDDING_PROVIDER || '').toLowerCase();
-  if (explicito === 'gemini' || explicito === 'nvidia') return explicito;
-  return process.env.GEMINI_API_KEY ? 'gemini' : 'nvidia';
+  if (['gemini', 'nvidia', 'voyage'].includes(explicito)) return explicito;
+  if (process.env.VOYAGE_API_KEY) return 'voyage';
+  if (process.env.GEMINI_API_KEY) return 'gemini';
+  return 'nvidia';
+}
+
+/**
+ * Genera UN embedding con Voyage AI (POST /v1/embeddings). output_dimension=2048
+ * para encajar con halfvec(2048); input_type: query | document.
+ */
+async function generateVoyageEmbedding(text, inputType = 'query', options = {}) {
+  const config = { ...VOYAGE_EMBED_CONFIG, ...options };
+  const apiKey = voyageApiKey(options);
+  if (!apiKey) throw new Error('VOYAGE_API_KEY no configurada en variables de entorno');
+
+  const truncatedText = String(text || '').slice(0, config.maxChars);
+  const url = `${config.baseUrl}/embeddings`;
+  let lastError;
+
+  for (let attempt = 1; attempt <= config.maxRetries; attempt++) {
+    try {
+      const response = await axios.post(
+        url,
+        {
+          input: [truncatedText],
+          model: config.model,
+          input_type: voyageTaskType(inputType),
+          output_dimension: config.expectedDimension,
+          truncation: true,
+        },
+        {
+          timeout: config.timeout,
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        }
+      );
+      const embedding = response.data && response.data.data && response.data.data[0] && response.data.data[0].embedding;
+      if (!Array.isArray(embedding) || embedding.length === 0) {
+        throw new Error('Respuesta Voyage inválida: ' + JSON.stringify(response.data).slice(0, 300));
+      }
+      validateEmbeddingDimension(embedding, config.expectedDimension);
+      return embedding;
+    } catch (error) {
+      lastError = error;
+      if (!esReintentable(error) || attempt === config.maxRetries) throw error;
+      const delay = retryDelayMs(error, config, attempt);
+      console.warn(`⚠️ Voyage Embedding intento ${attempt}/${config.maxRetries} falló: ${error.message}. Reintentando en ${Math.round(delay)}ms...`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Genera embeddings en lote con Voyage AI: hasta 100 textos por request
+ * (la API admite 128 textos y ~120K tokens por request en voyage-3-large).
+ */
+async function generateBatchVoyageEmbeddings(texts, inputType = 'passage', options = {}) {
+  const config = { ...VOYAGE_EMBED_CONFIG, ...options };
+  const apiKey = voyageApiKey(options);
+  if (!apiKey) throw new Error('VOYAGE_API_KEY no configurada en variables de entorno');
+
+  const lista = Array.isArray(texts) ? texts : [];
+  const resultados = [];
+  const max = Math.max(1, Math.min(128, Number(options.batchMax || config.batchMax || 100)));
+  const delayMs = options.delayMs !== undefined ? Number(options.delayMs) : 250;
+  const url = `${config.baseUrl}/embeddings`;
+
+  for (let i = 0; i < lista.length; i += max) {
+    const lote = lista.slice(i, i + max).map((t) => String(t || '').slice(0, config.maxChars));
+    const body = {
+      input: lote,
+      model: config.model,
+      input_type: voyageTaskType(inputType),
+      output_dimension: config.expectedDimension,
+      truncation: true,
+    };
+    let ultimoError;
+    let embs = null;
+    for (let attempt = 1; attempt <= config.maxRetries; attempt++) {
+      try {
+        const response = await axios.post(url, body, {
+          timeout: config.timeout,
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        });
+        const arr = response.data && response.data.data;
+        if (!Array.isArray(arr) || arr.length !== lote.length) {
+          throw new Error(`Respuesta Voyage batch inválida: ${arr ? arr.length : 0} embeddings para ${lote.length} textos`);
+        }
+        embs = arr.map((d) => d && d.embedding);
+        break;
+      } catch (error) {
+        ultimoError = error;
+        if (!esReintentable(error) || attempt === config.maxRetries) throw error;
+        const delay = retryDelayMs(error, config, attempt);
+        console.warn(`⚠️ Voyage batch intento ${attempt}/${config.maxRetries} falló: ${error.message}. Reintentando en ${Math.round(delay)}ms...`);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+    if (!embs) throw ultimoError || new Error('No se pudo generar el lote');
+    for (const emb of embs) {
+      validateEmbeddingDimension(emb, config.expectedDimension);
+      resultados.push(emb);
+    }
+    if (i + max < lista.length && delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  return resultados;
 }
 
 /**
@@ -372,8 +504,13 @@ async function generateEmbedding(text, inputType = 'query', options = {}) {
   // breaker está OPEN) el error se propaga:
   //  - la ingesta falla el chunk afectado en lugar de guardar un vector falso;
   //  - el retrieval (ragService) degrada a búsqueda full-text.
-  // Proveedor: gemini (default si hay GEMINI_API_KEY) o nvidia (override).
+  // Proveedor: voyage (preferido si hay VOYAGE_API_KEY), gemini o nvidia.
   const provider = resolverProveedor(options);
+  if (provider === 'voyage') {
+    const ejecutar = () => generateVoyageEmbedding(text, inputType, options);
+    if (breakers?.voyageEmbeddings) return breakers.voyageEmbeddings.execute(ejecutar);
+    return ejecutar();
+  }
   if (provider === 'gemini') {
     const ejecutar = () => generateGeminiEmbedding(text, inputType, options);
     if (breakers?.geminiEmbeddings) return breakers.geminiEmbeddings.execute(ejecutar);
@@ -412,6 +549,9 @@ function generateDummyEmbedding(text) {
  */
 async function generateBatchEmbeddings(texts, inputType = 'passage', options = {}) {
   const provider = resolverProveedor(options);
+  if (provider === 'voyage') {
+    return generateBatchVoyageEmbeddings(texts, inputType, options);
+  }
   if (provider === 'gemini') {
     // batchEmbedContents: un solo request por lote (mucho más rápido y con
     // menos riesgo de 429 que N llamadas individuales).
@@ -438,13 +578,16 @@ module.exports = {
   generateEmbedding,
   generateNvidiaEmbedding,
   generateGeminiEmbedding,
+  generateVoyageEmbedding,
   generateBatchEmbeddings,
   generateBatchGeminiEmbeddings,
   generateBatchNvidiaEmbeddings,
+  generateBatchVoyageEmbeddings,
   generateDummyEmbedding,
   validateEmbeddingDimension,
   checkNvidiaAvailability,
   resolverProveedor,
   DEFAULT_CONFIG,
   GEMINI_EMBED_CONFIG,
+  VOYAGE_EMBED_CONFIG,
 };
