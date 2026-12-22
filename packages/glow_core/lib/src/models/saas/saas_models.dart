@@ -1619,15 +1619,15 @@ class SalonWorkerAdvance {
 
   factory SalonWorkerAdvance.fromJson(Map<String, dynamic> json) {
     return SalonWorkerAdvance(
-      id: (json['id'] as num? ?? 0).toInt(),
-      workerId: (json['worker_id'] as num? ?? 0).toInt(),
+      id: _asInt(json, ['id']),
+      workerId: _asInt(json, ['worker_id']),
       workerNombre: json['worker_nombre'] as String? ?? '',
-      monto: (json['monto'] as num? ?? 0).toDouble(),
+      monto: double.tryParse('${json['monto'] ?? 0}') ?? 0,
       descripcion: json['descripcion'] as String?,
       metodoPago: json['metodo_pago'] as String? ?? '',
       voucherRef: json['voucher_ref'] as String? ?? '',
       estado: json['estado'] as String? ?? 'PENDIENTE_DESCUENTO',
-      payoutId: (json['payout_id'] as num?)?.toInt(),
+      payoutId: json['payout_id'] != null ? _asInt(json, ['payout_id']) : null,
       creadoEn: DateTime.tryParse(json['creado_en'] as String? ?? '') ?? DateTime.now(),
       anuladoEn: json['anulado_en'] != null
           ? DateTime.tryParse(json['anulado_en'] as String)
@@ -1679,16 +1679,16 @@ class SalonWorkerPayout {
 
   factory SalonWorkerPayout.fromJson(Map<String, dynamic> json) {
     return SalonWorkerPayout(
-      id: (json['id'] as num? ?? 0).toInt(),
-      workerId: (json['worker_id'] as num? ?? 0).toInt(),
+      id: _asInt(json, ['id']),
+      workerId: _asInt(json, ['worker_id']),
       periodoTipo: json['periodo_tipo'] as String? ?? '',
       periodoDesde: json['periodo_desde'] as String? ?? '',
       periodoHasta: json['periodo_hasta'] as String? ?? '',
-      montoBruto: (json['monto_bruto'] as num? ?? 0).toDouble(),
-      comisionPorcentaje: (json['comision_porcentaje'] as num? ?? 0).toDouble(),
-      montoComision: (json['monto_comision'] as num? ?? 0).toDouble(),
-      montoAdelantos: (json['monto_adelantos'] as num? ?? 0).toDouble(),
-      montoNeto: (json['monto_neto'] as num? ?? 0).toDouble(),
+      montoBruto: double.tryParse('${json['monto_bruto'] ?? 0}') ?? 0,
+      comisionPorcentaje: double.tryParse('${json['comision_porcentaje'] ?? 0}') ?? 0,
+      montoComision: double.tryParse('${json['monto_comision'] ?? 0}') ?? 0,
+      montoAdelantos: double.tryParse('${json['monto_adelantos'] ?? 0}') ?? 0,
+      montoNeto: double.tryParse('${json['monto_neto'] ?? 0}') ?? 0,
       conceptoCaja: json['concepto_caja'] as String? ?? '',
       metodoPago: json['metodo_pago'] as String? ?? '',
       voucherRef: json['voucher_ref'] as String? ?? '',
