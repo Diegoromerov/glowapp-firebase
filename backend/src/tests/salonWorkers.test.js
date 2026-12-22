@@ -297,6 +297,7 @@ describe('GET /api/salon/:id/workers/liquidaciones', () => {
   test('incluye al dueño con worker_type de prestador/empleado', async () => {
     const res = resMock();
     const client = clientMock({
+      brutoPeriodo: '0', serviciosPeriodo: 0,
       miembros: [
         { user_id: 1, nombre: 'Diego Dueño', role: 'OWNER', sub_rol: 'DUEÑO', comision_porcentaje: null, recibe_pagos: false, worker_type: 'PRESTADOR_SERVICIO' },
         { user_id: 9, nombre: 'Recep', role: 'MANAGER', sub_rol: 'RECEPCIONISTA', comision_porcentaje: null, recibe_pagos: false, worker_type: null },
@@ -309,5 +310,22 @@ describe('GET /api/salon/:id/workers/liquidaciones', () => {
     const nombres = res.body.workers.map((w) => w.nombre);
     expect(nombres).toContain('Diego Dueño');
     expect(nombres).not.toContain('Recep');
+  });
+
+  test('incluye al dueño con servicios aunque recibe_pagos=false y worker_type null', async () => {
+    const res = resMock();
+    const client = clientMock({
+      miembros: [
+        { user_id: 152, nombre: 'Adrian Romero', role: 'OWNER', sub_rol: 'DUEÑO', comision_porcentaje: null, recibe_pagos: false, worker_type: null },
+      ],
+    });
+    await ctl(client).getLiquidaciones(
+      reqMock({ query: { desde: '2026-12-01', hasta: '2026-12-15' } }), res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.workers).toHaveLength(1);
+    expect(res.body.workers[0]).toMatchObject({
+      nombre: 'Adrian Romero', bruto: 560000, comision: 560000, neto: 560000, ya_liquidado: false,
+    });
   });
 });

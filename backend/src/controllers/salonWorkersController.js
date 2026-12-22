@@ -61,6 +61,13 @@ function esTrabajadorEfectivo(row) {
   return false;
 }
 
+/** Dueño/admin también puede liquidarse/pedir adelanto: se maneja como trabajador. */
+function puedeRecibirPagos(row) {
+  const sub = subRolDe(row);
+  if (sub === 'DUEÑO' || sub === 'ADMINISTRADOR') return true;
+  return esTrabajadorEfectivo(row);
+}
+
 /** Fecha (UTC desplazado a Colombia, UTC-5) para cortes de periodo. */
 function hoyColombia(now = new Date()) {
   const co = new Date(now.getTime() - 5 * 3600 * 1000);
@@ -330,7 +337,6 @@ function crearSalonWorkersController(deps = {}) {
 
         const workers = [];
         for (const row of miembros.rows) {
-          if (!esTrabajadorEfectivo(row)) continue;
           const workerId = Number(row.user_id);
 
           // Si el periodo ya fue liquidado (pago PAGADA), devolver las cifras
@@ -378,6 +384,14 @@ function crearSalonWorkersController(deps = {}) {
             aplicables = money(liq.monto_adelantos);
             neto = money(liq.monto_neto);
           }
+
+          // Se incluye si está configurado como trabajador (rol/selector) o si
+          // tiene actividad que liquidar (servicios pagados en caja, adelantos
+          // pendientes o una liquidación del periodo). Así el dueño que también
+          // presta servicios aparece aunque no haya activado 'recibe pagos'.
+          const tieneActividad = yaLiquidado || bruto > 0 || servicios > 0
+            || adelantosPendientes > 0 || aplicables > 0;
+          if (!esTrabajadorEfectivo(row) && !tieneActividad) continue;
 
           workers.push({
             user_id: workerId,
@@ -441,7 +455,7 @@ function crearSalonWorkersController(deps = {}) {
         if (!ctx) return { status: 404, body: { success: false, error: 'Salón no encontrado.' } };
         const m = await membresiaDe(client, ctx.business_profile_id, workerId);
         if (!m) return { status: 404, body: { success: false, error: 'El trabajador no es miembro activo del salón.' } };
-        if (!esTrabajadorEfectivo(m)) {
+        if (!puedeRecibirPagos(m)) {
           return { status: 403, body: { success: false, error: 'El miembro no está configurado para recibir pagos como trabajador.' } };
         }
 
@@ -646,7 +660,7 @@ function crearSalonWorkersController(deps = {}) {
         if (!ctx) return { status: 404, body: { success: false, error: 'Salón no encontrado.' } };
         const m = await membresiaDe(client, ctx.business_profile_id, workerId);
         if (!m) return { status: 404, body: { success: false, error: 'El trabajador no es miembro activo del salón.' } };
-        if (!esTrabajadorEfectivo(m)) {
+        if (!puedeRecibirPagos(m)) {
           return { status: 403, body: { success: false, error: 'El miembro no está configurado para recibir pagos como trabajador.' } };
         }
         const voucher = nuevoVoucher('AD', salonId);
