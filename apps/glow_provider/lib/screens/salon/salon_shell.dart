@@ -949,61 +949,93 @@ class _WalkInBookingDialogState extends State<_WalkInBookingDialog> {
                           }),
                         ),
                         const SizedBox(height: 12),
-                        const Text('Servicios', style: labelStyle),
-                        const SizedBox(height: 6),
                         if (_serviciosDelProf.isEmpty)
                           const Text(
                             'Este profesional no tiene servicios configurados.',
                             style: TextStyle(fontSize: 12),
                           )
                         else
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: _serviciosDelProf.map((s) {
-                              final id = s['id'].toString();
-                              final precio =
-                                  (s['price'] as num?)?.toDouble() ?? 0;
-                              return FilterChip(
-                                label: Text(
-                                  '${s['name']} · \$${precio.toStringAsFixed(0)}',
-                                  style: const TextStyle(fontSize: 12),
+                          Container(
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: const Color(0xFF8C7E74)
+                                    .withValues(alpha: 0.35),
+                              ),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Theme(
+                              data: Theme.of(context)
+                                  .copyWith(dividerColor: Colors.transparent),
+                              child: ExpansionTile(
+                                key: ValueKey('walkin-serv-$_profId'),
+                                tilePadding:
+                                    const EdgeInsets.symmetric(horizontal: 12),
+                                childrenPadding: EdgeInsets.zero,
+                                title: Text(
+                                  _serviciosSel.isEmpty
+                                      ? 'Servicios'
+                                      : 'Servicios (${_serviciosSel.length})',
+                                  style: labelStyle,
                                 ),
-                                selected: _serviciosSel.contains(id),
-                                onSelected: (sel) => setState(() {
-                                  if (sel) {
-                                    _serviciosSel.add(id);
-                                  } else {
-                                    _serviciosSel.remove(id);
-                                  }
-                                }),
-                              );
-                            }).toList(),
+                                subtitle: Text(
+                                  _serviciosSel.isEmpty
+                                      ? 'Toca para elegir los servicios'
+                                      : _serviciosDelProf
+                                          .where((s) => _serviciosSel
+                                              .contains(s['id'].toString()))
+                                          .map((s) => s['name'].toString())
+                                          .join(', '),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                                children: _serviciosDelProf.map((s) {
+                                  final id = s['id'].toString();
+                                  final precio =
+                                      (s['price'] as num?)?.toDouble() ?? 0;
+                                  return CheckboxListTile(
+                                    dense: true,
+                                    visualDensity: VisualDensity.compact,
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    value: _serviciosSel.contains(id),
+                                    title: Text(
+                                      (s['name'] ?? 'Servicio').toString(),
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                    subtitle: Text(
+                                      '\$${precio.toStringAsFixed(0)}',
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                    onChanged: (sel) => setState(() {
+                                      if (sel == true) {
+                                        _serviciosSel.add(id);
+                                      } else {
+                                        _serviciosSel.remove(id);
+                                      }
+                                    }),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
                           ),
                         const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _nombreCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: 'Cliente (opcional)',
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextField(
-                                controller: _telefonoCtrl,
-                                keyboardType: TextInputType.phone,
-                                decoration: const InputDecoration(
-                                  labelText: 'Teléfono (opcional)',
-                                  isDense: true,
-                                ),
-                              ),
-                            ),
-                          ],
+                        TextField(
+                          controller: _nombreCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'Cliente (opcional)',
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _telefonoCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'Teléfono (opcional)',
+                            isDense: true,
+                          ),
                         ),
                         const SizedBox(height: 12),
                         const Text('Método de pago', style: labelStyle),
