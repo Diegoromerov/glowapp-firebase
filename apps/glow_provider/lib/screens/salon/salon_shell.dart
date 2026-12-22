@@ -567,6 +567,15 @@ class _AgendaTabState extends State<_AgendaTab> {
     await _cargar();
   }
 
+  // Calendario del salón: día anterior / hoy / día siguiente con las citas
+  // programadas de ese día (cliente, servicio, hora y profesional).
+  Future<void> _abrirCalendario() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => _CalendarioCitasDialog(citas: _citas),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Token.of(context);
@@ -762,20 +771,258 @@ class _AgendaTabState extends State<_AgendaTab> {
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 Spacing.lg, Spacing.md, Spacing.lg, 0),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: t.brandPrimary,
-                  foregroundColor: Colors.white,
+            child: Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.brandPrimary,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: _abrirServicioSinCita,
+                    icon: const Icon(Icons.add_business_rounded, size: 18),
+                    label: const Text(
+                      'Reserva sin cita',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
                 ),
-                onPressed: _abrirServicioSinCita,
-                icon: const Icon(Icons.add_business_rounded, size: 18),
-                label: const Text('Servicio sin cita'),
-              ),
+                const SizedBox(width: Spacing.sm),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: t.brandPrimary,
+                      side: BorderSide(color: t.brandPrimary),
+                    ),
+                    onPressed: _abrirCalendario,
+                    icon: const Icon(Icons.calendar_month_outlined, size: 18),
+                    label: const Text(
+                      'Calendario',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         Expanded(child: cuerpo),
+      ],
+    );
+  }
+}
+
+class _CalendarioCitasDialog extends StatefulWidget {
+  final List<Map<String, dynamic>> citas;
+  const _CalendarioCitasDialog({required this.citas});
+
+  @override
+  State<_CalendarioCitasDialog> createState() => _CalendarioCitasDialogState();
+}
+
+class _CalendarioCitasDialogState extends State<_CalendarioCitasDialog> {
+  late DateTime _dia;
+  late final DateTime _hoy;
+
+  static const _meses = [
+    'ene', 'feb', 'mar', 'abr', 'may', 'jun',
+    'jul', 'ago', 'sep', 'oct', 'nov', 'dic',
+  ];
+  static const _diasSemana = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _hoy = DateTime(now.year, now.month, now.day);
+    _dia = _hoy;
+  }
+
+  void _mover(int dias) {
+    setState(() => _dia = DateTime(_dia.year, _dia.month, _dia.day + dias));
+  }
+
+  DateTime? _fechaLocal(Map<String, dynamic> c) {
+    final raw = (c['scheduled_at'] ?? c['fecha'] ?? '').toString();
+    if (raw.isEmpty) return null;
+    return DateTime.tryParse(raw)?.toLocal();
+  }
+
+  String _hora(DateTime dt) =>
+      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+
+  String get _etiquetaRelativa {
+    final diff = _dia.difference(_hoy).inDays;
+    if (diff == 0) return 'Hoy';
+    if (diff == -1) return 'Ayer';
+    if (diff == 1) return 'Mañana';
+    return diff < 0 ? 'Día anterior' : 'Día siguiente';
+  }
+
+  String get _fechaTexto =>
+      '${_diasSemana[_dia.weekday - 1]} ${_dia.day} ${_meses[_dia.month - 1]} ${_dia.year}';
+
+  List<Map<String, dynamic>> get _citasDelDia {
+    final lista = widget.citas.where((c) {
+      final dt = _fechaLocal(c);
+      if (dt == null) return false;
+      return dt.year == _dia.year && dt.month == _dia.month && dt.day == _dia.day;
+    }).toList();
+    lista.sort((a, b) {
+      final da = _fechaLocal(a);
+      final db = _fechaLocal(b);
+      if (da == null || db == null) return 0;
+      return da.compareTo(db);
+    });
+    return lista;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Token.of(context);
+    final citas = _citasDelDia;
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      titlePadding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      title: Row(
+        children: [
+          IconButton(
+            tooltip: 'Día anterior',
+            onPressed: () => _mover(-1),
+            icon: Icon(Icons.chevron_left, color: t.brandPrimary),
+          ),
+          Expanded(
+            child: Column(
+              children: [
+                Text(
+                  _etiquetaRelativa,
+                  style: TypographyTokens.bodySmall(t)
+                      .copyWith(fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  _fechaTexto,
+                  style: TypographyTokens.bodySmall(t)
+                      .copyWith(color: t.textSecondary, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Día siguiente',
+            onPressed: () => _mover(1),
+            icon: Icon(Icons.chevron_right, color: t.brandPrimary),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 420,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 360),
+          child: citas.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Center(
+                    child: Text(
+                      'No hay citas programadas para este día.',
+                      textAlign: TextAlign.center,
+                      style: TypographyTokens.bodySmall(t)
+                          .copyWith(color: t.textSecondary),
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: citas.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, i) {
+                    final c = citas[i];
+                    final dt = _fechaLocal(c);
+                    final servicio =
+                        (c['service_name'] ?? c['servicio'] ?? 'Servicio')
+                            .toString();
+                    final cliente = (c['client_name'] ?? '').toString();
+                    final profesional =
+                        (c['professional_name'] ?? '').toString();
+                    final estado = (c['estado'] ?? c['status'] ?? '').toString();
+                    return Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: t.surfaceLevel1,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: t.borderSubtle),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: t.brandPrimary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              dt != null ? _hora(dt) : '--:--',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: t.brandPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  servicio,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (cliente.isNotEmpty)
+                                  Text(
+                                    'Cliente: $cliente',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: t.textPrimary,
+                                    ),
+                                  ),
+                                if (profesional.isNotEmpty)
+                                  Text(
+                                    'Profesional: $profesional',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: t.textSecondary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (estado.isNotEmpty)
+                            Text(
+                              estado,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: t.textSecondary,
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cerrar'),
+        ),
       ],
     );
   }
