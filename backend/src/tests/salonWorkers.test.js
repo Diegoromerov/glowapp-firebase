@@ -50,6 +50,23 @@ function clientMock(opts = {}) {
       if (/FROM memberships WHERE business_profile_id = \$1 AND user_id = \$2 AND status = 'ACTIVE'/.test(limpio)) {
         return { rows: opts.sinMembresia ? [] : [membresia] };
       }
+      if (/FROM memberships m LEFT JOIN usuarios u ON u\.id = m\.user_id/.test(limpio)) {
+        return { rows: opts.miembros || [
+          { user_id: 7, nombre: 'Sonia Herrera', role: 'MEMBER', sub_rol: 'EMPLEADO', comision_porcentaje: '60.00', recibe_pagos: true },
+        ] };
+      }
+      if (/FROM salon_worker_payouts p WHERE p\.salon_id = \$1 AND p\.worker_id = \$2 AND p\.estado = 'PAGADA'/.test(limpio)) {
+        return { rows: opts.liquidado ? [{
+          id: 99, monto_bruto: '560000.00', comision_porcentaje: '60.00',
+          monto_comision: '336000.00', monto_adelantos: '0.00', monto_neto: '336000.00', servicios: 2,
+        }] : [] };
+      }
+      if (/^SELECT COUNT\(\*\)::int AS n, COALESCE\(SUM\(m\.monto\), 0\)::numeric AS bruto/.test(limpio)) {
+        return { rows: [{ n: opts.serviciosPeriodo ?? 2, bruto: opts.brutoPeriodo || '560000.00' }] };
+      }
+      if (/SELECT COALESCE\(SUM\(monto\), 0\)::numeric AS total FROM salon_worker_advances/.test(limpio)) {
+        return { rows: [{ total: '0' }] };
+      }
       if (/pg_advisory_xact_lock/.test(limpio)) return { rows: [] };
       if (/FROM salon_worker_payouts WHERE salon_id = \$1 AND worker_id = \$2 AND estado = 'PAGADA'/.test(limpio)) {
         return { rows: opts.yaLiquidado ? [{ id: 1 }] : [] };
@@ -247,5 +264,33 @@ describe('PUT /api/salon/:id/workers/:workerId/config', () => {
       reqMock({ body: { comision_porcentaje: 40 } }), res
     );
     expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('GET /api/salon/:id/workers/liquidaciones', () => {
+  test('periodo sin liquidar: calcula bruto, comisión y neto', async () => {
+    const res = resMock();
+    await ctl(clientMock()).getLiquidaciones(
+      reqMock({ query: { desde: '2026-12-01', hasta: '2026-12-15' } }), res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.workers).toHaveLength(1);
+    expect(res.body.workers[0]).toMatchObject({
+      nombre: 'Sonia Herrera', servicios: 2, bruto: 560000,
+      comision: 336000, neto: 336000, ya_liquidado: false,
+    });
+    expect(res.body.totales).toMatchObject({ bruto: 560000, comision: 336000, neto: 336000 });
+  });
+
+  test('periodo ya pagado: conserva las cifras reales de la liquidación (no queda en 0)', async () => {
+    const res = resMock();
+    await ctl(clientMock({ liquidado: true, serviciosPeriodo: 0, brutoPeriodo: '0' })).getLiquidaciones(
+      reqMock({ query: { desde: '2026-12-01', hasta: '2026-12-15' } }), res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.workers[0]).toMatchObject({
+      servicios: 2, bruto: 560000, comision: 336000, neto: 336000, ya_liquidado: true,
+    });
+    expect(res.body.totales).toMatchObject({ bruto: 560000, comision: 336000, neto: 336000 });
   });
 });

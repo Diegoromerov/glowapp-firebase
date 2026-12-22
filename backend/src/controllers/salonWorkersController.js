@@ -324,29 +324,52 @@ function crearSalonWorkersController(deps = {}) {
         for (const row of miembros.rows) {
           if (!esTrabajadorEfectivo(row)) continue;
           const workerId = Number(row.user_id);
-          const brutoRes = await client.query(SQL_BRUTO, [salonId, workerId, rango.inicio, rango.fin]);
-          const bruto = money(brutoRes.rows[0]?.bruto);
-          const servicios = Number(brutoRes.rows[0]?.n || 0);
 
+          // Si el periodo ya fue liquidado (pago PAGADA), devolver las cifras
+          // reales de esa liquidación; si no, los movimientos quedan excluidos
+          // del cálculo de "por liquidar" y todo saldría en 0.
+          const liqRes = await client.query(
+            `SELECT p.id, p.monto_bruto, p.comision_porcentaje, p.monto_comision,
+                    p.monto_adelantos, p.monto_neto,
+                    (SELECT COUNT(*)::int FROM salon_worker_payout_items i
+                      WHERE i.payout_id = p.id) AS servicios
+               FROM salon_worker_payouts p
+              WHERE p.salon_id = $1 AND p.worker_id = $2 AND p.estado = 'PAGADA'
+                AND p.periodo_desde = $3::date AND p.periodo_hasta = $4::date
+              ORDER BY p.pagado_en DESC
+              LIMIT 1`,
+            [salonId, workerId, rango.desde, rango.hasta]
+          );
+          const liq = liqRes.rows[0] || null;
+
+          const brutoRes = await client.query(SQL_BRUTO, [salonId, workerId, rango.inicio, rango.fin]);
           const advRes = await client.query(
             `SELECT COALESCE(SUM(monto), 0)::numeric AS total
                FROM salon_worker_advances
               WHERE salon_id = $1 AND worker_id = $2 AND estado = 'PENDIENTE_DESCUENTO'`,
             [salonId, workerId]
           );
-          const adelantos = money(advRes.rows[0]?.total);
-          const pct = row.comision_porcentaje === null ? 100 : Number(row.comision_porcentaje);
-          const comision = money((bruto * pct) / 100);
-          const aplicables = Math.min(adelantos, comision);
-          const neto = money(comision - aplicables);
 
-          const liqRes = await client.query(
-            `SELECT id FROM salon_worker_payouts
-              WHERE salon_id = $1 AND worker_id = $2 AND estado = 'PAGADA'
-                AND periodo_desde = $3::date AND periodo_hasta = $4::date
-              LIMIT 1`,
-            [salonId, workerId, rango.desde, rango.hasta]
-          );
+          const pct = liq
+            ? Number(liq.comision_porcentaje)
+            : (row.comision_porcentaje === null ? 100 : Number(row.comision_porcentaje));
+
+          let servicios = Number(brutoRes.rows[0]?.n || 0);
+          let bruto = money(brutoRes.rows[0]?.bruto);
+          const adelantosPendientes = money(advRes.rows[0]?.total);
+          let comision = money((bruto * pct) / 100);
+          let aplicables = money(Math.min(adelantosPendientes, comision));
+          let neto = money(comision - aplicables);
+          let yaLiquidado = false;
+
+          if (liq) {
+            yaLiquidado = true;
+            servicios = Number(liq.servicios || 0);
+            bruto = money(liq.monto_bruto);
+            comision = money(liq.monto_comision);
+            aplicables = money(liq.monto_adelantos);
+            neto = money(liq.monto_neto);
+          }
 
           workers.push({
             user_id: workerId,
@@ -357,10 +380,10 @@ function crearSalonWorkersController(deps = {}) {
             servicios,
             bruto,
             comision,
-            adelantos_pendientes: adelantos,
-            adelantos_aplicables: money(aplicables),
+            adelantos_pendientes: adelantosPendientes,
+            adelantos_aplicables: aplicables,
             neto,
-            ya_liquidado: liqRes.rows.length > 0,
+            ya_liquidado: yaLiquidado,
           });
         }
 
