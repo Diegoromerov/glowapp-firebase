@@ -46,8 +46,8 @@ class GlassBackdrop extends StatelessWidget {
 }
 
 /// A lightly tinted card. Blur is reserved for prominent surfaces.
-class GlassCard extends StatelessWidget {
-  const GlassCard({
+class SalonGlassCard extends StatelessWidget {
+  const SalonGlassCard({
     super.key,
     required this.child,
     this.margin,
