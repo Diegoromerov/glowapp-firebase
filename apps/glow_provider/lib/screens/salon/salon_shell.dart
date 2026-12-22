@@ -547,6 +547,26 @@ class _AgendaTabState extends State<_AgendaTab> {
     }
   }
 
+  // Cliente que llega sin reserva y hay agenda disponible: el salón crea la
+  // cita AT_SALON y la cobra en Caja en el mismo paso (walk-in booking).
+  Future<void> _abrirServicioSinCita() async {
+    final salonId = widget.salonId;
+    if (salonId == null) return;
+    final res = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => _WalkInBookingDialog(salonId: salonId),
+    );
+    if (res == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          (res['message'] ?? 'Servicio sin cita registrado.').toString(),
+        ),
+      ),
+    );
+    await _cargar();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Token.of(context);
@@ -561,8 +581,9 @@ class _AgendaTabState extends State<_AgendaTab> {
         accion: TextButton(onPressed: _cargar, child: const Text('Reintentar')),
       );
     }
+    final Widget cuerpo;
     if (_citas.isEmpty) {
-      return _GuiaPrimeraOperacion(
+      cuerpo = _GuiaPrimeraOperacion(
         salonId: widget.salonId,
         cargar: widget.cargar,
         canShowOnMap: widget.canShowOnMap,
@@ -570,8 +591,8 @@ class _AgendaTabState extends State<_AgendaTab> {
         onMapEligibilityRefresh: widget.onMapEligibilityRefresh,
         onRefreshAgenda: _cargar,
       );
-    }
-    return ListView.separated(
+    } else {
+      cuerpo = ListView.separated(
       padding: const EdgeInsets.all(Spacing.lg),
       itemCount: _citas.length,
       separatorBuilder: (_, __) => const SizedBox(height: Spacing.sm),
@@ -733,6 +754,318 @@ class _AgendaTabState extends State<_AgendaTab> {
           ),
         );
       },
+    );
+    }
+    return Column(
+      children: [
+        if (widget.salonId != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                Spacing.lg, Spacing.md, Spacing.lg, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: t.brandPrimary,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: _abrirServicioSinCita,
+                icon: const Icon(Icons.add_business_rounded, size: 18),
+                label: const Text('Servicio sin cita'),
+              ),
+            ),
+          ),
+        Expanded(child: cuerpo),
+      ],
+    );
+  }
+}
+
+class _WalkInBookingDialog extends StatefulWidget {
+  final int salonId;
+  const _WalkInBookingDialog({required this.salonId});
+
+  @override
+  State<_WalkInBookingDialog> createState() => _WalkInBookingDialogState();
+}
+
+class _WalkInBookingDialogState extends State<_WalkInBookingDialog> {
+  bool _cargando = true;
+  bool _guardando = false;
+  String? _error;
+  List<Map<String, dynamic>> _profesionales = const [];
+  List<Map<String, dynamic>> _servicios = const [];
+  int? _profId;
+  final Set<String> _serviciosSel = {};
+  String _metodo = 'EFECTIVO';
+  bool _cobrarAhora = true;
+  final _nombreCtrl = TextEditingController();
+  final _telefonoCtrl = TextEditingController();
+
+  static const _metodos = [
+    'EFECTIVO',
+    'TARJETA',
+    'TRANSFERENCIA',
+    'NEQUI',
+    'DAVIPLATA',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _nombreCtrl.dispose();
+    _telefonoCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final res =
+          await ApiService.fetchServiceProfessionals('${widget.salonId}');
+      if (!mounted) return;
+      final profs = ((res['professionals'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final svcs = ((res['services'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      setState(() {
+        _profesionales = profs;
+        _servicios = svcs;
+        _profId ??= profs.isNotEmpty
+            ? (profs.first['id'] as num?)?.toInt()
+            : null;
+        _cargando = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = mensajeHumano(e);
+        _cargando = false;
+      });
+    }
+  }
+
+  List<Map<String, dynamic>> get _serviciosDelProf {
+    final prof = _profesionales
+        .where((p) => (p['id'] as num?)?.toInt() == _profId)
+        .toList();
+    if (prof.isEmpty) return _servicios;
+    final ids = ((prof.first['service_ids'] as List?) ?? const [])
+        .map((e) => e.toString())
+        .toSet();
+    if (ids.isEmpty) return _servicios;
+    return _servicios.where((s) => ids.contains(s['id'].toString())).toList();
+  }
+
+  double get _total {
+    double total = 0;
+    for (final s in _serviciosDelProf) {
+      if (_serviciosSel.contains(s['id'].toString())) {
+        total += (s['price'] as num?)?.toDouble() ?? 0;
+      }
+    }
+    return total;
+  }
+
+  Future<void> _guardar() async {
+    if (_profId == null || _serviciosSel.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Selecciona un profesional y al menos un servicio.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _guardando = true);
+    try {
+      final res = await ApiService.createWalkInBooking(
+        salonId: '${widget.salonId}',
+        professionalId: _profId!,
+        serviceIds: _serviciosSel.toList(),
+        metodoPago: _metodo,
+        clientName: _nombreCtrl.text,
+        clientPhone: _telefonoCtrl.text,
+        cobrarAhora: _cobrarAhora,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, res);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _guardando = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(mensajeHumano(e)), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const labelStyle = TextStyle(fontSize: 12, fontWeight: FontWeight.w600);
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      title: const Text('Servicio sin cita'),
+      content: SizedBox(
+        width: 420,
+        child: _cargando
+            ? const SizedBox(
+                height: 120,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            : _error != null
+                ? Text('No se pudo cargar: $_error')
+                : SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Profesional', style: labelStyle),
+                        const SizedBox(height: 6),
+                        DropdownButtonFormField<int>(
+                          value: _profId,
+                          isExpanded: true,
+                          items: _profesionales
+                              .map((p) => DropdownMenuItem<int>(
+                                    value: (p['id'] as num).toInt(),
+                                    child: Text(
+                                      (p['nombre'] ?? 'Profesional').toString(),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ))
+                              .toList(),
+                          onChanged: (v) => setState(() {
+                            _profId = v;
+                            final validos = _serviciosDelProf
+                                .map((s) => s['id'].toString())
+                                .toSet();
+                            _serviciosSel.removeWhere((id) => !validos.contains(id));
+                          }),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text('Servicios', style: labelStyle),
+                        const SizedBox(height: 6),
+                        if (_serviciosDelProf.isEmpty)
+                          const Text(
+                            'Este profesional no tiene servicios configurados.',
+                            style: TextStyle(fontSize: 12),
+                          )
+                        else
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: _serviciosDelProf.map((s) {
+                              final id = s['id'].toString();
+                              final precio =
+                                  (s['price'] as num?)?.toDouble() ?? 0;
+                              return FilterChip(
+                                label: Text(
+                                  '${s['name']} · \$${precio.toStringAsFixed(0)}',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                selected: _serviciosSel.contains(id),
+                                onSelected: (sel) => setState(() {
+                                  if (sel) {
+                                    _serviciosSel.add(id);
+                                  } else {
+                                    _serviciosSel.remove(id);
+                                  }
+                                }),
+                              );
+                            }).toList(),
+                          ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _nombreCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Cliente (opcional)',
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _telefonoCtrl,
+                                keyboardType: TextInputType.phone,
+                                decoration: const InputDecoration(
+                                  labelText: 'Teléfono (opcional)',
+                                  isDense: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        const Text('Método de pago', style: labelStyle),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: _metodos
+                              .map((m) => ChoiceChip(
+                                    label: Text(m,
+                                        style: const TextStyle(fontSize: 12)),
+                                    selected: _metodo == m,
+                                    onSelected: (_) =>
+                                        setState(() => _metodo = m),
+                                  ))
+                              .toList(),
+                        ),
+                        const SizedBox(height: 4),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: _cobrarAhora,
+                          onChanged: (v) => setState(() => _cobrarAhora = v),
+                          title: const Text(
+                            'Cobrar ahora en Caja',
+                            style: TextStyle(fontSize: 13),
+                          ),
+                          subtitle: const Text(
+                            'Si lo desactivas, la cita queda pendiente de cobro en la Agenda.',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                        if (_serviciosSel.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'Total: \$${_total.toStringAsFixed(0)}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _guardando ? null : () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: (_guardando || _cargando || _error != null)
+              ? null
+              : _guardar,
+          child: _guardando
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(_cobrarAhora ? 'Registrar y cobrar' : 'Registrar'),
+        ),
+      ],
     );
   }
 }

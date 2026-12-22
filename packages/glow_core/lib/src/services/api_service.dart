@@ -1458,6 +1458,44 @@ class ApiService {
         fallback: 'Error ${response.statusCode}'));
   }
 
+  /// Registra un servicio sin cita (walk-in) desde el salón: crea la cita
+  /// AT_SALON (una por servicio) y, por defecto, la cobra en Caja en el mismo
+  /// paso. La cita queda en la Agenda y suma en Liquidaciones del profesional.
+  static Future<Map<String, dynamic>> createWalkInBooking({
+    required String salonId,
+    required int professionalId,
+    required List<String> serviceIds,
+    String metodoPago = 'EFECTIVO',
+    String? clientName,
+    String? clientPhone,
+    String? notes,
+    bool cobrarAhora = true,
+  }) async {
+    final body = <String, dynamic>{
+      'provider_id': professionalId,
+      'service_ids': serviceIds,
+      'metodo_pago': metodoPago,
+      'cobrar_ahora': cobrarAhora,
+    };
+    if (clientName != null && clientName.trim().isNotEmpty) {
+      body['client_name'] = clientName.trim();
+    }
+    if (clientPhone != null && clientPhone.trim().isNotEmpty) {
+      body['client_phone'] = clientPhone.trim();
+    }
+    if (notes != null && notes.trim().isNotEmpty) {
+      body['notes'] = notes.trim();
+    }
+    final res = await post('/api/salon/$salonId/walk-in-bookings', body);
+    if (res is Map && res['success'] == true) {
+      return Map<String, dynamic>.from(res);
+    }
+    final msg = res is Map
+        ? (res['error']?.toString() ?? 'No se pudo registrar el servicio sin cita.')
+        : 'No se pudo registrar el servicio sin cita.';
+    throw Exception(msg);
+  }
+
   /// Reemplaza los servicios que presta un profesional del salón.
   static Future<Map<String, dynamic>> saveProfessionalServices({
     required String salonId,

@@ -636,6 +636,287 @@ function crearSalonBookingController(deps = {}) {
     }
   }
 
+  // ── Salón: servicio sin cita (walk-in) → cita AT_SALON + ingreso en Caja ──
+  // Cliente llega al punto físico sin reserva y hay agenda disponible: recepción
+  // o administración crea la cita en el acto con el precio de cada servicio y,
+  // por defecto, la cobra de una vez (mismo efecto que pay-at-salon). Así la
+  // cita queda en la Agenda, bloquea el horario, suma en Caja y en las
+  // Liquidaciones del profesional (booking_id + persona_id).
+  async function createWalkInBooking(req, res) {
+    try {
+      const salonId = enteroPositivo(req.salonId ?? req.params.salonId);
+      const body = req.body || {};
+      const providerId = enteroPositivo(body.provider_id ?? body.professional_id);
+      if (!salonId) {
+        return res.status(400).json({ success: false, code: 'BOOKING_SALON_INVALID', error: 'salon_id inválido' });
+      }
+      if (!providerId) {
+        return res.status(400).json({ success: false, code: 'BOOKING_PROVIDER_INVALID', error: 'provider_id inválido' });
+      }
+      const rawIds = Array.isArray(body.service_ids)
+        ? body.service_ids
+        : String(body.service_ids ?? body.service_id ?? '').split(',');
+      const idsPedidos = dedupeServiceIds(rawIds);
+      if (idsPedidos.length === 0) {
+        return res.status(400).json({ success: false, code: 'BOOKING_FIELDS_MISSING', error: 'Selecciona al menos un servicio.' });
+      }
+      const metodoPago = String(body.metodo_pago || 'EFECTIVO').trim().toUpperCase();
+      if (!METODOS_CAJA.has(metodoPago)) {
+        return res.status(400).json({ success: false, error: 'metodo_pago no válido.', validos: [...METODOS_CAJA] });
+      }
+      const cobrarAhora = body.cobrar_ahora !== false;
+      const walkInName = String(body.client_name || '').trim().slice(0, 150) || null;
+      const walkInPhone = String(body.client_phone || '').trim().slice(0, 30) || null;
+
+      const result = await conSistema(async (client) => {
+        // 1. Profesional elegible.
+        const profRes = await client.query(
+          `SELECT u.id, u.is_active, u.estado_operativo, p.estatus_verificacion
+             FROM usuarios u
+             LEFT JOIN perfiles_prestador p ON p.id = u.id
+            WHERE u.id = $1`,
+          [providerId]
+        );
+        const prof = profRes.rows[0] || null;
+        const elegibilidad = evaluarElegibilidadReserva(prof);
+        if (!elegibilidad.permitido) {
+          return { status: elegibilidad.status, body: { success: false, code: elegibilidad.code, error: elegibilidad.error } };
+        }
+
+        // 2. Salón y puerta de pertenencia del profesional (solo personal del salón).
+        const salonRes = await client.query(
+          `SELECT s.id, s.id_dueno, s.nombre_salon, s.direccion, s.ciudad, s.business_profile_id,
+                  bp.provider_id AS bp_provider_id, bp.tenant_id
+             FROM salones s
+             LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
+            WHERE s.id = $1`,
+          [salonId]
+        );
+        const salon = salonRes.rows[0];
+        if (!salon) {
+          return { status: 404, body: { success: false, code: 'BOOKING_SALON_NOT_FOUND', error: 'La sede no existe.' } };
+        }
+        if (!salon.tenant_id) {
+          return {
+            status: 409,
+            body: { success: false, error: 'El salón no tiene identidad provisionada (business_profiles).', salon_id: salonId },
+          };
+        }
+        const perteneceRes = await client.query(
+          `SELECT 1
+             FROM (SELECT CAST($1 AS integer) AS professional_id,
+                          CAST($2 AS text) AS business_profile_id,
+                          CAST($3 AS integer) AS id_dueno) q
+            WHERE q.professional_id = q.id_dueno
+               OR (q.business_profile_id IS NOT NULL AND EXISTS (
+                     SELECT 1 FROM memberships m
+                      WHERE m.business_profile_id = q.business_profile_id
+                        AND m.user_id = q.professional_id
+                        AND m.status = 'ACTIVE'))
+               OR (q.business_profile_id IS NOT NULL AND EXISTS (
+                     SELECT 1 FROM business_profiles bp
+                      WHERE bp.id = q.business_profile_id
+                        AND bp.provider_id = q.professional_id))`,
+          [providerId, salon.business_profile_id, salon.id_dueno]
+        );
+        if (!perteneceRes.rows.length) {
+          return { status: 403, body: { success: false, code: 'BOOKING_PROFESSIONAL_NOT_IN_SALON', error: 'El profesional seleccionado no pertenece a este salón.' } };
+        }
+
+        // 3. Servicios activos de la sede.
+        const svcRes = await client.query(
+          `SELECT id, provider_id, business_profile_id, salon_id, name, price, duration_minutes, category
+             FROM services
+            WHERE id = ANY($1::uuid[])
+              AND is_active = true
+              AND (salon_id = $2 OR (salon_id IS NULL AND business_profile_id = $3))`,
+          [idsPedidos, salonId, salon.business_profile_id]
+        );
+        const services = svcRes.rows || [];
+        const faltantes = missingServiceIds(idsPedidos, services);
+        if (faltantes.length > 0) {
+          return { status: 404, body: { success: false, code: 'SERVICES_NOT_FOUND', error: 'Uno o más servicios no fueron encontrados', missing_service_ids: faltantes } };
+        }
+        const porId = new Map(services.map((s) => [String(s.id), s]));
+        const orderedServices = idsPedidos.map((id) => porId.get(id));
+
+        // 4. El profesional debe prestar cada servicio (si hay configuración).
+        const mapRes = await client.query(
+          `SELECT service_id, professional_id, activo
+             FROM salon_service_professionals
+            WHERE salon_id = $1 AND service_id = ANY($2::uuid[])`,
+          [salonId, idsPedidos]
+        );
+        for (const svc of orderedServices) {
+          const activos = (mapRes.rows || []).filter((r) => String(r.service_id) === String(svc.id) && r.activo !== false);
+          if (activos.length > 0 && !activos.some((r) => Number(r.professional_id) === providerId)) {
+            return {
+              status: 403,
+              body: { success: false, code: 'BOOKING_SERVICE_NOT_FOR_PROFESSIONAL', error: 'El profesional seleccionado no presta uno de los servicios elegidos.' },
+            };
+          }
+        }
+
+        // 5. Condición tributaria del salón para discriminar IVA por servicio.
+        const fiscalId = Number(salon.bp_provider_id || salon.id_dueno || providerId);
+        const fiscalRes = await client.query('SELECT responsable_iva, tarifa_iva FROM usuarios WHERE id = $1', [fiscalId]);
+        const responsableIva = fiscalRes.rows.length > 0 && fiscalRes.rows[0].responsable_iva === true;
+        const tarifaIvaAplicada = responsableIva ? Number(fiscalRes.rows[0].tarifa_iva ?? 0.19) : 0;
+
+        // 6. Cliente de mostrador: usuario placeholder por salón (bookings.client_id
+        //    es NOT NULL). El nombre/teléfono reales van en metadata y la Agenda
+        //    los prefiere sobre el nombre del placeholder.
+        const placeholderEmail = `mostrador+salon${salonId}@glowapp.local`;
+        await client.query(
+          `INSERT INTO usuarios (nombre, email, auth_provider, is_active, onboarding_completo)
+           VALUES ('Cliente de mostrador', $1, 'LOCAL', true, true)
+           ON CONFLICT (email) DO NOTHING`,
+          [placeholderEmail]
+        );
+        const clienteRes = await client.query('SELECT id FROM usuarios WHERE email = $1 LIMIT 1', [placeholderEmail]);
+        const clientId = Number(clienteRes.rows[0]?.id || 0);
+        if (!clientId) {
+          return { status: 500, body: { success: false, error: 'No se pudo preparar el cliente de mostrador.' } };
+        }
+
+        // 7. Horario: walk-in empieza ahora; solo se valida que el profesional no
+        //    esté ocupado en ese momento (no se exige dentro de su horario).
+        const newStart = new Date();
+        const totalDurationMinutes = orderedServices.reduce((sum, s) => sum + parseInt(s.duration_minutes, 10), 0);
+        const newEnd = new Date(newStart.getTime() + totalDurationMinutes * 60 * 1000);
+        const existentes = await client.query(
+          `SELECT b.scheduled_at, COALESCE(s.duration_minutes, 60) AS duration_minutes
+             FROM bookings b
+             LEFT JOIN services s ON s.id = b.service_id
+            WHERE b.provider_id = $1
+              AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+              AND b.scheduled_at >= $2
+              AND b.scheduled_at < $3`,
+          [providerId, new Date(newStart.getTime() - 6 * 3600 * 1000), newEnd]
+        );
+        const solapa = (existentes.rows || []).some((booking) => {
+          const inicio = new Date(booking.scheduled_at);
+          const fin = new Date(inicio.getTime() + Number(booking.duration_minutes || 60) * 60_000);
+          return newStart.getTime() < fin.getTime() && newEnd.getTime() > inicio.getTime();
+        });
+        if (solapa) {
+          return {
+            status: 409,
+            body: { success: false, code: 'BOOKING_SLOT_TAKEN', error: 'El profesional está ocupado en este momento. Libera su agenda o elige otro profesional.' },
+          };
+        }
+
+        // 8. Crear las citas (una por servicio) con el precio de cada una.
+        const pin = crypto.randomInt(1000, 10000).toString();
+        const generatedIds = orderedServices.map(() => crypto.randomUUID());
+        const direccionSalon = [salon.direccion, salon.ciudad].filter(Boolean).join(', ') || null;
+        const createdBookings = [];
+        let cursor = new Date(newStart);
+
+        for (let i = 0; i < orderedServices.length; i++) {
+          const svc = orderedServices[i];
+          const id = generatedIds[i];
+          const isPrimary = i === 0;
+          const metadata = {
+            products: [],
+            booking_origin: 'SALON_DIRECT',
+            payment_mode: 'AT_SALON',
+            linked_booking_ids: generatedIds.filter((x) => x !== id),
+            is_primary: isPrimary,
+            primary_booking_id: generatedIds[0],
+            group_position: i,
+            walk_in: true,
+            walk_in_client_name: walkInName,
+            walk_in_client_phone: walkInPhone,
+          };
+          const svcPrice = parseFloat(svc.price);
+          const svcIva = discriminarIva(svcPrice, tarifaIvaAplicada);
+          const ins = await client.query(
+            `INSERT INTO bookings
+               (id, client_id, provider_id, service_id, business_profile_id, salon_id, scheduled_at,
+                valor_bruto, tarifa_reserva, subtotal_base, iva_valor, tarifa_iva_aplicada,
+                service_address, notes, estado, payment_status, payment_mode, pin_verificacion,
+                productos_adicionales)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10, $11, $12, $13,
+                     'CONFIRMADA', 'pending_at_salon', 'AT_SALON', $14, $15::jsonb)
+             RETURNING id, scheduled_at, estado, payment_status, payment_mode, valor_bruto, pin_verificacion`,
+            [
+              id, clientId, providerId, svc.id,
+              svc.business_profile_id || salon.business_profile_id || null,
+              salonId, cursor,
+              svcPrice,
+              svcIva.subtotalBase,
+              svcIva.ivaValor,
+              tarifaIvaAplicada,
+              direccionSalon,
+              body.notes ? String(body.notes) : null,
+              pin,
+              JSON.stringify(metadata),
+            ]
+          );
+          createdBookings.push({ ...ins.rows[0], service_name: svc.name });
+          cursor = new Date(cursor.getTime() + parseInt(svc.duration_minutes, 10) * 60 * 1000);
+        }
+
+        const movimientos = [];
+        if (cobrarAhora) {
+          for (const booking of createdBookings) {
+            const bookingId = booking.id;
+            const monto = Number(booking.valor_bruto);
+            await client.query(
+              `UPDATE bookings
+                  SET payment_status = 'paid'
+                WHERE id = $1 AND salon_id = $2 AND payment_status IS DISTINCT FROM 'paid'`,
+              [bookingId, salonId]
+            );
+            const constancia = nuevaConstancia(salonId);
+            const idempotencyKey = `booking-${bookingId}-pay-at-salon`;
+            const descripcion = `Cita ${String(booking.service_name || '').trim() || 'Servicio'} marcada como pagada en el salón`;
+            const requestHash = crypto
+              .createHash('sha256')
+              .update(JSON.stringify({ booking_id: bookingId, salon_id: salonId, metodo_pago: metodoPago, monto }))
+              .digest('hex');
+            const mov = await client.query(
+              `INSERT INTO caja_movimientos
+                 (tenant_id, salon_id, tipo, concepto, descripcion, monto, metodo_pago,
+                  persona_id, booking_id, constancia_ref, registrado_por, fecha_movimiento,
+                  idempotency_key, request_hash)
+               VALUES ($1, $2, 'INGRESO', 'SERVICIO', $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11)
+               ON CONFLICT (tenant_id, salon_id, idempotency_key)
+                 WHERE idempotency_key IS NOT NULL DO NOTHING
+               RETURNING id, tipo, concepto, monto, metodo_pago, constancia_ref, fecha_movimiento`,
+              [
+                salon.tenant_id, salonId, descripcion, monto, metodoPago,
+                providerId, bookingId, constancia, req.user.id,
+                idempotencyKey, requestHash,
+              ]
+            );
+            if (mov.rows[0]) movimientos.push({ ...mov.rows[0], monto: Number(mov.rows[0].monto) });
+          }
+        }
+
+        return {
+          status: 201,
+          body: {
+            success: true,
+            message: cobrarAhora
+              ? 'Servicio registrado y cobrado en el salón.'
+              : 'Servicio registrado. Queda pendiente de cobro en el salón.',
+            booking_id: generatedIds[0],
+            bookings: createdBookings,
+            cobrado: cobrarAhora,
+            movimientos,
+          },
+        };
+      });
+
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR createWalkInBooking:', { message: error.message, code: error.code });
+      return res.status(500).json({ success: false, error: 'No se pudo registrar el servicio sin cita.' });
+    }
+  }
+
   // ── Salón: configuración de servicios por profesional (app del salón) ──────
   async function getServiceProfessionals(req, res) {
     try {
@@ -793,6 +1074,7 @@ function crearSalonBookingController(deps = {}) {
     listSalonProfessionals,
     createSalonBooking,
     payBookingAtSalon,
+    createWalkInBooking,
     getServiceProfessionals,
     putProfessionalServices,
   };

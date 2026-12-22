@@ -151,6 +151,15 @@ router.patch(
   salonBookingController.payBookingAtSalon
 );
 
+// Cliente que llega al punto físico sin reserva: crea la cita (una por servicio)
+// y, por defecto, la cobra en Caja en el mismo paso (walk-in booking).
+router.post(
+  '/:salonId/walk-in-bookings',
+  authMiddleware,
+  requireSalonRole(...ROLES_CAJA_REGISTRO),
+  salonBookingController.createWalkInBooking
+);
+
 // Servicios que presta cada profesional del salón (configuración del salón).
 router.get(
   '/:salonId/service-professionals',

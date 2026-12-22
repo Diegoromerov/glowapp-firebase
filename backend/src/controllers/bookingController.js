@@ -851,7 +851,8 @@ exports.getProviderBookings = async (req, res) => {
         b.comision_plataforma AS platform_commission, b.impuestos_estado AS state_tax, b.pago_neto_prestador AS provider_net_amount,
         b.client_id, b.service_id, b.pin_verificacion, b.service_address,
         s.name as service_name, s.price,
-        u.nombre as client_name, u.phone as client_phone,
+        COALESCE(NULLIF(b.productos_adicionales->>'walk_in_client_name', ''), u.nombre) as client_name,
+        COALESCE(NULLIF(b.productos_adicionales->>'walk_in_client_phone', ''), u.phone) as client_phone,
         u_prov.nombre as professional_name,
         t.external_id AS wompi_reference, t.status AS payout_status
       FROM bookings b
