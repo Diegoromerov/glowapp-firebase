@@ -1618,10 +1618,13 @@ class ApiService {
   }) async {
     await ensureBaseUrl();
     final headers = await _getAuthHeaders();
+    // El backend espera workerId en el path; si es null usamos "all" como dummy
+    // y el controlador filtra por query param worker_id.
+    final pathWorkerId = workerId?.toString() ?? 'all';
     final query = workerId != null ? '?worker_id=$workerId' : '';
     final response = await http
         .get(
-          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/workers/$workerId/advances$query'),
+          Uri.parse('$_baseUrl$_apiPath/salon/$salonId/workers/$pathWorkerId/advances$query'),
           headers: headers,
         )
         .timeout(requestTimeout);
