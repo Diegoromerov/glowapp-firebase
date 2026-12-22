@@ -136,6 +136,7 @@ class _AuraSheetState extends State<AuraSheet> {
   bool _ttsListo = false;
   bool _leerRespuestas = true;
   bool _hablando = false;
+  bool _vozAplicada = false;
 
   @override
   void initState() {
@@ -228,9 +229,9 @@ class _AuraSheetState extends State<AuraSheet> {
       var crudas = await _tts.getVoices;
       // En web la lista de voces puede llegar vacía la primera vez
       // (speechSynthesis carga las voces de forma asíncrona): reintentar.
-      for (var intento = 0; intento < 3; intento++) {
+      for (var intento = 0; intento < 6; intento++) {
         if (crudas is List && crudas.isNotEmpty) break;
-        await Future<void>.delayed(const Duration(milliseconds: 350));
+        await Future<void>.delayed(const Duration(milliseconds: 400));
         crudas = await _tts.getVoices;
       }
       final voces = <Map<String, dynamic>>[];
@@ -249,11 +250,43 @@ class _AuraSheetState extends State<AuraSheet> {
         }
       }
       if (mejor != null && mejorPuntaje > 0) {
-        await _tts.setVoice({
-          'name': '${mejor['name'] ?? ''}',
-          'locale': '${mejor['locale'] ?? 'es-CO'}',
-        });
+        final locale = '${mejor['locale'] ?? 'es-CO'}';
+        final nombre = '${mejor['name'] ?? ''}';
+        // 1) setLanguage fija utterance.lang en español (en web setVoice solo
+        //    cambia la voz, no el idioma), 2) setVoice deja la voz femenina
+        //    exacta elegida (va después para no ser pisada por setLanguage).
+        try {
+          await _tts.setLanguage(locale);
+        } catch (_) {}
+        try {
+          await _tts.setVoice({'name': nombre, 'locale': locale});
+        } catch (_) {}
+        _vozAplicada = true;
+        return;
       }
+      // Sin catálogo de voces: buscar cualquier idioma español disponible.
+      try {
+        final langs = await _tts.getLanguages;
+        if (langs is List) {
+          const orden = ['es-CO', 'es-419', 'es-MX', 'es-US', 'es-ES'];
+          for (final preferido in orden) {
+            for (final l in langs) {
+              if ('$l'.toLowerCase() == preferido.toLowerCase()) {
+                await _tts.setLanguage('$l');
+                _vozAplicada = true;
+                return;
+              }
+            }
+          }
+          for (final l in langs) {
+            if ('$l'.toLowerCase().startsWith('es')) {
+              await _tts.setLanguage('$l');
+              _vozAplicada = true;
+              return;
+            }
+          }
+        }
+      } catch (_) {}
     } catch (_) {
       // Sin catálogo de voces: queda el idioma es-CO por defecto.
     }
@@ -263,7 +296,13 @@ class _AuraSheetState extends State<AuraSheet> {
     final limpio = texto.trim();
     if (!_ttsListo || limpio.isEmpty) return;
     try {
+      // Si la voz no se pudo fijar al abrir la hoja (p. ej. en web las voces
+      // cargan tarde), se reintenta justo antes de hablar.
+      if (!_vozAplicada) {
+        await _elegirVozLatinaFemenina();
+      }
       await _tts.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
       if (mounted) setState(() => _hablando = true);
       await _tts.speak(limpio);
     } catch (_) {
