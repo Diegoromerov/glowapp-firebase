@@ -29,6 +29,19 @@ const { nuevaConstancia } = require('./cajaController');
 const { PLAN_CATALOG } = require('../config/saasCatalog');
 const usageMeteringService = require('../services/usageMeteringService');
 
+// Carga perezosa de ragService para no romper tests sin sus deps (NVIDIA NIM, etc.)
+let _ragService = null;
+function getRagService() {
+  if (!_ragService) {
+    try {
+      _ragService = require('./ragService');
+    } catch (e) {
+      _ragService = { searchBeautyKnowledge: async () => [], formatKnowledgeContext: () => '' };
+    }
+  }
+  return _ragService;
+}
+
 const SUGERENCIAS = [
   '¿Cuánto ingresó hoy?',
   '¿Qué citas hay hoy?',
@@ -872,13 +885,44 @@ function crearAuraSalonController(deps = {}) {
             datos: null,
           };
         } else {
-          base = {
-            texto: 'Todavía no puedo responder eso. Prueba con una de estas preguntas:',
-            detalle: [],
-            fuente: null,
-            datos: null,
-            sugerencias: sugerenciasPara(subRol),
-          };
+          // ── Fallback RAG: conocimiento de belleza / normativa / protocolos ───
+          let ragTexto = null;
+          let ragFuente = null;
+          let ragChunks = [];
+          try {
+            const ragRes = await getRagService().searchBeautyKnowledge(pregunta, {
+              tenantId: ctx.tenant_id || 'default',
+              topK: 3,
+            });
+            if (ragRes && ragRes.length > 0) {
+              ragChunks = ragRes;
+              ragTexto = getRagService().formatKnowledgeContext(ragRes);
+              ragFuente = 'Conocimiento de belleza (RAG)';
+            }
+          } catch (e) {
+            console.warn('⚠️ Aura RAG fallback error:', e.message);
+          }
+
+          if (ragTexto) {
+            intent = 'conocimiento_belleza';
+            base = {
+              texto: ragTexto,
+              detalle: ragChunks.slice(0, 3).map((c) =>
+                `${c.title || 'Documento'} (similitud ${c.similarity ? Number(c.similarity).toFixed(2) : 'fts'})`
+              ),
+              fuente: ragFuente,
+              datos: { chunks: ragChunks.map((c) => ({ title: c.title, similarity: c.similarity })) },
+            };
+          } else {
+            intent = 'desconocido';
+            base = {
+              texto: 'Todavía no puedo responder eso. Prueba con una de estas preguntas:',
+              detalle: [],
+              fuente: null,
+              datos: null,
+              sugerencias: sugerenciasPara(subRol),
+            };
+          }
         }
 
         // Registro para «Preguntas frecuentes de tu salón». No rompe la respuesta.
@@ -945,7 +989,7 @@ function crearAuraSalonController(deps = {}) {
                   COUNT(*)::int AS veces
              FROM salon_aura_queries
             WHERE salon_id = $1
-              AND intencion NOT IN ('desconocido', 'saludo', 'inventario_plan')
+              AND intencion NOT IN ('desconocido', 'saludo', 'inventario_plan', 'conocimiento_belleza')
               AND intencion NOT LIKE '%restringida'
               AND intencion NOT LIKE 'accion_%'
             GROUP BY intencion

@@ -52,6 +52,8 @@ function controlador(client, extra = {}) {
   return crearAuraSalonController({
     runAsSystem: async (fn) => fn(client),
     getLiquidaciones: async () => ({ success: true }),
+    searchBeautyKnowledge: async () => [],
+    formatKnowledgeContext: () => '',
     ...extra,
   });
 }
