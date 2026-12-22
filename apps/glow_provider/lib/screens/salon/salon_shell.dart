@@ -28,6 +28,7 @@ import 'package:glow_core/services/saas_api_service.dart';
 import 'package:glow_core/widgets/provider_services_screen.dart';
 import 'package:glow_core/widgets/locked_feature_card.dart';
 
+import '../../widgets/glass_surface.dart';
 import 'caja_screen.dart';
 import 'inventario_screen.dart';
 import 'recursos_screen.dart';
@@ -270,7 +271,8 @@ class _SalonShellState extends State<SalonShell> {
     return Scaffold(
       backgroundColor: t.surfaceLevel0,
       appBar: AppBar(
-        backgroundColor: t.surfaceLevel1,
+        backgroundColor: t.surfaceLevel1.withOpacity(0.85),
+        surfaceTintColor: Colors.transparent,
         foregroundColor: t.textPrimary,
         elevation: 0,
         titleSpacing: Spacing.lg,
@@ -304,7 +306,10 @@ class _SalonShellState extends State<SalonShell> {
           child: Container(height: 1, color: t.borderSubtle),
         ),
       ),
-      body: SafeArea(child: _tabActual()),
+      body: GlassBackdrop(
+        dark: t.surfaceLevel0.computeLuminance() < 0.3,
+        child: SafeArea(child: _tabActual()),
+      ),
       bottomNavigationBar: _buildNav(t),
     );
   }
@@ -349,11 +354,8 @@ class _SalonShellState extends State<SalonShell> {
   }
 
   Widget _buildNav(Token t) {
-    return Container(
-      decoration: BoxDecoration(
-        color: t.surfaceLevel1,
-        border: Border(top: BorderSide(color: t.borderSubtle)),
-      ),
+    return GlassNavigation(
+      dark: t.surfaceLevel1.computeLuminance() < 0.3,
       child: BottomNavigationBar(
         currentIndex: _index,
         onTap: (i) => setState(() {
@@ -365,7 +367,7 @@ class _SalonShellState extends State<SalonShell> {
           if (i == 0 || i == 1) _construidas[i] = null;
         }),
         type: BottomNavigationBarType.fixed,
-        backgroundColor: t.surfaceLevel1,
+        backgroundColor: Colors.transparent,
         selectedItemColor: t.brandPrimary,
         unselectedItemColor: t.textSecondary,
         selectedFontSize: 11,

@@ -3,6 +3,7 @@ import 'package:glow_core/glow_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../widgets/glass_surface.dart';
 import 'saas_quota_exceeded_dialog.dart';
 
 class TeamManagementScreen extends ConsumerStatefulWidget {
@@ -91,6 +92,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
     }
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Mi Equipo'),
         backgroundColor: const Color(0xFFFAF8F5),
@@ -146,14 +148,16 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
           ),
         ],
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildEquipoTab(context, ref, businessProfileId, teamState, canManageMemberships),
-          _buildConfigTab(context, ref, salonId, configState, canManageMemberships),
-          _buildLiquidacionesTab(context, ref, salonId, liquidacionesState, canManageMemberships),
-          _buildAdelantosTab(context, ref, salonId, advancesState, canManageMemberships),
-        ],
+      body: GlassBackdrop(
+        child: TabBarView(
+          controller: _tabController,
+          children: [
+            _buildEquipoTab(context, ref, businessProfileId, teamState, canManageMemberships),
+            _buildConfigTab(context, ref, salonId, configState, canManageMemberships),
+            _buildLiquidacionesTab(context, ref, salonId, liquidacionesState, canManageMemberships),
+            _buildAdelantosTab(context, ref, salonId, advancesState, canManageMemberships),
+          ],
+        ),
       ),
     );
   }
@@ -214,7 +218,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
         padding: const EdgeInsets.all(16),
         children: [
           // Periodicidad de liquidación
-          Card(
+          GlassCard(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -253,7 +257,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
           if (configState.isLoading)
             const Center(child: CircularProgressIndicator())
           else if (configState.workers.isEmpty)
-            const Card(child: Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No hay trabajadores configurados.', style: TextStyle(color: Color(0xFF8C7E74))))))
+            const GlassCard(child: Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No hay trabajadores configurados.', style: TextStyle(color: Color(0xFF8C7E74))))))
           else
             ...configState.workers.map((w) => _buildWorkerConfigTile(context, ref, businessProfileId, w, configState.isLoading)),
         ],
@@ -265,7 +269,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
     final comisionCtrl = TextEditingController(text: worker.comisionPorcentaje?.toStringAsFixed(0) ?? '');
     final recibePagos = worker.recibePagos;
 
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
@@ -359,8 +363,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
             const Center(child: Text('No hay datos de liquidaciones.', style: TextStyle(color: Color(0xFF8C7E74))))
           else ...[
             // Periodo
-            Card(
-              color: const Color(0xFFFAF6EE),
+            GlassCard(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -384,7 +387,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
             ),
             const SizedBox(height: 16),
             // Totales
-            Card(
+            GlassCard(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -461,7 +464,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
   }
 
   Widget _buildLiquidacionWorkerTile(BuildContext context, WidgetRef ref, String businessProfileId, SalonWorkerLiquidacion worker, bool isLoading) {
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: Padding(
@@ -602,7 +605,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
         estadoIcon = Icons.help_rounded;
     }
 
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: ListTile(
@@ -774,8 +777,8 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
   }
 
   Widget _buildCurrentOwnerCard(SaasBusinessProfile profile) {
-    return Card(
-      color: const Color(0xFFFAF6EE),
+    return GlassCard(
+      blur: true,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -805,8 +808,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
   }
 
   Widget _buildEmptyState(BuildContext context, WidgetRef ref, String? businessProfileId, bool canManageMemberships) {
-    return Card(
-      color: const Color(0xFFFAF6EE),
+    return GlassCard(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -831,7 +833,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
   }
 
   Widget _buildMemberTile(BuildContext context, WidgetRef ref, String? businessProfileId, TeamMember member, bool canManageMemberships) {
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.only(bottom: 8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: ListTile(
@@ -902,7 +904,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
   }
 
   Widget _buildInvitationTile(BuildContext context, WidgetRef ref, String? businessProfileId, TeamInvitation invitation, bool canManageMemberships) {
-    return Card(
+    return GlassCard(
       margin: const EdgeInsets.only(bottom: 8),
       color: const Color(0xFFFFF8E1),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
