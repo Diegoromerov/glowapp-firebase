@@ -23,12 +23,14 @@ const MAX_EMBED_CHARS = 1400; // mismo límite que ingestCanonicalCorpus.js (uni
 const MAX_CONTENT_CHARS = 4000; // content[0:4000] antes de truncar, igual que la ingesta canónica
 
 function parseArgs(argv) {
-  const out = { dryRun: false, limit: null, batch: 50, reindex: true };
+  const out = { dryRun: false, limit: null, batch: 50, reindex: true, delayMs: 36000, startAfter: 0 };
   for (const a of argv) {
     if (a === '--dry-run') out.dryRun = true;
     else if (a === '--no-reindex') out.reindex = false;
     else if (a.startsWith('--limit=')) out.limit = Math.max(1, parseInt(a.split('=')[1], 10) || 50);
     else if (a.startsWith('--batch=')) out.batch = Math.max(1, Math.min(100, parseInt(a.split('=')[1], 10) || 50));
+    else if (a.startsWith('--delay=')) out.delayMs = Math.max(0, parseInt(a.split('=')[1], 10) || 0);
+    else if (a.startsWith('--start-after=')) out.startAfter = Math.max(0, parseInt(a.split('=')[1], 10) || 0);
   }
   return out;
 }
@@ -45,14 +47,14 @@ function vectorLiteral(emb) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const provider = resolverProveedor();
-  console.log(`[reembed] proveedor=${provider} dryRun=${args.dryRun} limit=${args.limit || 'todos'} batch=${args.batch}`);
+  console.log(`[reembed] proveedor=${provider} dryRun=${args.dryRun} limit=${args.limit || 'todos'} batch=${args.batch} delay=${args.delayMs}ms startAfter=${args.startAfter}`);
 
   const totalRes = await ragPool.query('SELECT count(*)::int AS n FROM beauty_knowledge_embeddings WHERE deleted_at IS NULL');
   const total = totalRes.rows[0].n;
   console.log(`[reembed] chunks activos: ${total}`);
 
   // Leer filas en bloques ordenados por id (keyset pagination para no depender de OFFSET).
-  let ultimoId = 0;
+  let ultimoId = args.startAfter;
   let procesados = 0;
   const objetivo = args.limit || total;
 
@@ -71,7 +73,7 @@ async function main() {
     const textos = rows.map((r) => textoEmbedding(r.title, r.content));
     const vectores = await generateBatchEmbeddings(textos, 'passage', {
       batchMax: args.batch,
-      delayMs: 250,
+      delayMs: 0,
     });
     if (vectores.length !== rows.length) {
       throw new Error(`Se esperaban ${rows.length} vectores y llegaron ${vectores.length}`);
@@ -92,6 +94,11 @@ async function main() {
     procesados += rows.length;
     ultimoId = rows[rows.length - 1].id;
     console.log(`[reembed] progreso ${procesados}/${objetivo} (último id ${ultimoId})`);
+
+    // Cuota free tier de Gemini: 100 requests/min → se pausa entre lotes.
+    if (procesados < objetivo && rows.length === tomar && args.delayMs > 0) {
+      await new Promise((r) => setTimeout(r, args.delayMs));
+    }
   }
 
   if (!args.dryRun && args.reindex && procesados > 0) {

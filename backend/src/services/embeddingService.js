@@ -60,6 +60,23 @@ function esReintentable(error) {
 }
 
 /**
+ * Espera entre reintentos. Para 429 respeta el «Please retry in Xs» que trae
+ * Gemini (p. ej. cuota de 100 requests/min del free tier) en vez de reintentar
+ * a los pocos segundos y volver a chocar.
+ */
+function retryDelayMs(error, config, attempt) {
+  const status = error && error.response && error.response.status;
+  const body = error && error.response && error.response.data;
+  const mensaje = body && body.error && body.error.message;
+  if (status === 429 && typeof mensaje === 'string') {
+    const m = /Please retry in ([0-9.]+)s/i.exec(mensaje);
+    if (m) return Math.min(120000, Math.ceil(parseFloat(m[1]) * 1000) + 1500);
+  }
+  const tope = Math.max(Number(config.maxDelayMs) || 10000, 30000);
+  return Math.min((Number(config.baseDelayMs) || 1000) * Math.pow(2, attempt - 1) + Math.random() * 1000, tope);
+}
+
+/**
  * Genera UN embedding con Gemini (embedContent).
  * @param {string} text
  * @param {'query'|'passage'} inputType
@@ -99,11 +116,8 @@ async function generateGeminiEmbedding(text, inputType = 'query', options = {}) 
     } catch (error) {
       lastError = error;
       if (!esReintentable(error) || attempt === config.maxRetries) throw error;
-      const delay = Math.min(
-        config.baseDelayMs * Math.pow(2, attempt - 1) + Math.random() * 1000,
-        config.maxDelayMs
-      );
-      console.warn(`⚠️ Gemini Embedding intento ${attempt}/${config.maxRetries} falló: ${error.message}. Reintentando en ${delay}ms...`);
+      const delay = retryDelayMs(error, config, attempt);
+      console.warn(`⚠️ Gemini Embedding intento ${attempt}/${config.maxRetries} falló: ${error.message}. Reintentando en ${Math.round(delay)}ms...`);
       await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
@@ -155,12 +169,10 @@ async function generateBatchGeminiEmbeddings(texts, inputType = 'passage', optio
         break;
       } catch (error) {
         ultimoError = error;
-        if (!esReintentable(error) || attempt === config.maxRetries) throw error;
-        const delay = Math.min(
-          config.baseDelayMs * Math.pow(2, attempt - 1) + Math.random() * 1000,
-          config.maxDelayMs
-        );
-        console.warn(`⚠️ Gemini batch intento ${attempt}/${config.maxRetries} falló: ${error.message}. Reintentando en ${delay}ms...`);
+        const intentosBatch = Math.max(3, Number(config.maxRetries) || 3);
+        if (!esReintentable(error) || attempt === intentosBatch) throw error;
+        const delay = retryDelayMs(error, config, attempt);
+        console.warn(`⚠️ Gemini batch intento ${attempt}/${intentosBatch} falló: ${error.message}. Reintentando en ${Math.round(delay)}ms...`);
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
     }
