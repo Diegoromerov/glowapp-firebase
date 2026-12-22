@@ -1669,24 +1669,21 @@ class _MasTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(Spacing.lg),
       children: [
-        enlace(
-          'Resumen del salón',
-          '/salon',
-          detalle: 'KPIs, equipo y ajustes',
+        accion(
+          'Administración del salón',
+          'Resumen, perfil, plan, facturación y API keys',
+          () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const _AdministracionSalonScreen(),
+            ),
+          ),
         ),
-        enlace(
-          'Perfil del salón',
-          '/salon/profile',
-          detalle: 'Datos, ubicación y horario comercial',
-        ),
-        enlace('Facturación del plan', '/saas/billing'),
-        enlace('Uso del plan', '/saas/usage'),
-        enlace('API keys', '/saas/api-keys'),
         enlace('Configuración', '/settings'),
         enlace('Ayuda y soporte', '/support'),
         const SizedBox(height: Spacing.lg),
         Text(
-          'Operación del salón',
+          'Operación de salón',
           style: TypographyTokens.bodySmall(t).copyWith(
             color: t.textSecondary,
             fontWeight: FontWeight.w700,
@@ -1695,46 +1692,14 @@ class _MasTab extends StatelessWidget {
         ),
         const SizedBox(height: Spacing.sm),
         accion(
-          'Inventario',
-          salonId == null
-              ? 'Abre primero un salón activo'
-              : 'Existencias, movimientos y alertas de stock bajo',
-          salonId == null
-              ? null
-              : () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => InventarioScreen(salonId: salonId!),
-                    ),
-                  ),
-        ),
-        accion(
-          'Fidelización del salón',
-          salonId == null
-              ? 'Abre primero un salón activo'
-              : 'Configura puntos y recompensas propios para tus clientes',
-          salonId == null
-              ? null
-              : () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => SalonLoyaltyScreen(salonId: salonId!),
-                    ),
-                  ),
-        ),
-        accion(
-          'Recursos alquilables',
-          salonId == null
-              ? 'Abre primero un salón activo'
-              : 'Disponibilidad y responsables de sillas, cabinas y puestos',
-          salonId == null
-              ? null
-              : () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => RecursosScreen(salonId: salonId!),
-                    ),
-                  ),
+          'Herramientas del salón',
+          'Inventario, fidelización y recursos alquilables',
+          () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => _HerramientasSalonScreen(salonId: salonId),
+            ),
+          ),
         ),
         accion(
           'Servicios por profesional',
@@ -1832,6 +1797,208 @@ class _MasTab extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+// ── Pantallas de grupo (pestaña «Más») ───────────────────────────────────────
+
+/// Fila tipo enlace (navega por ruta con nombre).
+Widget _filaEnlaceRuta(
+  BuildContext context,
+  Token t,
+  String titulo,
+  String ruta, {
+  String? detalle,
+}) =>
+    Container(
+      margin: const EdgeInsets.only(bottom: Spacing.sm),
+      decoration: BoxDecoration(
+        color: t.surfaceLevel1,
+        borderRadius: BorderRadius.circular(Radii.md),
+        border: Border.all(color: t.borderSubtle),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Radii.md),
+          onTap: () => Navigator.pushNamed(context, ruta),
+          child: Padding(
+            padding: const EdgeInsets.all(Spacing.lg),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        titulo,
+                        style: TypographyTokens.body(t)
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      if (detalle != null)
+                        Text(
+                          detalle,
+                          style: TypographyTokens.bodySmall(t)
+                              .copyWith(color: t.textSecondary),
+                        ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, color: t.textSecondary),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+/// Fila tipo acción (empuja una pantalla o queda deshabilitada si `onTap` es null).
+Widget _filaAccion(
+  Token t,
+  String titulo,
+  String detalle,
+  VoidCallback? onTap,
+) =>
+    Container(
+      margin: const EdgeInsets.only(bottom: Spacing.sm),
+      decoration: BoxDecoration(
+        color: t.surfaceLevel1,
+        borderRadius: BorderRadius.circular(Radii.md),
+        border: Border.all(color: t.borderSubtle),
+        ),
+      child: ListTile(
+        title: Text(
+          titulo,
+          style: TypographyTokens.body(t).copyWith(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          detalle,
+          style: TypographyTokens.bodySmall(t)
+              .copyWith(color: t.textSecondary),
+        ),
+        trailing: Icon(Icons.chevron_right, color: t.textSecondary),
+        onTap: onTap,
+      ),
+    );
+
+Widget _scaffoldGrupo(
+  BuildContext context,
+  String titulo,
+  List<Widget> children,
+) {
+  final t = Token.of(context);
+  return Scaffold(
+    backgroundColor: t.surfaceLevel0,
+    appBar: AppBar(
+      backgroundColor: t.surfaceLevel1.withValues(alpha: 0.85),
+      surfaceTintColor: Colors.transparent,
+      foregroundColor: t.textPrimary,
+      elevation: 0,
+      titleSpacing: Spacing.lg,
+      title: Text(
+        titulo,
+        style: TypographyTokens.h3(t).copyWith(fontSize: 17),
+      ),
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Container(height: 1, color: t.borderSubtle),
+      ),
+    ),
+    body: GlassBackdrop(
+      dark: t.surfaceLevel0.computeLuminance() < 0.3,
+      child: ListView(
+        padding: const EdgeInsets.all(Spacing.lg),
+        children: children,
+      ),
+    ),
+  );
+}
+
+/// Grupo «Administración del salón»: resumen, perfil, plan, facturación y API keys.
+class _AdministracionSalonScreen extends StatelessWidget {
+  const _AdministracionSalonScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Token.of(context);
+    return _scaffoldGrupo(context, 'Administración del salón', [
+      _filaEnlaceRuta(
+        context,
+        t,
+        'Resumen del salón',
+        '/salon',
+        detalle: 'KPIs, equipo y ajustes',
+      ),
+      _filaEnlaceRuta(
+        context,
+        t,
+        'Perfil del salón',
+        '/salon/profile',
+        detalle: 'Datos, ubicación y horario comercial',
+      ),
+      _filaEnlaceRuta(context, t, 'Facturación del plan', '/saas/billing'),
+      _filaEnlaceRuta(context, t, 'Uso del plan', '/saas/usage'),
+      _filaEnlaceRuta(context, t, 'API keys', '/saas/api-keys'),
+    ]);
+  }
+}
+
+/// Grupo «Herramientas del salón»: inventario, fidelización y recursos alquilables.
+class _HerramientasSalonScreen extends StatelessWidget {
+  final int? salonId;
+  const _HerramientasSalonScreen({required this.salonId});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Token.of(context);
+    final sinSalon = salonId == null;
+    return _scaffoldGrupo(context, 'Herramientas del salón', [
+      _filaAccion(
+        t,
+        'Inventario',
+        sinSalon
+            ? 'Abre primero un salón activo'
+            : 'Existencias, movimientos y alertas de stock bajo',
+        sinSalon
+            ? null
+            : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => InventarioScreen(salonId: salonId!),
+                  ),
+                ),
+      ),
+      _filaAccion(
+        t,
+        'Fidelización del salón',
+        sinSalon
+            ? 'Abre primero un salón activo'
+            : 'Configura puntos y recompensas propios para tus clientes',
+        sinSalon
+            ? null
+            : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => SalonLoyaltyScreen(salonId: salonId!),
+                  ),
+                ),
+      ),
+      _filaAccion(
+        t,
+        'Recursos alquilables',
+        sinSalon
+            ? 'Abre primero un salón activo'
+            : 'Disponibilidad y responsables de sillas, cabinas y puestos',
+        sinSalon
+            ? null
+            : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => RecursosScreen(salonId: salonId!),
+                  ),
+                ),
+      ),
+    ]);
   }
 }
 
