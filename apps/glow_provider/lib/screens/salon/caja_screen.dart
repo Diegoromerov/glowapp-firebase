@@ -325,6 +325,9 @@ class _CajaScreenState extends State<CajaScreen> {
               onPressed: _abrirRegistro,
               backgroundColor: t.brandPrimary,
               foregroundColor: t.brandPrimaryOn,
+              // El tema global define CircleBorder para los FAB; un FAB extendido
+              // con texto necesita forma de píldora (óvalo) para que quepa.
+              shape: const StadiumBorder(),
               icon: const Icon(Icons.add),
               label: const Text('Registrar'),
             ),

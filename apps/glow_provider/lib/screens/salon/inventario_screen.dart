@@ -420,6 +420,7 @@ class _InventarioScreenState extends State<InventarioScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _createItem,
+        shape: const StadiumBorder(),
         icon: const Icon(Icons.add),
         label: const Text('Agregar'),
       ),

@@ -226,6 +226,7 @@ class _RecursosScreenState extends State<RecursosScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _crear,
+        shape: const StadiumBorder(),
         icon: const Icon(Icons.add),
         label: const Text('Agregar'),
       ),
