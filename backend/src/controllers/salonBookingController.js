@@ -329,13 +329,10 @@ function crearSalonBookingController(deps = {}) {
         const responsableIva = fiscalRes.rows.length > 0 && fiscalRes.rows[0].responsable_iva === true;
         const tarifaIvaAplicada = responsableIva ? Number(fiscalRes.rows[0].tarifa_iva ?? 0.19) : 0;
 
-        const totalServicesPrice = orderedServices.reduce((sum, s) => sum + parseFloat(s.price), 0);
         const totalDurationMinutes = orderedServices.reduce(
           (sum, s) => sum + parseInt(s.duration_minutes, 10),
           0
         );
-        const { subtotalBase, ivaValor } = discriminarIva(totalServicesPrice, tarifaIvaAplicada);
-
         // 7. Horario: intersección horario del salón ∩ horario del profesional.
         const newEnd = new Date(newStart.getTime() + totalDurationMinutes * 60 * 1000);
         if (newStart.getTime() <= Date.now()) {
@@ -444,6 +441,11 @@ function crearSalonBookingController(deps = {}) {
             primary_booking_id: generatedIds[0],
             group_position: i,
           };
+          // Cada servicio se cobra individualmente en el salón: su propia cita
+          // lleva su precio, base e IVA (antes todo el grupo iba sumado en la
+          // cita primaria y las demás quedaban en 0 → no se podían pagar).
+          const svcPrice = parseFloat(svc.price);
+          const svcIva = discriminarIva(svcPrice, tarifaIvaAplicada);
           const ins = await client.query(
             `INSERT INTO bookings
                (id, client_id, provider_id, service_id, business_profile_id, salon_id, scheduled_at,
@@ -457,10 +459,10 @@ function crearSalonBookingController(deps = {}) {
               id, clientId, providerId, svc.id,
               svc.business_profile_id || salon.business_profile_id || null,
               salonId, cursor,
-              isPrimary ? totalServicesPrice : 0,
-              isPrimary ? subtotalBase : null,
-              isPrimary ? ivaValor : null,
-              isPrimary ? tarifaIvaAplicada : null,
+              svcPrice,
+              svcIva.subtotalBase,
+              svcIva.ivaValor,
+              tarifaIvaAplicada,
               direccionSalon,
               body.notes ? String(body.notes) : null,
               pin,

@@ -244,6 +244,28 @@ describe('POST /api/bookings/salon (pago en punto físico)', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toMatchObject({ success: true, booking_id: BOOKING_ID, idempotente: true });
   });
+
+  test('varios servicios: cada cita lleva su propio precio (se pueden pagar por separado en el salón)', async () => {
+    const client = clienteFalso(reglasCreacion({
+      services: [
+        { id: SERVICE_ID, provider_id: OWNER_ID, business_profile_id: 'bp-1', salon_id: SALON_ID, name: 'Corte', price: '50000.00', duration_minutes: 60, category: 'Cabello' },
+        { id: SERVICE_ID_2, provider_id: OWNER_ID, business_profile_id: 'bp-1', salon_id: SALON_ID, name: 'Peinado', price: '30000.00', duration_minutes: 30, category: 'Cabello' },
+      ],
+    }));
+    const res = resMock();
+    await controlador(client).createSalonBooking(
+      reqMock({ body: { ...bodyBase(), service_ids: [SERVICE_ID, SERVICE_ID_2] } }),
+      res
+    );
+
+    expect(res.statusCode).toBe(201);
+    const inserts = client.llamadas.filter((c) => c.sql.startsWith('INSERT INTO bookings'));
+    expect(inserts).toHaveLength(2);
+    expect(Number(inserts[0].params[7])).toBe(50000);
+    expect(Number(inserts[1].params[7])).toBe(30000);
+    // La cita primaria ya no carga el total del grupo: cada una es cobrable.
+    expect(inserts.every((i) => Number(i.params[7]) > 0)).toBe(true);
+  });
 });
 
 describe('PATCH /api/salon/:salonId/bookings/:bookingId/pay-at-salon', () => {
