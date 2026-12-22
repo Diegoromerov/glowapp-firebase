@@ -47,7 +47,7 @@ function clientMock(opts = {}) {
       const limpio = sql.replace(/\s+/g, ' ').trim();
       llamadas.push({ sql: limpio, params: params || [] });
       if (/^SELECT s\.id, s\.business_profile_id, bp\.tenant_id/.test(limpio)) return { rows: [ctx] };
-      if (/FROM memberships WHERE business_profile_id = \$1 AND user_id = \$2 AND status = 'ACTIVE'/.test(limpio)) {
+      if (/WHERE m\.business_profile_id = \$1 AND m\.user_id = \$2 AND m\.status = 'ACTIVE'/.test(limpio)) {
         return { rows: opts.sinMembresia ? [] : [membresia] };
       }
       if (/FROM memberships m LEFT JOIN usuarios u ON u\.id = m\.user_id/.test(limpio)) {
@@ -292,5 +292,22 @@ describe('GET /api/salon/:id/workers/liquidaciones', () => {
       servicios: 2, bruto: 560000, comision: 336000, neto: 336000, ya_liquidado: true,
     });
     expect(res.body.totales).toMatchObject({ bruto: 560000, comision: 336000, neto: 336000 });
+  });
+
+  test('incluye al dueño con worker_type de prestador/empleado', async () => {
+    const res = resMock();
+    const client = clientMock({
+      miembros: [
+        { user_id: 1, nombre: 'Diego Dueño', role: 'OWNER', sub_rol: 'DUEÑO', comision_porcentaje: null, recibe_pagos: false, worker_type: 'PRESTADOR_SERVICIO' },
+        { user_id: 9, nombre: 'Recep', role: 'MANAGER', sub_rol: 'RECEPCIONISTA', comision_porcentaje: null, recibe_pagos: false, worker_type: null },
+      ],
+    });
+    await ctl(client).getLiquidaciones(
+      reqMock({ query: { desde: '2026-12-01', hasta: '2026-12-15' } }), res
+    );
+    expect(res.statusCode).toBe(200);
+    const nombres = res.body.workers.map((w) => w.nombre);
+    expect(nombres).toContain('Diego Dueño');
+    expect(nombres).not.toContain('Recep');
   });
 });

@@ -17,6 +17,9 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
 
+  /// Trabajador seleccionado en la pestaña Liquidaciones (cuenta individual).
+  int? _liquidacionWorkerSel;
+
   @override
   void initState() {
     super.initState();
@@ -252,7 +255,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
           else if (configState.workers.isEmpty)
             const Card(child: Padding(padding: EdgeInsets.all(32), child: Center(child: Text('No hay trabajadores configurados.', style: TextStyle(color: Color(0xFF8C7E74))))))
           else
-            ...configState.workers.where((w) => w.esTrabajador).map((w) => _buildWorkerConfigTile(context, ref, businessProfileId, w, configState.isLoading)),
+            ...configState.workers.map((w) => _buildWorkerConfigTile(context, ref, businessProfileId, w, configState.isLoading)),
         ],
       ),
     );
@@ -400,10 +403,44 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
               ),
             ),
             const SizedBox(height: 16),
-            // Por trabajador
-            const Text('Detalle por trabajador', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15))),
+            // Selector individual por trabajador
+            const Text('Trabajadores', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15))),
+            const SizedBox(height: 4),
+            const Text('Toca un trabajador para ver su cuenta individual.', style: TextStyle(fontSize: 12, color: Color(0xFF8C7E74))),
             const SizedBox(height: 12),
-            ...response.workers.map((w) => _buildLiquidacionWorkerTile(context, ref, businessProfileId, w, liquidacionesState.isLoading)),
+            if (response.workers.isNotEmpty) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: response.workers.map((w) {
+                  final selectedId = _liquidacionWorkerSel ?? response.workers.first.userId;
+                  final selected = selectedId == w.userId;
+                  return ChoiceChip(
+                    label: Text(w.nombre),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _liquidacionWorkerSel = w.userId),
+                    selectedColor: const Color(0xFFC5A052),
+                    backgroundColor: const Color(0xFFFAF6EE),
+                    labelStyle: TextStyle(
+                      color: const Color(0xFF1F1A15),
+                      fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              Builder(builder: (context) {
+                final selectedId = _liquidacionWorkerSel ?? response.workers.first.userId;
+                final selected = response.workers.firstWhere(
+                  (w) => w.userId == selectedId,
+                  orElse: () => response.workers.first,
+                );
+                return _buildLiquidacionWorkerTile(
+                    context, ref, businessProfileId, selected, liquidacionesState.isLoading);
+              }),
+            ] else
+              const Text('No hay trabajadores con movimiento en este periodo.',
+                  style: TextStyle(color: Color(0xFF8C7E74))),
           ],
         ],
       ),

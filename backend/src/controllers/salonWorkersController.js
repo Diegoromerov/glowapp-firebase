@@ -25,6 +25,7 @@ const { nuevaConstancia } = require('./cajaController');
 const METODOS = new Set(['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'NEQUI', 'DAVIPLATA', 'OTRO']);
 const PERIODOS = new Set(['SEMANA', 'QUINCENA', 'MES']);
 const ROLES_TRABAJADOR = new Set(['EMPLEADO', 'PRESTADOR_INDEPENDIENTE']);
+const WORKER_TYPES_TRABAJADOR = new Set(['EMPLEADO', 'PRESTADOR_SERVICIO']);
 
 function enteroPositivo(valor) {
   const texto = String(valor ?? '').trim();
@@ -52,7 +53,12 @@ function subRolDe(row) {
 function esTrabajadorEfectivo(row) {
   const sub = subRolDe(row);
   if (ROLES_TRABAJADOR.has(sub)) return true;
-  return (sub === 'DUEÑO' || sub === 'ADMINISTRADOR') && row?.recibe_pagos === true;
+  if (row?.recibe_pagos === true) return true;
+  // Dueño/administrador que además tiene perfil de trabajador (prestador o
+  // empleado) en `usuarios.worker_type`; queda incluido con el selector.
+  const wt = String(row?.worker_type || '').trim().toUpperCase();
+  if (sub === 'DUEÑO' || sub === 'ADMINISTRADOR') return WORKER_TYPES_TRABAJADOR.has(wt);
+  return false;
 }
 
 /** Fecha (UTC desplazado a Colombia, UTC-5) para cortes de periodo. */
@@ -128,9 +134,10 @@ function crearSalonWorkersController(deps = {}) {
 
   async function membresiaDe(client, businessProfileId, workerId) {
     const r = await client.query(
-      `SELECT user_id, role, sub_rol, comision_porcentaje, recibe_pagos
-         FROM memberships
-        WHERE business_profile_id = $1 AND user_id = $2 AND status = 'ACTIVE'
+      `SELECT m.user_id, m.role, m.sub_rol, m.comision_porcentaje, m.recibe_pagos, u.worker_type
+         FROM memberships m
+         LEFT JOIN usuarios u ON u.id = m.user_id
+        WHERE m.business_profile_id = $1 AND m.user_id = $2 AND m.status = 'ACTIVE'
         LIMIT 1`,
       [businessProfileId, workerId]
     );
@@ -149,7 +156,7 @@ function crearSalonWorkersController(deps = {}) {
         const ctx = await contextoSalon(client, salonId);
         if (!ctx) return { status: 404, body: { success: false, error: 'Salón no encontrado.' } };
         const r = await client.query(
-          `SELECT m.user_id, COALESCE(NULLIF(u.nombre, ''), u.email) AS nombre, u.email,
+          `SELECT m.user_id, COALESCE(NULLIF(u.nombre, ''), u.email) AS nombre, u.email, u.worker_type,
                   m.role, m.sub_rol, m.comision_porcentaje, m.recibe_pagos, m.status
              FROM memberships m
              LEFT JOIN usuarios u ON u.id = m.user_id
@@ -161,6 +168,7 @@ function crearSalonWorkersController(deps = {}) {
           user_id: Number(row.user_id),
           nombre: row.nombre || 'Trabajador',
           email: row.email || null,
+          worker_type: row.worker_type || null,
           rol: row.role,
           sub_rol: subRolDe(row),
           comision_porcentaje: row.comision_porcentaje === null ? null : Number(row.comision_porcentaje),
@@ -311,7 +319,7 @@ function crearSalonWorkersController(deps = {}) {
         }
 
         const miembros = await client.query(
-          `SELECT m.user_id, COALESCE(NULLIF(u.nombre, ''), u.email) AS nombre,
+          `SELECT m.user_id, COALESCE(NULLIF(u.nombre, ''), u.email) AS nombre, u.worker_type,
                   m.role, m.sub_rol, m.comision_porcentaje, m.recibe_pagos
              FROM memberships m
              LEFT JOIN usuarios u ON u.id = m.user_id
