@@ -29,13 +29,16 @@ const { nuevaConstancia } = require('./cajaController');
 const { PLAN_CATALOG } = require('../config/saasCatalog');
 const usageMeteringService = require('../services/usageMeteringService');
 
-// Carga perezosa de ragService para no romper tests sin sus deps (NVIDIA NIM, etc.)
+// Carga perezosa de ragService (conocimiento de belleza en src/services) para no
+// romper tests sin sus deps (NVIDIA NIM, etc.). Si falla el require se avisa en
+// el log: antes el catch silencioso hacía creer que el RAG devolvía vacío.
 let _ragService = null;
 function getRagService() {
   if (!_ragService) {
     try {
-      _ragService = require('./ragService');
+      _ragService = require('../services/ragService');
     } catch (e) {
+      console.warn('⚠️ Aura: no se pudo cargar ragService:', e.message);
       _ragService = { searchBeautyKnowledge: async () => [], formatKnowledgeContext: () => '' };
     }
   }
@@ -540,6 +543,8 @@ function crearAuraSalonController(deps = {}) {
   const liquidacionesHandler = deps.getLiquidaciones || salonWorkersController.getLiquidaciones;
   const walkInHandler = deps.createWalkInBooking || salonBookingController.createWalkInBooking;
   const adelantoHandler = deps.createAdvance || salonWorkersController.createAdvance;
+  // RAG inyectable para pruebas; en producción es ragService de src/services.
+  const obtenerRag = () => deps.ragService || getRagService();
 
   /** Llama a un handler Express existente (req/res) y captura su respuesta JSON. */
   function invocarHandler(handler, req) {
@@ -890,13 +895,13 @@ function crearAuraSalonController(deps = {}) {
           let ragFuente = null;
           let ragChunks = [];
           try {
-            const ragRes = await getRagService().searchBeautyKnowledge(pregunta, {
+            const ragRes = await obtenerRag().searchBeautyKnowledge(pregunta, {
               tenantId: ctx.tenant_id || 'default',
               topK: 3,
             });
             if (ragRes && ragRes.length > 0) {
               ragChunks = ragRes;
-              ragTexto = getRagService().formatKnowledgeContext(ragRes);
+              ragTexto = obtenerRag().formatKnowledgeContext(ragRes);
               ragFuente = 'Conocimiento de belleza (RAG)';
             }
           } catch (e) {

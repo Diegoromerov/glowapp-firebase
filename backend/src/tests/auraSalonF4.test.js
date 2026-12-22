@@ -50,6 +50,10 @@ function controlador(client, extra = {}) {
   return crearAuraSalonController({
     runAsSystem: async (fn) => fn(client),
     getLiquidaciones: async () => ({ success: true }),
+    ragService: {
+      searchBeautyKnowledge: async () => [],
+      formatKnowledgeContext: () => '',
+    },
     ...extra,
   });
 }
@@ -213,5 +217,88 @@ describe('Aura F4 — inventario, clientes, plan y sugerencias por rol', () => {
       res
     );
     expect(res.body.frecuentes.map((f) => f.pregunta)).toEqual(['¿Qué citas hay hoy?', '¿Qué citas hay mañana?']);
+  });
+});
+
+// ── RAG: conocimiento de belleza cuando la intención no es operativa ────────
+
+describe('Aura — fallback RAG (conocimiento de belleza)', () => {
+  const chunk = {
+    title: 'Ácido Hialurónico hidrolizado y la respuesta pro-inflamatoria',
+    similarity: 0.82,
+    content: 'Texto del chunk',
+  };
+
+  test('pregunta de conocimiento: usa el RAG y devuelve fuente y chunk citado', async () => {
+    const client = clienteFalso([[RE_CTX, CTX]]);
+    let llamada = null;
+    const rag = {
+      searchBeautyKnowledge: async (q, opts) => { llamada = { q, opts }; return [chunk]; },
+      formatKnowledgeContext: () => 'Según la literatura: el ácido hialurónico puede irritar pieles dañadas.',
+    };
+    const res = resMock();
+    await controlador(client, { ragService: rag }).askAura(
+      reqMock({ body: { question: '¿qué contraindicaciones tiene el ácido hialurónico?' } }),
+      res
+    );
+
+    expect(res.body.intent).toBe('conocimiento_belleza');
+    expect(res.body.fuente).toBe('Conocimiento de belleza (RAG)');
+    expect(res.body.texto).toContain('ácido hialurónico');
+    expect(res.body.detalle[0]).toContain('Ácido Hialurónico hidrolizado');
+    expect(res.body.detalle[0]).toContain('0.82');
+    expect(res.body.datos.chunks[0].title).toContain('Ácido Hialurónico');
+    expect(llamada.q).toBe('¿qué contraindicaciones tiene el ácido hialurónico?');
+    expect(llamada.opts.tenantId).toBe('tenant-1');
+    expect(llamada.opts.topK).toBe(3);
+
+    const insert = client.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_queries'));
+    expect(insert.params[4]).toBe('conocimiento_belleza');
+  });
+
+  test('RAG vacío: mantiene la respuesta de "no puedo responder" con sugerencias', async () => {
+    const client = clienteFalso([[RE_CTX, CTX]]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: '¿cómo preparo un soft gel?' } }),
+      res
+    );
+    expect(res.body.intent).toBe('desconocido');
+    expect(res.body.texto).toContain('Todavía no puedo responder');
+    expect(Array.isArray(res.body.sugerencias)).toBe(true);
+  });
+
+  test('si el RAG falla, la respuesta no se rompe', async () => {
+    const client = clienteFalso([[RE_CTX, CTX]]);
+    const rag = {
+      searchBeautyKnowledge: async () => { throw new Error('NVIDIA 410'); },
+      formatKnowledgeContext: () => '',
+    };
+    const res = resMock();
+    await controlador(client, { ragService: rag }).askAura(
+      reqMock({ body: { question: '¿qué es el retinol?' } }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.intent).toBe('desconocido');
+  });
+
+  test('consultas operativas no llaman al RAG', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX],
+      [/FROM caja_movimientos/, { rows: [] }],
+    ]);
+    let llamado = false;
+    const rag = {
+      searchBeautyKnowledge: async () => { llamado = true; return [chunk]; },
+      formatKnowledgeContext: () => 'no debería usarse',
+    };
+    const res = resMock();
+    await controlador(client, { ragService: rag }).askAura(
+      reqMock({ body: { question: '¿Cuánto ingresó hoy?' } }),
+      res
+    );
+    expect(res.body.intent).toBe('caja_hoy');
+    expect(llamado).toBe(false);
   });
 });
