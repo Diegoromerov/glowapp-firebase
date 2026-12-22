@@ -537,27 +537,27 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
     );
   }
 
-  Widget _buildAdelantosTab(BuildContext context, WidgetRef ref, String? businessProfileId, SalonAdvancesState advancesState, bool canManageMemberships) {
-    if (!canManageMemberships) {
-      return const Center(child: Text('Solo el propietario/administrador gestiona adelantos.', style: TextStyle(color: Color(0xFF8C7E74))));
-    }
-    if (businessProfileId == null) return const SizedBox.shrink();
+  Widget _buildAdelantosTab(BuildContext context, WidgetRef ref, String? salonId, SalonAdvancesState advancesState, bool canManageMemberships) {
+      if (!canManageMemberships) {
+        return const Center(child: Text('Solo el propietario/administrador gestiona adelantos.', style: TextStyle(color: Color(0xFF8C7E74))));
+      }
+      if (salonId == null) return const SizedBox.shrink();
 
-    return RefreshIndicator(
-      onRefresh: () => ref.read(salonAdvancesProvider.notifier).load(salonId: businessProfileId),
-      child: Column(
-        children: [
-          // Header con botón nuevo adelanto
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Adelantos (vouchers)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15))),
-                FilledButton.icon(
-                  onPressed: advancesState.isLoading ? null : () => _showCreateAdvanceDialog(context, ref, businessProfileId),
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Nuevo adelanto'),
+      return RefreshIndicator(
+        onRefresh: () => ref.read(salonAdvancesProvider.notifier).load(salonId: salonId),
+        child: Column(
+          children: [
+            // Header con botón nuevo adelanto
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text('Adelantos (vouchers)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1F1A15))),
+                  FilledButton.icon(
+                    onPressed: advancesState.isLoading ? null : () => _showCreateAdvanceDialog(context, ref, salonId),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Nuevo adelanto'),
                   style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC5A052), foregroundColor: const Color(0xFF1F1A15)),
                 ),
               ],
@@ -573,7 +573,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         itemCount: advancesState.advances.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 8),
-                        itemBuilder: (_, i) => _buildAdvanceTile(context, ref, businessProfileId, advancesState.advances[i], advancesState.isLoading),
+                        itemBuilder: (_, i) => _buildAdvanceTile(context, ref, salonId, advancesState.advances[i], advancesState.isLoading),
                       ),
           ),
         ],
@@ -581,7 +581,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
     );
   }
 
-  Widget _buildAdvanceTile(BuildContext context, WidgetRef ref, String businessProfileId, SalonWorkerAdvance advance, bool isLoading) {
+  Widget _buildAdvanceTile(BuildContext context, WidgetRef ref, String? salonId, SalonWorkerAdvance advance, bool isLoading) {
     Color estadoColor;
     IconData estadoIcon;
     switch (advance.estado) {
@@ -624,12 +624,12 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
                     title: const Text('Anular adelanto'),
                     content: Text('¿Anular el adelanto de \$${advance.monto.toStringAsFixed(0)} a ${advance.workerNombre}?'),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-                      FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Colors.red), child: const Text('Anular')),
-                    ],
-                  ));
-                  if (confirm == true && context.mounted) {
-                    await ref.read(salonAdvancesProvider.notifier).annul(salonId: businessProfileId, advanceId: advance.id);
+                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                          FilledButton(onPressed: () => Navigator.pop(ctx, true), style: FilledButton.styleFrom(backgroundColor: Colors.red), child: const Text('Anular')),
+                        ],
+                      ));
+                      if (confirm == true && context.mounted) {
+                        await ref.read(salonAdvancesProvider.notifier).annul(salonId: salonId!, advanceId: advance.id);
                     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Adelanto anulado')));
                   }
                 },
@@ -689,7 +689,11 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
     );
   }
 
-  Future<void> _showCreateAdvanceDialog(BuildContext context, WidgetRef ref, String businessProfileId) async {
+  Future<void> _showCreateAdvanceDialog(BuildContext context, WidgetRef ref, String? salonId) async {
+    if (salonId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No hay salón activo')));
+      return;
+    }
     final configState = ref.read(salonWorkersConfigProvider);
     final workers = configState.workers.where((w) => w.esTrabajador && w.recibePagos).toList();
     if (workers.isEmpty) {
@@ -751,7 +755,7 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
               Navigator.pop(ctx);
               try {
                 await ref.read(salonAdvancesProvider.notifier).create(
-                  salonId: businessProfileId,
+                  salonId: salonId!,
                   workerId: selectedWorkerId!,
                   monto: monto,
                   metodoPago: selectedMetodo,
