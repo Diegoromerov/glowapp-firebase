@@ -11,9 +11,11 @@ const { breakers } = require('./circuitBreakerService');
  * Configuración por defecto
  */
 const DEFAULT_CONFIG = {
-  // Modelo vivo por defecto (override: NVIDIA_EMBEDDING_MODEL). El valor anterior estaba
-  // retirado (EOL 2026-08-25 → HTTP 410 Gone).
-  model: process.env.NVIDIA_EMBEDDING_MODEL || 'nvidia/nemotron-3-embed-1b',
+  // Override: NVIDIA_EMBEDDING_MODEL. Se descartaron los retirados
+  // (nv-embedqa-e5-v5 EOL 2026-08-25 y nemotron-3-embed-1b EOL 2026-11-23).
+  // El proveedor por defecto real es Gemini (ver GEMINI_EMBED_CONFIG y
+  // resolverProveedor); NVIDIA solo se usa con EMBEDDING_PROVIDER=nvidia.
+  model: process.env.NVIDIA_EMBEDDING_MODEL || 'nvidia/nemotron-3.5-embed-1b',
   baseUrl: (process.env.NVIDIA_EMBED_URL || 'https://integrate.api.nvidia.com/v1').replace(/\/embeddings$/, ''),
   apiKey: process.env.NVIDIA_API_KEY,
   expectedDimension: 2048,
@@ -22,6 +24,164 @@ const DEFAULT_CONFIG = {
   baseDelayMs: 1000,
   maxDelayMs: 10000,
 };
+
+// ── Proveedor alterno: Google Gemini (gemini-embedding-001, 2048 d) ──────────
+// NVIDIA retiró nvidia/nemotron-3-embed-1b (EOL 2026-11-23 → HTTP 410) y los
+// modelos que quedan en la cuenta (nemotron-3.5-embed-1b/8b) responden
+// "DEGRADED function cannot be invoked". Gemini usa la GEMINI_API_KEY ya
+// configurada y admite outputDimensionality=2048, así que conserva la columna
+// halfvec(2048) y el índice HNSW sin DDL.
+const GEMINI_EMBED_CONFIG = {
+  baseUrl: (process.env.GEMINI_EMBED_URL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, ''),
+  model: process.env.GEMINI_EMBEDDING_MODEL || 'gemini-embedding-001',
+  expectedDimension: 2048,
+  timeout: 20000,
+  maxRetries: 3,
+  baseDelayMs: 1000,
+  maxDelayMs: 10000,
+  maxChars: 5000,
+  batchMax: 50,
+};
+
+const GEMINI_TASK_TYPE = { query: 'RETRIEVAL_QUERY', passage: 'RETRIEVAL_DOCUMENT' };
+
+function geminiApiKey(options = {}) {
+  return options.apiKey !== undefined ? options.apiKey : (process.env.GEMINI_API_KEY || '');
+}
+
+function geminiTaskType(inputType) {
+  return GEMINI_TASK_TYPE[inputType] || 'RETRIEVAL_QUERY';
+}
+
+function esReintentable(error) {
+  const status = error && error.response && error.response.status;
+  if (status) return [408, 429, 500, 502, 503, 504].includes(status);
+  return error && ['ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND'].includes(error.code);
+}
+
+/**
+ * Genera UN embedding con Gemini (embedContent).
+ * @param {string} text
+ * @param {'query'|'passage'} inputType
+ * @param {Object} options
+ * @returns {Promise<number[]>}
+ */
+async function generateGeminiEmbedding(text, inputType = 'query', options = {}) {
+  const config = { ...GEMINI_EMBED_CONFIG, ...options };
+  const apiKey = geminiApiKey(options);
+  if (!apiKey) throw new Error('GEMINI_API_KEY no configurada en variables de entorno');
+
+  const truncatedText = String(text || '').slice(0, config.maxChars);
+  const url = `${config.baseUrl}/models/${config.model}:embedContent`;
+  let lastError;
+
+  for (let attempt = 1; attempt <= config.maxRetries; attempt++) {
+    try {
+      const response = await axios.post(
+        url,
+        {
+          model: `models/${config.model}`,
+          content: { parts: [{ text: truncatedText }] },
+          taskType: geminiTaskType(inputType),
+          outputDimensionality: config.expectedDimension,
+        },
+        {
+          timeout: config.timeout,
+          headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+        }
+      );
+      const embedding = response.data && response.data.embedding && response.data.embedding.values;
+      if (!Array.isArray(embedding) || embedding.length === 0) {
+        throw new Error('Respuesta Gemini inválida: ' + JSON.stringify(response.data).slice(0, 300));
+      }
+      validateEmbeddingDimension(embedding, config.expectedDimension);
+      return embedding;
+    } catch (error) {
+      lastError = error;
+      if (!esReintentable(error) || attempt === config.maxRetries) throw error;
+      const delay = Math.min(
+        config.baseDelayMs * Math.pow(2, attempt - 1) + Math.random() * 1000,
+        config.maxDelayMs
+      );
+      console.warn(`⚠️ Gemini Embedding intento ${attempt}/${config.maxRetries} falló: ${error.message}. Reintentando en ${delay}ms...`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Genera embeddings en lote con Gemini (batchEmbedContents): hasta 50 textos
+ * por llamada. Devuelve los vectores en el mismo orden de `texts`.
+ * @param {string[]} texts
+ * @param {'query'|'passage'} inputType
+ * @param {Object} options
+ * @returns {Promise<number[][]>}
+ */
+async function generateBatchGeminiEmbeddings(texts, inputType = 'passage', options = {}) {
+  const config = { ...GEMINI_EMBED_CONFIG, ...options };
+  const apiKey = geminiApiKey(options);
+  if (!apiKey) throw new Error('GEMINI_API_KEY no configurada en variables de entorno');
+
+  const lista = Array.isArray(texts) ? texts : [];
+  const resultados = [];
+  const max = Math.max(1, Number(options.batchMax || config.batchMax || 50));
+  const delayMs = options.delayMs !== undefined ? Number(options.delayMs) : 250;
+
+  for (let i = 0; i < lista.length; i += max) {
+    const lote = lista.slice(i, i + max);
+    const url = `${config.baseUrl}/models/${config.model}:batchEmbedContents`;
+    const body = {
+      requests: lote.map((t) => ({
+        model: `models/${config.model}`,
+        content: { parts: [{ text: String(t || '').slice(0, config.maxChars) }] },
+        taskType: geminiTaskType(inputType),
+        outputDimensionality: config.expectedDimension,
+      })),
+    };
+    let ultimoError;
+    let embs = null;
+    for (let attempt = 1; attempt <= config.maxRetries; attempt++) {
+      try {
+        const response = await axios.post(url, body, {
+          timeout: config.timeout,
+          headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+        });
+        const arr = response.data && response.data.embeddings;
+        if (!Array.isArray(arr) || arr.length !== lote.length) {
+          throw new Error(`Respuesta batch inválida: ${arr ? arr.length : 0} embeddings para ${lote.length} textos`);
+        }
+        embs = arr.map((e) => e && e.values);
+        break;
+      } catch (error) {
+        ultimoError = error;
+        if (!esReintentable(error) || attempt === config.maxRetries) throw error;
+        const delay = Math.min(
+          config.baseDelayMs * Math.pow(2, attempt - 1) + Math.random() * 1000,
+          config.maxDelayMs
+        );
+        console.warn(`⚠️ Gemini batch intento ${attempt}/${config.maxRetries} falló: ${error.message}. Reintentando en ${delay}ms...`);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+    }
+    if (!embs) throw ultimoError || new Error('No se pudo generar el lote');
+    for (const emb of embs) {
+      validateEmbeddingDimension(emb, config.expectedDimension);
+      resultados.push(emb);
+    }
+    if (i + max < lista.length && delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  return resultados;
+}
+
+/** Proveedor de embeddings: opción explícita > EMBEDDING_PROVIDER > (GEMINI_API_KEY ? gemini : nvidia). */
+function resolverProveedor(options = {}) {
+  const explicito = String(options.provider || process.env.EMBEDDING_PROVIDER || '').toLowerCase();
+  if (explicito === 'gemini' || explicito === 'nvidia') return explicito;
+  return process.env.GEMINI_API_KEY ? 'gemini' : 'nvidia';
+}
 
 /**
  * Valida que el embedding tenga la dimensión esperada
@@ -133,9 +293,17 @@ async function generateNvidiaEmbedding(text, inputType = 'query', options = {}) 
  * @returns {Promise<number[]>} Vector de embedding
  */
 async function generateEmbedding(text, inputType = 'query', options = {}) {
-  // R1-R4: SIN fallback. Si NVIDIA falla (o el breaker está OPEN) el error se propaga:
+  // R1-R4: SIN fallback a vectores fabricados. Si el proveedor falla (o su
+  // breaker está OPEN) el error se propaga:
   //  - la ingesta falla el chunk afectado en lugar de guardar un vector falso;
   //  - el retrieval (ragService) degrada a búsqueda full-text.
+  // Proveedor: gemini (default si hay GEMINI_API_KEY) o nvidia (override).
+  const provider = resolverProveedor(options);
+  if (provider === 'gemini') {
+    const ejecutar = () => generateGeminiEmbedding(text, inputType, options);
+    if (breakers?.geminiEmbeddings) return breakers.geminiEmbeddings.execute(ejecutar);
+    return ejecutar();
+  }
   if (breakers?.nvidiaEmbeddings) {
     return breakers.nvidiaEmbeddings.execute(
       () => generateNvidiaEmbedding(text, inputType, options)
@@ -168,29 +336,32 @@ function generateDummyEmbedding(text) {
  * @returns {Promise<number[][]>} Array de embeddings
  */
 async function generateBatchEmbeddings(texts, inputType = 'passage', options = {}) {
-  const { 
-    batchSize = 10, 
+  const provider = resolverProveedor(options);
+  if (provider === 'gemini') {
+    // batchEmbedContents: un solo request por lote (mucho más rápido y con
+    // menos riesgo de 429 que N llamadas individuales).
+    return generateBatchGeminiEmbeddings(texts, inputType, options);
+  }
+  const {
+    batchSize = 10,
     delayMs = 100, // 10 chunks/seg = 100ms entre cada
-    concurrency = 1 
   } = options;
-  
+
   const results = [];
-  
+
   for (let i = 0; i < texts.length; i += batchSize) {
     const batch = texts.slice(i, i + batchSize);
-    
-    // Procesar lote con concurrencia limitada
+
     const batchPromises = batch.map(text => generateEmbedding(text, inputType, options));
     const batchResults = await Promise.all(batchPromises);
-    
+
     results.push(...batchResults);
-    
-    // Rate limiting entre lotes
+
     if (i + batchSize < texts.length) {
       await new Promise(resolve => setTimeout(resolve, delayMs));
     }
   }
-  
+
   return results;
 }
 
@@ -210,9 +381,13 @@ async function checkNvidiaAvailability() {
 module.exports = {
   generateEmbedding,
   generateNvidiaEmbedding,
+  generateGeminiEmbedding,
   generateBatchEmbeddings,
+  generateBatchGeminiEmbeddings,
   generateDummyEmbedding,
   validateEmbeddingDimension,
   checkNvidiaAvailability,
+  resolverProveedor,
   DEFAULT_CONFIG,
+  GEMINI_EMBED_CONFIG,
 };

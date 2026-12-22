@@ -77,6 +77,10 @@ const breakers = {
   // si NVIDIA falla, el error se propaga y el retrieval degrada a full-text
   // (ragService) en lugar de buscar con un vector sin valor semántico.
   nvidiaEmbeddings: new CircuitBreaker('NVIDIA Embeddings'),
+  // Proveedor vigente de embeddings: Google Gemini (gemini-embedding-001, 2048 d).
+  // Reemplaza a NVIDIA, cuyo modelo vigente en la cuenta (nemotron-3-embed-1b)
+  // quedó EOL el 2026-11-23 y los nemotron-3.5 responden DEGRADED.
+  geminiEmbeddings: new CircuitBreaker('Gemini Embeddings'),
 };
 
 module.exports = {

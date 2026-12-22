@@ -109,24 +109,36 @@ describe('embeddingService', () => {
   describe('generateEmbedding (sin fallback dummy)', () => {
     test('sin API key propaga el error en lugar de devolver un vector fabricado', async () => {
       const originalKey = process.env.NVIDIA_API_KEY;
+      const originalGemini = process.env.GEMINI_API_KEY;
+      const originalProvider = process.env.EMBEDDING_PROVIDER;
       delete process.env.NVIDIA_API_KEY;
+      delete process.env.GEMINI_API_KEY;
+      delete process.env.EMBEDDING_PROVIDER;
 
       await expect(generateEmbedding('test'))
         .rejects.toThrow('NVIDIA_API_KEY no configurada');
 
       process.env.NVIDIA_API_KEY = originalKey;
+      if (originalGemini !== undefined) process.env.GEMINI_API_KEY = originalGemini;
+      if (originalProvider !== undefined) process.env.EMBEDDING_PROVIDER = originalProvider;
     });
 
-    test('el registro de circuit breakers incluye nvidiaEmbeddings', () => {
+    test('el registro de circuit breakers incluye nvidiaEmbeddings y geminiEmbeddings', () => {
       const { breakers } = require('../services/circuitBreakerService');
 
       expect(breakers.nvidiaEmbeddings).toBeDefined();
       expect(breakers.nvidiaEmbeddings.name).toBe('NVIDIA Embeddings');
+      expect(breakers.geminiEmbeddings).toBeDefined();
+      expect(breakers.geminiEmbeddings.name).toBe('Gemini Embeddings');
     });
 
     test('generateDummyEmbedding ya no es alcanzable desde generateEmbedding', async () => {
       const originalKey = process.env.NVIDIA_API_KEY;
+      const originalGemini = process.env.GEMINI_API_KEY;
+      const originalProvider = process.env.EMBEDDING_PROVIDER;
       delete process.env.NVIDIA_API_KEY;
+      delete process.env.GEMINI_API_KEY;
+      delete process.env.EMBEDDING_PROVIDER;
 
       // El helper sigue existiendo (y es determinista) solo para tests:
       expect(generateDummyEmbedding('texto')).toHaveLength(2048);
@@ -134,13 +146,19 @@ describe('embeddingService', () => {
       await expect(generateEmbedding('texto')).rejects.toThrow();
 
       process.env.NVIDIA_API_KEY = originalKey;
+      if (originalGemini !== undefined) process.env.GEMINI_API_KEY = originalGemini;
+      if (originalProvider !== undefined) process.env.EMBEDDING_PROVIDER = originalProvider;
     });
   });
   
   describe('generateBatchEmbeddings', () => {
     test('propaga el fallo del lote cuando no hay API key (no rellena con dummy)', async () => {
       const originalKey = process.env.NVIDIA_API_KEY;
+      const originalGemini = process.env.GEMINI_API_KEY;
+      const originalProvider = process.env.EMBEDDING_PROVIDER;
       delete process.env.NVIDIA_API_KEY;
+      delete process.env.GEMINI_API_KEY;
+      delete process.env.EMBEDDING_PROVIDER;
 
       await expect(
         generateBatchEmbeddings(['texto 1', 'texto 2', 'texto 3'], 'passage', {
@@ -150,6 +168,8 @@ describe('embeddingService', () => {
       ).rejects.toThrow('NVIDIA_API_KEY no configurada');
 
       process.env.NVIDIA_API_KEY = originalKey;
+      if (originalGemini !== undefined) process.env.GEMINI_API_KEY = originalGemini;
+      if (originalProvider !== undefined) process.env.EMBEDDING_PROVIDER = originalProvider;
     });
   });
   
