@@ -737,7 +737,7 @@ class SalonAdvancesNotifier extends StateNotifier<SalonAdvancesState> {
   }) async {
     state = state.copyWith(isLoading: true);
     try {
-      await ApiService.createSalonWorkerAdvance(
+      final response = await ApiService.createSalonWorkerAdvance(
         salonId: salonId,
         workerId: workerId,
         monto: monto,
@@ -745,6 +745,17 @@ class SalonAdvancesNotifier extends StateNotifier<SalonAdvancesState> {
         descripcion: descripcion,
         idempotencyKey: idempotencyKey,
       );
+      // Inmediatamente agregar el adelanto creado al estado local para visibilidad instantánea
+      final newAdvanceData = response['advance'] as Map<String, dynamic>?;
+      if (newAdvanceData != null) {
+        final newAdvance = SalonWorkerAdvance.fromJson(newAdvanceData);
+        state = state.copyWith(
+          advances: [newAdvance, ...state.advances],
+          isLoading: false,
+          clearError: true,
+        );
+      }
+      // Luego sincronizar con el servidor en segundo plano
       await load(salonId: salonId);
     } catch (e, st) {
       state = state.copyWith(isLoading: false, error: e);
