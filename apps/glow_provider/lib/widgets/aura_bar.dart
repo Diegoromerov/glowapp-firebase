@@ -156,7 +156,7 @@ class _AuraSheetState extends State<AuraSheet> {
   Future<void> _initTts() async {
     try {
       await _tts.setLanguage('es-CO');
-      await _tts.setSpeechRate(0.52);
+      await _tts.setSpeechRate(0.5);
       await _tts.setPitch(1.0);
       await _tts.setVolume(1.0);
       await _tts.awaitSpeakCompletion(false);
@@ -169,9 +169,93 @@ class _AuraSheetState extends State<AuraSheet> {
       _tts.setErrorHandler((dynamic _) {
         if (mounted) setState(() => _hablando = false);
       });
+      // Voz preferida: femenina y de español latinoamericano (no de España).
+      await _elegirVozLatinaFemenina();
       if (mounted) setState(() => _ttsListo = true);
     } catch (_) {
       // Sin TTS disponible: Aura responde sólo en texto.
+    }
+  }
+
+  /// Busca en las voces del dispositivo la mejor para Aura: español de
+  /// Latinoamérica primero (Colombia, 419, México/EE.UU., resto de LatAm) y,
+  /// dentro de esas, una voz femenina. España queda como último recurso.
+  Future<void> _elegirVozLatinaFemenina() async {
+    const preferidosLatam = [
+      'es-co', 'es-419', 'es-mx', 'es-us', 'es-ar', 'es-cl', 'es-pe', 'es-ve',
+      'es-ec', 'es-cr', 'es-pa', 'es-do', 'es-pr', 'es-gt', 'es-hn', 'es-sv',
+      'es-ni', 'es-bo', 'es-py', 'es-uy', 'es-cu',
+    ];
+    const nombresFemeninos = [
+      'paulina', 'mónica', 'monica', 'luciana', 'valentina', 'camila',
+      'sofía', 'sofia', 'mariana', 'isabela', 'isabella', 'daniela',
+      'carolina', 'verónica', 'veronica', 'helena', 'laura', 'karen',
+      'angélica', 'angelica', 'paula', 'elena', 'lucía', 'lucia', 'ximena',
+      'renata', 'alejandra', 'andrea', 'gabriela', 'fernanda', 'jimena',
+      'sabina', 'matilde', 'catalina', 'beatriz', 'clara', 'irene',
+    ];
+
+    int puntuar(Map<String, dynamic> v) {
+      final locale =
+          (v['locale'] ?? '').toString().toLowerCase().replaceAll('_', '-');
+      final name = (v['name'] ?? '').toString().toLowerCase();
+      if (!locale.startsWith('es')) return -1;
+      int s = 0;
+      if (locale.startsWith('es-co')) {
+        s += 100;
+      } else if (locale.startsWith('es-419')) {
+        s += 95;
+      } else if (locale.startsWith('es-mx') || locale.startsWith('es-us')) {
+        s += 90;
+      } else if (preferidosLatam.any((l) => locale.startsWith(l))) {
+        s += 70;
+      } else if (locale.startsWith('es-es')) {
+        s += 10; // España: último recurso
+      } else {
+        s += 40;
+      }
+      if (nombresFemeninos.any((n) => name.contains(n))) s += 50;
+      if (name.contains('female') || name.contains('femenin')) s += 45;
+      if (name.contains('male') || name.contains('masculin') || name.contains('hombre')) {
+        s -= 25;
+      }
+      // Preferir la voz instalada (local, sin red) a la que requiere internet.
+      if (name.contains('local')) s += 3;
+      return s;
+    }
+
+    try {
+      var crudas = await _tts.getVoices;
+      // En web la lista de voces puede llegar vacía la primera vez
+      // (speechSynthesis carga las voces de forma asíncrona): reintentar.
+      for (var intento = 0; intento < 3; intento++) {
+        if (crudas is List && crudas.isNotEmpty) break;
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        crudas = await _tts.getVoices;
+      }
+      final voces = <Map<String, dynamic>>[];
+      if (crudas is List) {
+        for (final v in crudas) {
+          if (v is Map) voces.add(Map<String, dynamic>.from(v));
+        }
+      }
+      Map<String, dynamic>? mejor;
+      var mejorPuntaje = -1;
+      for (final v in voces) {
+        final p = puntuar(v);
+        if (p > mejorPuntaje) {
+          mejorPuntaje = p;
+          mejor = v;
+        }
+      }
+      if (mejor != null && mejorPuntaje > 0) {
+        await _tts.setVoice({
+          'name': '${mejor['name'] ?? ''}',
+          'locale': '${mejor['locale'] ?? 'es-CO'}',
+        });
+      }
+    } catch (_) {
+      // Sin catálogo de voces: queda el idioma es-CO por defecto.
     }
   }
 
