@@ -1089,13 +1089,24 @@ class _WalkInBookingDialogState extends State<_WalkInBookingDialog> {
           onPressed: (_guardando || _cargando || _error != null)
               ? null
               : _guardar,
-          child: _guardando
-              ? const SizedBox(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_guardando) ...[
+                const SizedBox(
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(_cobrarAhora ? 'Registrar y cobrar' : 'Registrar'),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Text(
+                _guardando
+                    ? 'Registrando…'
+                    : (_cobrarAhora ? 'Registrar y cobrar' : 'Registrar'),
+              ),
+            ],
+          ),
         ),
       ],
     );
