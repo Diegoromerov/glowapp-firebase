@@ -538,6 +538,102 @@ describe('Aura F3 — propuestas de acciones (ask)', () => {
     expect(res.body.intent).toBe('caja_hoy');
     expect(res.body.propuesta).toBeUndefined();
   });
+
+  // ── Agendar cita desde la barra (acción agendar_cita) ───────────────────
+  function fechaColombiaRelativa(dias) {
+    const co = new Date(Date.now() - 5 * 3600 * 1000);
+    return new Date(Date.UTC(co.getUTCFullYear(), co.getUTCMonth(), co.getUTCDate() + dias)).toISOString().slice(0, 10);
+  }
+  const SVC_ROWS = [
+    { id: '3743689b-cd85-461e-9caa-9f9a1d56b0dd', name: 'Manicure tradicional', price: '36000.00', duration_minutes: 35 },
+    { id: 'ea60b2ce-0eef-45fc-96aa-365fe1bfc8ca', name: 'Soft Gel (sistema press-on en gel)', price: '80000.00', duration_minutes: 120 },
+  ];
+  const WORKER_ROWS = [{ user_id: 64, nombre: 'Sonia Herrera' }, { user_id: 152, nombre: 'Adrian Romero' }];
+
+  test('agendar cita: frase natural → propuesta con fecha y hora Colombia convertidas a UTC', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: WORKER_ROWS }],
+      [RE_SERVICES, { rows: SVC_ROWS }],
+      [RE_INSERT_ACTION, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'Agenda una cita de Manicure tradicional con Sonia mañana a las 10:00 a nombre de Laura' } }),
+      res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.intent).toBe('accion_agendar_cita');
+    expect(res.body.propuesta).toMatchObject({ accion: 'agendar_cita', titulo: 'Agendar cita', estado: 'PROPUESTA' });
+    const fecha = fechaColombiaRelativa(1);
+    expect(res.body.propuesta.parametros).toMatchObject({
+      provider_id: 64,
+      professional_nombre: 'Sonia Herrera',
+      service_ids: ['3743689b-cd85-461e-9caa-9f9a1d56b0dd'],
+      service_nombre: 'Manicure tradicional',
+      precio: 36000,
+      fecha,
+      hora: '10:00',
+      scheduled_at: `${fecha}T15:00:00.000Z`,
+      client_name: 'Laura',
+    });
+    expect(res.body.propuesta.resumen.join(' ')).toContain(`${fecha} 10:00`);
+    expect(res.body.propuesta.resumen).toContain('Cliente: Laura');
+    const ins = client.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_actions'));
+    expect(ins).toBeTruthy();
+    expect(ins.params[4]).toBe('agendar_cita');
+  });
+
+  test('agendar cita: "pasado mañana a las 3 de la tarde" → 15:00 hora Colombia', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: WORKER_ROWS }],
+      [RE_SERVICES, { rows: SVC_ROWS }],
+      [RE_INSERT_ACTION, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'agenda una cita de Soft Gel con Sonia pasado mañana a las 3 de la tarde' } }),
+      res
+    );
+    expect(res.body.intent).toBe('accion_agendar_cita');
+    const fecha = fechaColombiaRelativa(2);
+    expect(res.body.propuesta.parametros).toMatchObject({
+      fecha,
+      hora: '15:00',
+      scheduled_at: `${fecha}T20:00:00.000Z`,
+    });
+  });
+
+  test('agendar cita: si falta la fecha pide la fecha sin crear propuesta', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: WORKER_ROWS }],
+      [RE_SERVICES, { rows: SVC_ROWS }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'agenda una cita de Manicure tradicional con Sonia a las 10:00' } }),
+      res
+    );
+    expect(res.body.intent).toBe('accion_incompleta');
+    expect(res.body.texto).toContain('¿Para qué fecha es la cita?');
+    expect(client.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_actions'))).toBeFalsy();
+  });
+
+  test('agendar cita: una consulta de agenda no dispara la acción', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [/FROM bookings b/, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: '¿Qué citas hay programadas para mañana?' } }),
+      res
+    );
+    expect(res.body.intent).toBe('agenda_manana');
+    expect(res.body.propuesta).toBeUndefined();
+  });
 });
 
 describe('Aura F3 — confirmación (confirmAura)', () => {

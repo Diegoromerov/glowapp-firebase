@@ -131,12 +131,17 @@ describe('Aura Co-Pilot · propose_salon_action', () => {
   });
 
   test('agendar_cita: valida y crea la propuesta con fecha/hora convertidas a UTC', async () => {
+    const manana = new Date(Date.UTC(
+      new Date(Date.now() - 5 * 3600 * 1000).getUTCFullYear(),
+      new Date(Date.now() - 5 * 3600 * 1000).getUTCMonth(),
+      new Date(Date.now() - 5 * 3600 * 1000).getUTCDate() + 1,
+    )).toISOString().slice(0, 10);
     const r = await executeAuraTool('propose_salon_action', {
       action: 'agendar_cita',
       parameters: {
         worker_name: 'Sonia',
         service_name: 'Manicure tradicional',
-        fecha: '2026-12-23',
+        fecha: manana,
         hora: '14:00',
         client_name: 'Laura Gómez',
       },
@@ -144,7 +149,7 @@ describe('Aura Co-Pilot · propose_salon_action', () => {
 
     expect(r.status).toBe('propuesta');
     expect(r.token).toBeTruthy();
-    expect(r.resumen.join(' ')).toContain('2026-12-23 14:00');
+    expect(r.resumen.join(' ')).toContain(`${manana} 14:00`);
     expect(r.resumen.join(' ')).toContain('Sonia Herrera');
     expect(r.instrucciones).toContain(`[[AURA_PROPUESTA:${r.token}]]`);
 
@@ -154,9 +159,9 @@ describe('Aura Co-Pilot · propose_salon_action', () => {
     expect(pars).toMatchObject({
       provider_id: 64,
       service_nombre: 'Manicure tradicional',
-      fecha: '2026-12-23',
+      fecha: manana,
       hora: '14:00',
-      scheduled_at: '2026-12-23T19:00:00.000Z',
+      scheduled_at: `${manana}T19:00:00.000Z`,
       client_name: 'Laura Gómez',
     });
   });
@@ -194,5 +199,28 @@ describe('Aura Co-Pilot · propose_salon_action', () => {
     expect(dt.toISOString()).toBe('2026-12-23T19:00:00.000Z');
     expect(salonAction.fechaHoraColombiaAIso('23/12/2026', '14:00')).toBeNull();
     expect(salonAction.fechaHoraColombiaAIso('2026-12-23', '25:99')).toBeNull();
+  });
+
+  test('agendar_cita con campos planos (action + worker_name/fecha/hora al mismo nivel)', async () => {
+    const r = await executeAuraTool('propose_salon_action', {
+      action: 'agendar_cita',
+      worker_name: 'Sonia',
+      service_name: 'Manicure tradicional',
+      fecha: '2026-12-26',
+      hora: '10:00',
+      client_name: 'Laura',
+    }, 152, 'SALON', 'salon-21');
+
+    expect(r.status).toBe('propuesta');
+    expect(r.resumen.join(' ')).toContain('2026-12-26 10:00');
+    expect(r.resumen.join(' ')).toContain('Laura');
+    const ins = fakePg.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_actions'));
+    const pars = JSON.parse(ins.params[5]);
+    expect(pars).toMatchObject({
+      provider_id: 64,
+      service_nombre: 'Manicure tradicional',
+      scheduled_at: '2026-12-26T15:00:00.000Z',
+      client_name: 'Laura',
+    });
   });
 });

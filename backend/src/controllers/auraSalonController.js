@@ -160,13 +160,15 @@ function detectarConcepto(q) {
   return 'OTRO';
 }
 
-/** ¿La frase pide una acción de escritura? → 'adelanto' | 'walk_in' | 'caja' | null */
+/** ¿La frase pide una acción de escritura? → 'agendar_cita' | 'adelanto' | 'walk_in' | 'caja' | null */
 function detectarAccion(q, original) {
   const verbos = /\b(registra|registrar|anota|anotar|agrega|agregar|crea|crear|dale|da|pon|poner|carga|cargar|apunta|apuntar|mete|meter|haz|hacer|guarda|guardar)\b/;
   const consulta = /^(cuanto|cuantos|cuantas|que|como|quien|cual|muestra|muestrame|dime|lista|listar|hay|tengo|tenemos|debo)\b/.test(q);
   const monto = extraerMonto(original);
   if (/\b(adelanto|vale|vales)\b/.test(q) && monto && !consulta) return 'adelanto';
   if (/\b(sin cita|walk ?in|walkin|mostrador)\b/.test(q) && !consulta) return 'walk_in';
+  const agendaVerbo = /\b(agenda|agendar|agendame|programa|programar|programame|reserva|reservar|reservame|saca|sacame|pon|ponme|crea|crear)\b/;
+  if (/\b(citas?|turnos?)\b/.test(q) && agendaVerbo.test(q) && !/\bsin cita\b/.test(q) && !consulta) return 'agendar_cita';
   if (/\b(caja|ingreso|gasto|egreso)\b/.test(q) && verbos.test(q) && monto) return 'caja';
   return null;
 }
@@ -319,10 +321,156 @@ async function armarWalkIn(client, ctx, salonId, q, pregunta) {
   };
 }
 
+// ── Agendar cita desde Aura (F3, acción 'agendar_cita') ──────────────────────
+
+const MESES_ES = {
+  enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5,
+  julio: 6, agosto: 7, septiembre: 8, setiembre: 8, octubre: 9, noviembre: 10, diciembre: 11,
+};
+
+function sumarDiasCita(y, m, d, n) {
+  const dt = new Date(Date.UTC(y, m, d + n));
+  return { y: dt.getUTCFullYear(), m: dt.getUTCMonth(), d: dt.getUTCDate() };
+}
+
+function ymdCita(y, m, d) {
+  return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+/** Fecha de la frase: hoy, mañana, pasado mañana, "26 de diciembre", 26/12, 2026-12-26. */
+function extraerFechaCita(texto) {
+  const t = normalizar(texto || '');
+  const hoy = partesColombia();
+  const sinHora = t.replace(/\bde la (manana|tarde|noche)\b/g, ' ');
+  let m = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(t);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = /\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/.exec(t);
+  if (m) {
+    const d = Number(m[1]);
+    const mo = Number(m[2]);
+    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) {
+      let y = m[3] ? Number(m[3]) : hoy.y;
+      if (y < 100) y += 2000;
+      const valida = new Date(Date.UTC(y, mo - 1, d));
+      if (valida.getUTCDate() !== d) return null;
+      if (!m[3] && (mo - 1 < hoy.m || (mo - 1 === hoy.m && d < hoy.d))) y += 1;
+      return ymdCita(y, mo - 1, d);
+    }
+  }
+  m = /\b(\d{1,2})\s+de\s+([a-z]+)\b/.exec(t);
+  if (m) {
+    const dia = Number(m[1]);
+    const mes = MESES_ES[m[2]];
+    if (mes !== undefined && dia >= 1 && dia <= 31) {
+      const valida = new Date(Date.UTC(hoy.y, mes, dia));
+      if (valida.getUTCDate() !== dia) return null;
+      let y = hoy.y;
+      if (mes < hoy.m || (mes === hoy.m && dia < hoy.d)) y += 1;
+      return ymdCita(y, mes, dia);
+    }
+  }
+  if (/\bpasado manana\b/.test(sinHora)) {
+    const x = sumarDiasCita(hoy.y, hoy.m, hoy.d, 2);
+    return ymdCita(x.y, x.m, x.d);
+  }
+  if (/\bmanana\b/.test(sinHora)) {
+    const x = sumarDiasCita(hoy.y, hoy.m, hoy.d, 1);
+    return ymdCita(x.y, x.m, x.d);
+  }
+  if (/\bhoy\b/.test(sinHora)) return ymdCita(hoy.y, hoy.m, hoy.d);
+  return null;
+}
+
+/** Hora de la frase: "10:00", "a las 10", "10 am", "3 de la tarde", "2:30 pm". */
+function extraerHoraCita(texto) {
+  const t = normalizar(texto || '');
+  const armar = (h, mm, sufijo) => {
+    let hh = Number(h);
+    const mi = Number(mm || 0);
+    if (!Number.isFinite(hh) || hh < 0 || hh > 23 || !Number.isFinite(mi) || mi < 0 || mi > 59) return null;
+    const suf = String(sufijo || '').toLowerCase();
+    if (suf === 'pm' || suf === 'tarde' || suf === 'noche') {
+      if (hh < 12) hh += 12;
+    } else if (suf === 'am' || suf === 'manana') {
+      if (hh === 12) hh = 0;
+    }
+    if (hh > 23) return null;
+    return `${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+  };
+  let m = /\b(\d{1,2})[:.](\d{2})\s*(am|pm)?\b/.exec(t);
+  if (m) return armar(m[1], m[2], m[3]);
+  m = /\b(\d{1,2})\s*(am|pm)\b/.exec(t);
+  if (m) return armar(m[1], 0, m[2]);
+  m = /\b(\d{1,2})\s*(?:de la|del)\s*(manana|tarde|noche)\b/.exec(t);
+  if (m) return armar(m[1], 0, m[2]);
+  m = /\ba las\s+(\d{1,2})\b/.exec(t);
+  if (m) return armar(m[1], 0, null);
+  return null;
+}
+
+async function armarCita(client, ctx, salonId, q, pregunta) {
+  const workers = await trabajadoresDelSalon(client, ctx);
+  const worker = buscarPorNombre(workers, 'nombre', q);
+  const svcRes = await client.query(
+    `SELECT id, name, price, duration_minutes
+       FROM services
+      WHERE is_active = true
+        AND (salon_id = $1 OR (salon_id IS NULL AND business_profile_id = $2))`,
+    [salonId, ctx.business_profile_id]
+  );
+  const servicio = buscarPorNombre(svcRes.rows || [], 'name', q);
+  const fecha = extraerFechaCita(pregunta);
+  const hora = extraerHoraCita(pregunta);
+  if (!worker && !servicio) {
+    return { falta: 'Dime el profesional y el servicio, por ejemplo: "agenda una cita de manicure tradicional con Sonia el 26 de diciembre a las 10:00".' };
+  }
+  if (!worker) return { falta: '¿Con qué profesional es la cita? Dime su nombre como está en Mi Equipo.' };
+  if (!servicio) return { falta: '¿Qué servicio es? Dime su nombre como está en el catálogo.' };
+  if (!fecha) return { falta: '¿Para qué fecha es la cita? Por ejemplo: 26 de diciembre.' };
+  if (!hora) return { falta: '¿A qué hora es la cita? Por ejemplo: a las 10:00.' };
+  const dt = new Date(`${fecha}T${hora}:00.000-05:00`);
+  if (Number.isNaN(dt.getTime())) return { falta: 'La fecha u hora no son válidas.' };
+  if (dt.getTime() <= Date.now()) return { falta: 'La cita debe ser en una fecha y hora futuras (hora Colombia).' };
+  const precio = Number(servicio.price) || 0;
+  let cliente = null;
+  const cm = /\ba nombre de\s+([^,.;]+)/i.exec(String(pregunta || ''));
+  if (cm && cm[1]) cliente = cm[1].trim().slice(0, 80);
+  const parametros = {
+    provider_id: Number(worker.user_id),
+    professional_nombre: worker.nombre,
+    service_ids: [servicio.id],
+    service_nombre: servicio.name,
+    precio,
+    duracion_minutos: Number(servicio.duration_minutes) || null,
+    scheduled_at: dt.toISOString(),
+    fecha,
+    hora,
+    client_name: cliente,
+    client_phone: null,
+    notes: null,
+  };
+  return {
+    texto: `Voy a agendar la cita de ${servicio.name} con ${worker.nombre} para el ${fecha} a las ${hora}${cliente ? ` a nombre de ${cliente}` : ''}. Revisa y confirma.`,
+    propuesta: {
+      accion: 'agendar_cita',
+      titulo: 'Agendar cita',
+      resumen: [
+        `Fecha: ${fecha} ${hora} (hora Colombia)`,
+        `Servicio: ${servicio.name}`,
+        `Profesional: ${worker.nombre}`,
+        `Precio: ${cop(precio)}`,
+        ...(cliente ? [`Cliente: ${cliente}`] : []),
+      ],
+      parametros,
+    },
+  };
+}
+
 async function armarPropuesta(accion, client, ctx, salonId, q, pregunta) {
   if (accion === 'caja') return armarCajaAccion(q, pregunta);
   if (accion === 'adelanto') return armarAdelanto(client, ctx, q, pregunta);
   if (accion === 'walk_in') return armarWalkIn(client, ctx, salonId, q, pregunta);
+  if (accion === 'agendar_cita') return armarCita(client, ctx, salonId, q, pregunta);
   return { falta: 'No entendí la acción.' };
 }
 

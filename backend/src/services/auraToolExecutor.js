@@ -359,17 +359,27 @@ const AURA_TOOLS_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'propose_salon_action',
-      description: 'Propone una acción de escritura sobre el salón para que el usuario la confirme (NO se ejecuta hasta confirmar). Acciones: agendar_cita (crear una cita: requiere worker_name/professional nombre o worker_user_id, service_name, fecha YYYY-MM-DD, hora HH:MM en hora Colombia, cliente opcional), caja_movimiento (tipo INGRESO|GASTO, concepto, monto, metodo_pago, descripcion), adelanto (worker_name, monto, metodo_pago, descripcion), walk_in (servicio sin cita: worker_name, service_name, metodo_pago).',
+      description: 'Propone una acción de escritura sobre el salón para que el usuario la confirme (NO se ejecuta hasta confirmar). Pasa los campos PLANOS al mismo nivel que action (NO uses un objeto parameters). agendar_cita: action="agendar_cita", worker_name (ej. "Sonia"), service_name (ej. "Manicure tradicional"), fecha ("YYYY-MM-DD"), hora ("HH:MM" hora Colombia), client_name opcional. caja_movimiento: action="caja_movimiento", tipo ("INGRESO"|"GASTO"), concepto, monto, metodo_pago, descripcion opcional. adelanto: action="adelanto", worker_name, monto, metodo_pago. walk_in: action="walk_in", worker_name, service_name, metodo_pago.',
       parameters: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['agendar_cita', 'caja_movimiento', 'adelanto', 'walk_in'] },
-          parameters: {
-            type: 'object',
-            description: 'Parámetros según la acción. agendar_cita: {worker_name, service_name, fecha:"YYYY-MM-DD", hora:"HH:MM", client_name?, client_phone?, notes?}; caja_movimiento: {tipo:"INGRESO"|"GASTO", concepto, monto, metodo_pago, descripcion?}; adelanto: {worker_name, monto, metodo_pago, descripcion?}; walk_in: {worker_name, service_name, metodo_pago}.'
-          }
+          worker_name: { type: 'string', description: 'Nombre del profesional o trabajador (ej. "Sonia").' },
+          worker_user_id: { type: 'number', description: 'ID del trabajador si se conoce (opcional).' },
+          service_name: { type: 'string', description: 'Nombre exacto del servicio del catálogo (ej. "Manicure tradicional").' },
+          service_id: { type: 'string', description: 'ID del servicio si se conoce (opcional).' },
+          fecha: { type: 'string', description: 'Fecha de la cita en formato YYYY-MM-DD (hora Colombia). Solo agendar_cita.' },
+          hora: { type: 'string', description: 'Hora de la cita en formato HH:MM de 24 horas (hora Colombia). Solo agendar_cita.' },
+          client_name: { type: 'string', description: 'Nombre del cliente (opcional).' },
+          client_phone: { type: 'string', description: 'Teléfono del cliente (opcional).' },
+          notes: { type: 'string', description: 'Notas de la cita (opcional).' },
+          tipo: { type: 'string', enum: ['INGRESO', 'GASTO'], description: 'Solo caja_movimiento: tipo de movimiento.' },
+          concepto: { type: 'string', description: 'Concepto de caja (SERVICIO, PRODUCTO, INSUMO, OTRO...).' },
+          monto: { type: 'number', description: 'Monto en pesos colombianos.' },
+          metodo_pago: { type: 'string', enum: ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'NEQUI', 'DAVIPLATA'] },
+          descripcion: { type: 'string', description: 'Descripción para caja o adelanto (opcional).' }
         },
-        required: ['action', 'parameters']
+        required: ['action']
       }
     }
   }
@@ -895,11 +905,23 @@ async function executeAuraTool(toolName, args, userId, userRole = 'provider', te
           const ctx = await salonData.contextoSalon(client, { businessProfileId: tenantId, userId });
           if (!ctx) return { status: 'not_found', message: 'No encontré un salón activo para tu usuario.' };
           if (!ctx.membership) return { status: 'forbidden', message: 'Tu usuario no tiene una membresía activa en este salón.' };
+          // Acepta parámetros planos (esquema actual del tool) o el objeto
+          // `parameters` (compatibilidad con versiones anteriores). DeepSeek no
+          // llamaba bien el tool con el objeto anidado y respondía texto plano.
+          const planos = {};
+          for (const k of [
+            'worker_name', 'worker_user_id', 'worker_id', 'provider_id', 'service_name', 'service_id',
+            'fecha', 'hora', 'client_name', 'client_phone', 'notes', 'tipo', 'concepto', 'monto',
+            'metodo_pago', 'descripcion',
+          ]) {
+            if (args[k] !== undefined && args[k] !== null && args[k] !== '') planos[k] = args[k];
+          }
+          const parametros = { ...(args.parameters || args.parametros || {}), ...planos };
           const prop = await salonAction.proponerAccion(client, ctx, {
             userId: ctx.userId,
             subRol: ctx.subRol,
             accion: args.action || args.accion,
-            parametros: args.parameters || args.parametros || {},
+            parametros,
           });
           if (prop.error) return { status: 'error', message: prop.error };
           return {
