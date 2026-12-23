@@ -624,66 +624,59 @@ Fecha y hora actual en Colombia (UTC-5), úsala para interpretar "hoy", "mañana
           'Content-Type': 'application/json'
         };
 
-        let response;
-        
-        // Usar circuit breaker para DeepSeek
-        if (breakers?.deepseek) {
+        // ── 5a. Ciclo de Tool Calling (hasta 4 rondas) ───────────────────────
+        // Antes se hacía UNA ronda de herramientas y la "síntesis final" se pedía
+        // SIN tools: si el modelo necesitaba una segunda herramienta (p. ej. leer
+        // workers y luego proponer la cita) escribía la llamada como texto plano.
+        const MAX_RONDAS_HERRAMIENTAS = 4;
+        const chatMessages = sanitizedMessages.slice();
+
+        const llamarDeepSeek = async (msgs) => {
+          const body = {
+            model: DEEPSEEK_MODEL,
+            messages: msgs,
+            tools: AURA_TOOLS_DEFINITIONS,
+            tool_choice: 'auto',
+            temperature: 0.7,
+            max_tokens: 1000
+          };
+          const llamar = async () => axios.post(DEEPSEEK_BASE_URL, body, { headers: deepseekHeaders, timeout: 25000 });
           const llmStart = Date.now();
-          response = await breakers.deepseek.execute(
-            async () => {
-              return await axios.post(
-                DEEPSEEK_BASE_URL,
-                {
-                  model: DEEPSEEK_MODEL,
-                  messages: sanitizedMessages,
-                  tools: AURA_TOOLS_DEFINITIONS,
-                  tool_choice: 'auto',
-                  temperature: 0.7,
-                  max_tokens: 1000
-                },
-                { headers: deepseekHeaders, timeout: 25000 }
-              );
-            },
-            async (error) => {
+          let resp;
+          if (breakers?.deepseek) {
+            resp = await breakers.deepseek.execute(llamar, async (error) => {
               console.warn('⚠️ DeepSeek circuit breaker OPEN, ejecutando fallback a Gemini');
               throw error;
-            }
-          );
-          llmLatencyMs = Date.now() - llmStart;
+            });
+          } else {
+            resp = await llamar();
+          }
+          llmLatencyMs += Date.now() - llmStart;
+          return resp;
+        };
+
+        for (let ronda = 1; ronda <= MAX_RONDAS_HERRAMIENTAS; ronda++) {
+          const response = await llamarDeepSeek(chatMessages);
           llmUsed = 'deepseek';
-        } else {
-          // Fallback sin circuit breaker
-          const llmStart = Date.now();
-          response = await axios.post(
-            DEEPSEEK_BASE_URL,
-            {
-              model: DEEPSEEK_MODEL,
-              messages: sanitizedMessages,
-              tools: AURA_TOOLS_DEFINITIONS,
-              tool_choice: 'auto',
-              temperature: 0.7,
-              max_tokens: 1000
-            },
-            { headers: deepseekHeaders, timeout: 25000 }
-          );
-          llmLatencyMs = Date.now() - llmStart;
-          llmUsed = 'deepseek';
-        }
+          const choiceMessage = response.data?.choices?.[0]?.message;
+          if (!choiceMessage) break;
 
-        let choiceMessage = response.data?.choices?.[0]?.message;
+          let activeToolCalls = choiceMessage?.tool_calls || [];
+          if (activeToolCalls.length === 0 && choiceMessage?.content) {
+            activeToolCalls = parseDsmlToolCalls(choiceMessage.content);
+          }
 
-        // ── 5a. Ejecutar Tool Calls si los hay (nativos o formato DSML) ────
-        let activeToolCalls = choiceMessage?.tool_calls || [];
-        if (activeToolCalls.length === 0 && choiceMessage?.content) {
-          activeToolCalls = parseDsmlToolCalls(choiceMessage.content);
-        }
+          if (activeToolCalls.length === 0) {
+            // Respuesta final del modelo (sin más herramientas por invocar)
+            if (choiceMessage.content) aiResponseText = choiceMessage.content;
+            break;
+          }
 
-        if (activeToolCalls.length > 0) {
-          messages.push({
+          chatMessages.push({
             role: 'assistant',
             content: choiceMessage.content || null,
             tool_calls: activeToolCalls.map((tc, idx) => ({
-              id: tc.id || `call_${idx}`,
+              id: tc.id || `call_${ronda}_${idx}`,
               type: 'function',
               function: tc.function
             }))
@@ -691,9 +684,14 @@ Fecha y hora actual en Colombia (UTC-5), úsala para interpretar "hoy", "mañana
 
           for (const toolCall of activeToolCalls) {
             const functionName = toolCall.function.name;
-            const functionArgs = typeof toolCall.function.arguments === 'string'
-              ? JSON.parse(toolCall.function.arguments || '{}')
-              : (toolCall.function.arguments || {});
+            let functionArgs;
+            try {
+              functionArgs = typeof toolCall.function.arguments === 'string'
+                ? JSON.parse(toolCall.function.arguments || '{}')
+                : (toolCall.function.arguments || {});
+            } catch (_) {
+              functionArgs = {};
+            }
 
             notifyUserAuraStatus(parsedUserId, { state: 'executing_tool', tool: functionName });
             console.log(`🛠️  Ejecutando herramienta: ${functionName}`);
@@ -701,7 +699,7 @@ Fecha y hora actual en Colombia (UTC-5), úsala para interpretar "hoy", "mañana
             const toolStart = Date.now();
             const toolResult = await executeAuraTool(functionName, functionArgs, parsedUserId, userRole, tenantId);
             const toolLatency = Date.now() - toolStart;
-            
+
             toolCalls.push({
               name: functionName,
               args: functionArgs,
@@ -709,60 +707,16 @@ Fecha y hora actual en Colombia (UTC-5), úsala para interpretar "hoy", "mañana
               success: true,
             });
 
-            messages.push({
+            chatMessages.push({
               role: 'tool',
-              tool_call_id: toolCall.id || `call_${toolCalls.length}`,
+              tool_call_id: toolCall.id || `call_${ronda}_${toolCalls.length}`,
               content: JSON.stringify(toolResult)
             });
           }
 
-          // ── 5b. Síntesis final tras ejecutar herramientas ─────────────
-          console.log('🔄 Sintetizando respuesta final en DeepSeek...');
-          
-          let secondResponse;
-          if (breakers?.deepseek) {
-            const llmStart = Date.now();
-            secondResponse = await breakers.deepseek.execute(
-              async () => {
-                return await axios.post(
-                  DEEPSEEK_BASE_URL,
-                  {
-                    model: DEEPSEEK_MODEL,
-                    messages,
-                    temperature: 0.7,
-                    max_tokens: 1000
-                  },
-                  { headers: deepseekHeaders, timeout: 25000 }
-                );
-              },
-              async (error) => {
-                console.warn('⚠️ DeepSeek circuit breaker OPEN en síntesis');
-                throw error;
-              }
-            );
-            llmLatencyMs += Date.now() - llmStart;
-          } else {
-            const llmStart = Date.now();
-            secondResponse = await axios.post(
-              DEEPSEEK_BASE_URL,
-              {
-                model: DEEPSEEK_MODEL,
-                messages,
-                temperature: 0.7,
-                max_tokens: 1000
-              },
-              { headers: deepseekHeaders, timeout: 25000 }
-            );
-            llmLatencyMs += Date.now() - llmStart;
+          if (ronda < MAX_RONDAS_HERRAMIENTAS) {
+            console.log('🔄 Continuando ciclo de herramientas en DeepSeek...');
           }
-
-          if (secondResponse.data?.choices?.[0]?.message?.content) {
-            aiResponseText = secondResponse.data.choices[0].message.content;
-          }
-
-        } else if (choiceMessage?.content) {
-          // Respuesta directa sin herramientas
-          aiResponseText = choiceMessage.content;
         }
 
       } catch (deepseekError) {
