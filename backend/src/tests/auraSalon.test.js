@@ -771,7 +771,7 @@ describe('Aura F3 — confirmación (confirmAura)', () => {
     const client = clienteFalso([
       [RE_SELECT_ACTION, { rows: [fila] }],
       [RE_CLAIM, { rows: [{ id: 5 }] }],
-      [/INSERT INTO usuarios \(nombre, email, auth_provider/, { rows: [] }],
+      [/INSERT INTO usuarios \(nombre, email, provider_id, auth_provider/, { rows: [] }],
       [/SELECT id FROM usuarios WHERE email/, { rows: [{ id: 777 }] }],
       [RE_CIERRE, { rows: [] }],
     ]);

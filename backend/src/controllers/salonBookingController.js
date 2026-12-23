@@ -770,8 +770,8 @@ function crearSalonBookingController(deps = {}) {
         //    los prefiere sobre el nombre del placeholder.
         const placeholderEmail = `mostrador+salon${salonId}@glowapp.local`;
         await client.query(
-          `INSERT INTO usuarios (nombre, email, auth_provider, is_active, onboarding_completo)
-           VALUES ('Cliente de mostrador', $1, 'LOCAL', true, true)
+          `INSERT INTO usuarios (nombre, email, provider_id, auth_provider, is_active, onboarding_completo)
+           VALUES ('Cliente de mostrador', $1, $1, 'LOCAL', true, true)
            ON CONFLICT (email) DO NOTHING`,
           [placeholderEmail]
         );
