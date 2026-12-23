@@ -541,7 +541,7 @@ class _AuraSheetState extends State<AuraSheet> {
     await _speech.listen(
       listenOptions: stt.SpeechListenOptions(localeId: 'es-CO'),
       onResult: (result) {
-        if (!mounted) return;
+        if (!mounted || !_escuchando) return;
         setState(() => _ctrl.text = result.recognizedWords);
       },
     );
@@ -550,6 +550,15 @@ class _AuraSheetState extends State<AuraSheet> {
   Future<void> _preguntar(String texto, {String canal = 'texto'}) async {
     final q = texto.trim();
     if (q.isEmpty || _enviando) return;
+    // Si se envía mientras el dictado sigue activo (botón enviar o Enter), hay
+    // que detener el micrófono antes de limpiar: si no, el siguiente resultado
+    // vuelve a escribir el texto en la barra.
+    if (_escuchando) {
+      try {
+        await _speech.stop();
+      } catch (_) {}
+      if (mounted) setState(() => _escuchando = false);
+    }
     _ctrl.clear();
     setState(() {
       _hilos.add({'pregunta': q, 'respuesta': null, 'error': null, 'voz': ''});

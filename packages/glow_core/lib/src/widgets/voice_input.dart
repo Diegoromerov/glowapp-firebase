@@ -97,16 +97,31 @@ class _VoiceInputState extends State<VoiceInput> {
 
       setState(() {
         _isListening = true;
+        _isError = false;
       });
+
+      // Si el sistema termina el dictado (silencio, cambio de pantalla...) el
+      // botón vuelve a su estado normal.
+      _speech.statusListener = (status) {
+        if (!mounted) return;
+        if ((status == 'done' || status == 'notListening') && _isListening) {
+          setState(() => _isListening = false);
+        }
+      };
 
       await _speech.listen(
         listenOptions: stt.SpeechListenOptions(localeId: 'es-ES'),
         onResult: (result) {
+          if (!_isListening) return;
           if (result.finalResult) {
+            final texto = result.recognizedWords.trim();
+            // Se detiene el reconocimiento al recibir el resultado final para
+            // que no siga escribiendo en el campo después de enviar.
+            _speech.stop();
             setState(() {
               _isListening = false;
             });
-            widget.onTranscript(result.recognizedWords);
+            if (texto.isNotEmpty) widget.onTranscript(texto);
           }
         },
       );

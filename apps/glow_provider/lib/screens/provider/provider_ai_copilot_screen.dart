@@ -151,10 +151,12 @@ class _ProviderAiCopilotScreenState extends State<ProviderAiCopilotScreen> {
   }
 
   Future<void> _sendMessage(String text) async {
+    // El campo se limpia siempre (también al dictar por voz): si el envío se
+    // ignora por estar en curso, el texto dictado no debe quedarse en la barra.
+    _controller.clear();
     if (text.trim().isEmpty || _isSending) return;
 
     final userMsgText = text.trim();
-    _controller.clear();
 
     final tempMsg = {
       'id': 'temp_${DateTime.now().millisecondsSinceEpoch}',
@@ -425,7 +427,6 @@ class _ProviderAiCopilotScreenState extends State<ProviderAiCopilotScreen> {
                   VoiceInput(
                     onTranscript: (text) {
                       if (text.trim().isNotEmpty) {
-                        _controller.text = text;
                         _sendMessage(text);
                       }
                     },

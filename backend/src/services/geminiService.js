@@ -617,6 +617,9 @@ Fecha y hora actual en Colombia (UTC-5), úsala para interpretar "hoy", "mañana
     sanitizedMessages[0] = { role: 'system', content: sanitizedSystemInstruction };
 
     let aiResponseText = '';
+    // Última propuesta de acción creada por una herramienta (propose_salon_action).
+    // Sirve para garantizar el botón de confirmación aunque el LLM no redacte.
+    let propuestaCreada = null;
 
     // ── 5. Invocar DeepSeek con Tool Calling (con circuit breaker) ───────────────────────────────
     if (DEEPSEEK_API_KEY) {
@@ -703,6 +706,9 @@ Fecha y hora actual en Colombia (UTC-5), úsala para interpretar "hoy", "mañana
             const toolStart = Date.now();
             const toolResult = await executeAuraTool(functionName, functionArgs, parsedUserId, userRole, tenantId);
             const toolLatency = Date.now() - toolStart;
+            if (toolResult && toolResult.status === 'propuesta' && toolResult.token) {
+              propuestaCreada = { token: toolResult.token, titulo: toolResult.titulo || 'Propuesta', resumen: toolResult.resumen || [] };
+            }
 
             toolCalls.push({
               name: functionName,
@@ -861,6 +867,9 @@ const geminiTools = [{
                 const toolStart = Date.now();
                 const toolResult = await executeAuraTool(functionName, functionArgs, parsedUserId, userRole, tenantId);
                 const toolLatency = Date.now() - toolStart;
+                if (toolResult && toolResult.status === 'propuesta' && toolResult.token) {
+                  propuestaCreada = { token: toolResult.token, titulo: toolResult.titulo || 'Propuesta', resumen: toolResult.resumen || [] };
+                }
                 
                 toolCalls.push({
                   name: functionName,
@@ -913,12 +922,26 @@ const geminiTools = [{
     // ── 7. Sanitizar respuesta final (remover marcado DSML o artefactos de modelo)
     aiResponseText = sanitizeAiResponseText(aiResponseText);
 
+    // 7a. Si una herramienta creó una propuesta y el modelo no la presentó
+    // (texto vacío o sin el marcador), se arma la respuesta con el resumen de la
+    // propuesta y se agrega el marcador para que el chat muestre la tarjeta.
+    if (propuestaCreada) {
+      if (!aiResponseText || !aiResponseText.trim()) {
+        const lineas = (propuestaCreada.resumen || []).map((l) => `• ${l}`).join('\n');
+        aiResponseText = `${propuestaCreada.titulo}:\n${lineas}\nRevisa y confirma con el botón.`;
+      }
+      if (!aiResponseText.includes(`[[AURA_PROPUESTA:${propuestaCreada.token}]]`)) {
+        aiResponseText = `${aiResponseText.trim()}\n[[AURA_PROPUESTA:${propuestaCreada.token}]]`;
+      }
+    }
+
     // ── 7b. Respuesta por defecto si fallan todas las APIs o el texto quedó vacío
     if (!aiResponseText || aiResponseText.trim().length === 0) {
-      aiResponseText =
-        '¡Hola! Qué gusto saludarte ✨ Te dejo un tip rápido: aplica aceite de argán ' +
-        'de medios a puntas una vez por semana para evitar el frizz y mantener tu cabello radiante. ' +
-        '¿En qué más puedo ayudarte hoy? 🌿';
+      aiResponseText = isProviderOrSalon
+        ? 'No pude completar la respuesta en este momento. Intenta de nuevo o reformula tu consulta.'
+        : '¡Hola! Qué gusto saludarte ✨ Te dejo un tip rápido: aplica aceite de argán ' +
+          'de medios a puntas una vez por semana para evitar el frizz y mantener tu cabello radiante. ' +
+          '¿En qué más puedo ayudarte hoy? 🌿';
       llmUsed = 'safe_fallback';
       errorMessage = 'All LLMs failed or empty response after DSML sanitization';
     }
