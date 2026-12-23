@@ -481,7 +481,11 @@ Fecha y hora actual en Colombia (UTC-5), úsala para interpretar "hoy", "mañana
         let cachedResponse = null;
         let queryEmbeddingForCache = null;
     
-        if (knowledgeSearchEnabled && beautyChunks.length > 0) {
+        // El caché semántico es para consultas de belleza de clientes. En el
+        // Co-Pilot de negocio (prestador/salón) las respuestas dependen de datos
+        // vivos (agenda, caja, equipo) y de acciones: cachear 24 h devolvía
+        // respuestas viejas (p. ej. "0 citas") aunque ya hubieran cambiado.
+        if (knowledgeSearchEnabled && beautyChunks.length > 0 && !isProviderOrSalon) {
           try {
             queryEmbeddingForCache = await generateEmbedding(userMessageText);
             // La identidad entra en la clave y en el conjunto de candidatos: sin ella,
@@ -935,7 +939,7 @@ const geminiTools = [{
         notifyUserChatMessage(parsedUserId, formatted);
 
         // 💾 CACHE SEMÁNTICO: Guardar respuesta para queries similares futuras
-        if (knowledgeSearchEnabled && queryEmbeddingForCache && !cachedResponse) {
+        if (knowledgeSearchEnabled && queryEmbeddingForCache && !cachedResponse && !isProviderOrSalon) {
           try {
             await setCache(queryEmbeddingForCache, aiResponseText, {
               chunks: retrievalChunks,
