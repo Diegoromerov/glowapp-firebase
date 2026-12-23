@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import '../services/map_tile_config.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/services.dart';
@@ -13,6 +14,8 @@ import 'package:geolocator/geolocator.dart';
 
 import 'package:glow_core/glow_core.dart';
 import '../services/address_geocoder.dart';
+import '../services/ubicacion_controller.dart';
+import '../utils/distancias_mapa.dart';
 import '../utils/home_ranking.dart';
 import '../utils/map_clustering.dart';
 import '../widgets/home_results_sheet.dart';
@@ -33,7 +36,7 @@ class ProvidersScreen extends StatefulWidget {
 }
 
 class _ProvidersScreenState extends State<ProvidersScreen>
-    with TickerProviderStateMixin
+    with TickerProviderStateMixin, WidgetsBindingObserver
     implements NavigationDelegate {
   late final MapController _mapController;
   List<ProviderModel> _allProviders = [];
@@ -76,7 +79,12 @@ class _ProvidersScreenState extends State<ProvidersScreen>
   final LatLng _bogotaCenter = const LatLng(4.6735, -74.1422);
   LatLng? _userLocation;
   bool _locationLoading = false;
-  String? _locationSource; // 'gps', 'manual', 'fallback'
+  late final UbicacionController _ubicacion;
+  bool _siguiendoUsuario = false;
+  double _precisionMetros = 0;
+  String _filtroTipo = 'todos'; // todos | salones | prestadores
+  Timer? _debounceUbicacion;
+  String _claveOrigen = '';
   // Zoom con el que se agruparon los pines: si cambia la escala hay que
   // reagrupar, o el número del círculo miente.
   double _zoomRender = 13.5;
@@ -91,11 +99,15 @@ class _ProvidersScreenState extends State<ProvidersScreen>
   void initState() {
     super.initState();
     _mapController = MapController();
+    // Arranque SIN diálogo de permisos: el controlador solo lee la ubicación
+    // si el permiso ya está concedido y luego mantiene el punto azul en vivo.
+    // El permiso se pide cuando toca «Mi ubicación» (ítem 11).
+    _ubicacion = UbicacionController.instance;
+    _ubicacion.addListener(_onUbicacionCambio);
+    WidgetsBinding.instance.addObserver(this);
     _loadProviders();
     _loadUserRole();
-    // Arranque SIN diálogo de permisos: solo usa la ubicación si el usuario ya
-    // la concedió. El permiso se pide cuando toca «Mi ubicación» (ítem 11).
-    _centrarPorUbicacionConocida();
+    _ubicacion.iniciar();
     _resolveGuideMutex();
     AudienceService.currentAudience.addListener(_onAudienceChanged);
 
@@ -114,6 +126,73 @@ class _ProvidersScreenState extends State<ProvidersScreen>
   }
 
 
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _ubicacion.alVolverAlFrente();
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounceUbicacion?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _ubicacion.removeListener(_onUbicacionCambio);
+    AudienceService.currentAudience.removeListener(_onAudienceChanged);
+    _glowGuideEngine.removeListener(_onGlowGuideStateChanged);
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  /// Mantiene sincronizados el punto azul, la cámara y la búsqueda con la
+  /// única fuente de verdad (UbicacionController).
+  void _onUbicacionCambio() {
+    if (!mounted) return;
+    final pos = _ubicacion.miUbicacion;
+    final origen = _ubicacion.origenBusqueda;
+    final centro = _ubicacion.centroBusqueda;
+
+    final LatLng? nuevaPos = pos == null ? null : LatLng(pos.lat, pos.lon);
+    final teniaPos = _userLocation != null;
+    final cambioPos = nuevaPos == null ||
+        _userLocation == null ||
+        const Distance().distance(_userLocation!, nuevaPos) > 5;
+
+    setState(() {
+      _locationLoading = _ubicacion.cargando;
+      if (nuevaPos != null && pos != null) {
+        _userLocation = nuevaPos;
+        _precisionMetros = pos.precisionMetros;
+      }
+    });
+
+    // La cámara sigue al punto azul mientras el usuario no arrastre el mapa.
+    if (_siguiendoUsuario && nuevaPos != null && cambioPos) {
+      if (!teniaPos ||
+          const Distance().distance(_mapController.camera.center, nuevaPos) >
+              30) {
+        _mapController.move(nuevaPos, _mapController.camera.zoom);
+      }
+    }
+
+    // Nueva búsqueda si cambió el origen (manual↔gps o se movió > ~200 m).
+    final clave = _claveDeOrigen(centro, origen);
+    if (clave != _claveOrigen && centro != null) {
+      _claveOrigen = clave;
+      _debounceUbicacion?.cancel();
+      _debounceUbicacion = Timer(const Duration(milliseconds: 500), () {
+        if (mounted) _loadProviders();
+      });
+    }
+  }
+
+  String _claveDeOrigen(LatLng? centro, String origen) {
+    if (centro == null) return '';
+    final lat = (centro.latitude * 500).round();
+    final lon = (centro.longitude * 500).round();
+    return '$origen:$lat:$lon';
+  }
 
   void _onGlowGuideStateChanged(GlowGuideState state) {
     if (!mounted) return;
@@ -274,7 +353,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
         _showTutorial = false;
       });
       _searchController.clear();
-      _animatedMapMove(_userLocation ?? _bogotaCenter, 13.5);
+      _animatedMapMove(_ubicacion.centroBusqueda ?? _bogotaCenter, 13.5);
     }
   }
 
@@ -335,31 +414,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
       final firstProv = _filteredProviders.first;
       _animatedMapMove(LatLng(firstProv.latitude, firstProv.longitude), 15.0);
     } else {
-      _animatedMapMove(_userLocation ?? _bogotaCenter, 13.5);
-    }
-  }
-
-  /// Usa la ubicación al arrancar SOLO si el permiso ya existe.
-  /// Nunca muestra el diálogo del sistema: si no hay permiso, la pantalla sigue
-  /// con el centro por defecto y la búsqueda manual. (ítem 11)
-  Future<void> _centrarPorUbicacionConocida() async {
-    setState(() => _locationLoading = true);
-    final resultado = await ubicacionDisponible();
-    if (!mounted) return;
-
-    if (resultado.ok) {
-      setState(() {
-        _userLocation = LatLng(resultado.lat!, resultado.lon!);
-        _locationSource = 'gps';
-        _locationLoading = false;
-      });
-      _mapController.move(_userLocation!, 13.5);
-      _loadProviders();
-    } else {
-      setState(() {
-        _locationLoading = false;
-        _locationSource = 'fallback';
-      });
+      _animatedMapMove(_ubicacion.centroBusqueda ?? _bogotaCenter, 13.5);
     }
   }
 
@@ -368,20 +423,21 @@ class _ProvidersScreenState extends State<ProvidersScreen>
   /// abrir los ajustes. (ítem 11)
   Future<void> _irAMiUbicacion() async {
     setState(() => _locationLoading = true);
-    final resultado = await solicitarUbicacion();
+    final ok = await _ubicacion.activar();
     if (!mounted) return;
+    setState(() => _locationLoading = false);
 
-    switch (resultado.estado) {
-      case EstadoUbicacion.concedida:
-        setState(() {
-          _userLocation = LatLng(resultado.lat!, resultado.lon!);
-          _locationSource = 'gps';
-          _locationLoading = false;
-        });
-        _animatedMapMove(_userLocation!, 15.0);
-        _loadProviders();
-        break;
+    if (ok) {
+      final pos = _ubicacion.miUbicacion;
+      if (pos != null) {
+        _siguiendoUsuario = true;
+        _ubicacion.siguiendoAlUsuario = true;
+        _animatedMapMove(LatLng(pos.lat, pos.lon), 15.0);
+      }
+      return;
+    }
 
+    switch (_ubicacion.ultimoEstado) {
       case EstadoUbicacion.servicioApagado:
         await _explicarUbicacion(
           titulo: 'La ubicación del teléfono está apagada',
@@ -392,7 +448,6 @@ class _ProvidersScreenState extends State<ProvidersScreen>
           alAccionar: Geolocator.openLocationSettings,
         );
         break;
-
       case EstadoUbicacion.denegadaParaSiempre:
         await _explicarUbicacion(
           titulo: 'Permiso de ubicación bloqueado',
@@ -406,65 +461,127 @@ class _ProvidersScreenState extends State<ProvidersScreen>
         break;
 
       case EstadoUbicacion.denegada:
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Sin acceso a tu ubicación. Puedes escribir tu dirección para '
-              'buscar cerca de ti.',
+      default:
+        if (_ubicacion.ultimoEstado == EstadoUbicacion.denegada) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Sin acceso a tu ubicación. Puedes escribir tu dirección para '
+                'buscar cerca de ti.',
+              ),
+              action: SnackBarAction(
+                label: 'Escribir dirección',
+                onPressed: _showManualLocationPicker,
+              ),
             ),
-            action: SnackBarAction(
-              label: 'Escribir dirección',
-              onPressed: _showManualLocationPicker,
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'No pudimos obtener tu ubicación. Busca por dirección o barrio.',
+              ),
+              action: SnackBarAction(
+                label: 'Escribir dirección',
+                onPressed: _showManualLocationPicker,
+              ),
             ),
-          ),
-        );
-        break;
-
-      case EstadoUbicacion.noDisponible:
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'No pudimos obtener tu ubicación. Busca por dirección o barrio.',
-            ),
-            action: SnackBarAction(
-              label: 'Escribir dirección',
-              onPressed: _showManualLocationPicker,
-            ),
-          ),
-        );
+          );
+        }
         break;
     }
   }
 
+  /// Chips para filtrar el mapa por tipo: todos, salones o prestadores.
+  Widget _buildFiltroTipo({Color? fondo}) {
+    Widget chip(String valor, String texto, IconData icono) {
+      final activo = _filtroTipo == valor;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Material(
+          color: activo
+              ? const Color(0xFFD4AF37).withValues(alpha: 0.9)
+              : (fondo ?? Colors.white).withValues(alpha: 0.95),
+          borderRadius: BorderRadius.circular(20),
+          elevation: 2,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () {
+              setState(() {
+                _filtroTipo = valor;
+                _filterProviders();
+              });
+              AnalyticsService().logEvent(
+                eventType: 'TIPO_FILTER_SELECTED',
+                screenName: '/home',
+                elementId: 'tipo_chip_$valor',
+                metadata: {'tipo': valor},
+              );
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icono,
+                      size: 14,
+                      color: activo ? Colors.white : const Color(0xFF6B5E55)),
+                  const SizedBox(width: 4),
+                  Text(
+                    texto,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: activo ? Colors.white : const Color(0xFF3D2E1E),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          chip('todos', 'Todos', Icons.auto_awesome_outlined),
+          chip('salones', 'Salones', Icons.storefront_rounded),
+          chip('prestadores', 'Prestadores', Icons.person_outline),
+        ],
+      ),
+    );
+  }
+
   /// Construye el indicador de ubicación (arriba a la derecha)
   Widget _buildLocationIndicator() {
+    final origen = _ubicacion.origenBusqueda;
     IconData sourceIcon;
     Color sourceColor;
     String sourceLabel;
-    switch (_locationSource) {
+    switch (origen) {
       case 'gps':
         sourceIcon = Icons.gps_fixed;
         sourceColor = Colors.green;
-        sourceLabel = 'GPS';
+        sourceLabel = _ubicacion.desactualizado ? 'GPS (sin señal)' : 'GPS en vivo';
         break;
       case 'manual':
         sourceIcon = Icons.location_on;
         sourceColor = Colors.blue;
         sourceLabel = 'Manual';
         break;
-      case 'fallback':
-        sourceIcon = Icons.warning_amber;
-        sourceColor = Colors.orange;
-        sourceLabel = 'Defecto';
-        break;
       default:
         sourceIcon = Icons.location_off;
-        sourceColor = Colors.grey;
-        sourceLabel = 'Desconocido';
+        sourceColor = Colors.orange;
+        sourceLabel = 'Sin permiso';
     }
 
-    final lat = _userLocation?.latitude ?? _bogotaCenter.latitude;
-    final lon = _userLocation?.longitude ?? _bogotaCenter.longitude;
+    final centro = _ubicacion.centroBusqueda ?? _bogotaCenter;
+    final lat = centro.latitude;
+    final lon = centro.longitude;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -531,25 +648,21 @@ class _ProvidersScreenState extends State<ProvidersScreen>
     );
   }
 
-  /// Refresca la ubicación forzando una nueva lectura GPS
+  /// Refresca la ubicación forzando una nueva lectura y reanudando el stream
   Future<void> _refreshLocation() async {
     setState(() => _locationLoading = true);
-    final resultado = await solicitarUbicacion();
+    final ok = await _ubicacion.activar();
     if (!mounted) return;
+    setState(() => _locationLoading = false);
 
-    if (resultado.ok) {
-      setState(() {
-        _userLocation = LatLng(resultado.lat!, resultado.lon!);
-        _locationSource = 'gps';
-        _locationLoading = false;
-      });
-      _mapController.move(_userLocation!, 13.5);
+    if (ok) {
+      final centro = _ubicacion.centroBusqueda;
+      if (centro != null) _mapController.move(centro, 13.5);
       _loadProviders();
     } else {
-      setState(() => _locationLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se pudo actualizar la ubicación: ${resultado.estado}')),
+          SnackBar(content: Text('No se pudo actualizar la ubicación: ${_ubicacion.aviso ?? 'sin señal'}')),
         );
       }
     }
@@ -653,9 +766,9 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                     ? null
                     : () {
                         Navigator.pop(context);
-                        setState(() {
-                          _userLocation = _bogotaCenter;
-                        });
+                        _ubicacion.fijarDireccionManual(
+                            _bogotaCenter.latitude, _bogotaCenter.longitude);
+                        _mapController.move(_bogotaCenter, 13.5);
                         _loadProviders();
                       },
                 child: const Text('Usar Bogotá (Defecto)',
@@ -683,11 +796,10 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                               await geocodeColombianAddress(address);
                           if (context.mounted) {
                             Navigator.pop(context);
-                            setState(() {
-                              _userLocation = position;
-                              _locationSource = 'manual';
-                            });
-                            _mapController.move(_userLocation!, 13.5);
+                            _ubicacion.fijarDireccionManual(
+                                position.latitude, position.longitude);
+                            if (!mounted) return;
+                            _mapController.move(position, 13.5);
                             _loadProviders();
                           }
                         } catch (e) {
@@ -717,14 +829,19 @@ class _ProvidersScreenState extends State<ProvidersScreen>
       _errorMessage = null;
     });
 
+    final origen = _ubicacion.centroBusqueda;
+    _claveOrigen = _claveDeOrigen(origen, _ubicacion.origenBusqueda);
+
     // 1. Cargar datos cacheados localmente de SecureStorage para visualización inmediata
     try {
       final String? cachedJson =
           await SecureStorageService().read('cached_providers');
       if (cachedJson != null) {
         final List<dynamic> decoded = json.decode(cachedJson);
-        final cachedProviders =
-            decoded.map((jsonObj) => ProviderModel.fromJson(jsonObj)).toList();
+        final cachedProviders = recalcularDistancias(
+          decoded.map((jsonObj) => ProviderModel.fromJson(jsonObj)).toList(),
+          origen,
+        );
         if (mounted) {
           setState(() {
             _allProviders = cachedProviders;
@@ -748,8 +865,8 @@ class _ProvidersScreenState extends State<ProvidersScreen>
     while (retries < maxRetries) {
       try {
         providers = await ApiService.fetchProvidersSecured(
-          latitude: _userLocation?.latitude,
-          longitude: _userLocation?.longitude,
+          latitude: origen?.latitude,
+          longitude: origen?.longitude,
           radiusMetros: _radioMetros,
         );
         break;
@@ -785,8 +902,9 @@ class _ProvidersScreenState extends State<ProvidersScreen>
 
     if (providers != null) {
       if (!mounted) return;
+      final ordenados = recalcularDistancias(providers!, origen);
       setState(() {
-        _allProviders = providers!;
+        _allProviders = ordenados;
         _filterProviders();
         _isLoading = false;
       });
@@ -880,8 +998,8 @@ class _ProvidersScreenState extends State<ProvidersScreen>
 
   /// Sube el radio y vuelve a buscar: un mapa vacío no puede ser la respuesta.
   void _ampliarRadio() {
-    if (_radioMetros >= 20000) return;
-    setState(() => _radioMetros = _radioMetros * 2);
+    if (_radioMetros >= 100000) return;
+    setState(() => _radioMetros = (_radioMetros * 2).clamp(1000, 100000));
     _loadProviders();
   }
 
@@ -985,7 +1103,16 @@ class _ProvidersScreenState extends State<ProvidersScreen>
               !biz.contains('barberia masculina');
         }
 
-        return matchesCat && matchesAudience;
+        final bool matchesTipo;
+        if (_filtroTipo == 'salones') {
+          matchesTipo = p.isSalon;
+        } else if (_filtroTipo == 'prestadores') {
+          matchesTipo = !p.isSalon;
+        } else {
+          matchesTipo = true;
+        }
+
+        return matchesCat && matchesAudience && matchesTipo;
       }).toList();
     });
 
@@ -1214,9 +1341,22 @@ class _ProvidersScreenState extends State<ProvidersScreen>
         }
       }
 
-      // Registrar evento de telemetría de botón SOS presionado
-      final double lat = _userLocation?.latitude ?? _bogotaCenter.latitude;
-      final double lon = _userLocation?.longitude ?? _bogotaCenter.longitude;
+      final LatLng? puntoSos = _userLocation ?? _ubicacion.centroBusqueda;
+      if (puntoSos == null) {
+        if (mounted) {
+          setState(() => _isLoading = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                  'No pudimos ubicarte. Activa la ubicación o escribe tu dirección para enviar el SOS.'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
+        return;
+      }
+      final double lat = puntoSos.latitude;
+      final double lon = puntoSos.longitude;
 
       AnalyticsService().logEvent(
         eventType: 'SOS_TRIGGERED',
@@ -1575,7 +1715,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                           color: Color(0xFFC5A052), size: 16),
                       const SizedBox(width: 4),
                       Text(
-                        'A ${(provider.distanceMeters / 1000).toStringAsFixed(1)} km en Fontibón',
+                        'A ${(provider.distanceMeters / 1000).toStringAsFixed(1)} km ${_ubicacion.origenBusqueda == 'manual' ? 'de tu búsqueda' : 'de ti'}',
                         style: TextStyle(
                             fontSize: 13,
                             color: Colors.grey[800],
@@ -2547,6 +2687,11 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                     if ((camera.zoom - _zoomRender).abs() >= 0.1) {
                       setState(() => _zoomRender = camera.zoom);
                     }
+                    // Si el usuario mueve el mapa, se deja de seguir el punto azul.
+                    if (tieneGesto && _siguiendoUsuario) {
+                      _siguiendoUsuario = false;
+                      _ubicacion.siguiendoAlUsuario = false;
+                    }
                   },
                 ),
                 children: [
@@ -2619,25 +2764,51 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                     ),
                     const OsmAttributionLayer(),
                   ],
+                  // Halo de precisión del punto propio (radio real en metros).
+                  if (_userLocation != null && _precisionMetros > 0)
+                    CircleLayer(
+                      circles: [
+                        CircleMarker(
+                          point: _userLocation!,
+                          radius: _precisionMetros.clamp(5.0, 200.0),
+                          useRadiusInMeter: true,
+                          color: const Color(0xFF2563EB).withValues(alpha: 0.12),
+                          borderColor:
+                              const Color(0xFF2563EB).withValues(alpha: 0.35),
+                          borderStrokeWidth: 1,
+                        ),
+                      ],
+                    ),
                   // Marcadores Joya de prestadores en el mapa + marcador de ubicación del usuario
                   MarkerLayer(
                     markers: [
                       if (_userLocation != null)
                         Marker(
-                          width: 50,
-                          height: 50,
+                          width: 36,
+                          height: 36,
                           point: _userLocation!,
                           child: Container(
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: const Color(0xFFD4AF37)
-                                  .withValues(alpha: 0.2),
-                              border: Border.all(
-                                  color: const Color(0xFFD4AF37), width: 2),
+                              color: Colors.white,
+                              border: Border.all(color: Colors.white, width: 3),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.25),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
                             ),
-                            child: const Center(
-                              child: Icon(Icons.my_location,
-                                  color: Color(0xFFD4AF37), size: 24),
+                            child: Center(
+                              child: Container(
+                                width: 18,
+                                height: 18,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Color(0xFF2563EB),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -2677,7 +2848,9 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                                           ? (isMen
                                               ? const Color(0xFFE5C158)
                                               : const Color(0xFFD4AF37))
-                                          : const Color(0xFFC5A052),
+                                          : (p.isSalon
+                                              ? const Color(0xFF7C3AED)
+                                              : const Color(0xFFC5A052)),
                                       width: isSelected ? 3.0 : 2.0,
                                     ),
                                     boxShadow: [
@@ -2695,21 +2868,23 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                                     radius: 19,
                                     backgroundColor: isMen
                                         ? const Color(0xFF2A231C)
-                                        : const Color(0xFFF5EBE6),
-                                    backgroundImage: p.avatarUrl.isNotEmpty
-                                        ? NetworkImage(p.avatarUrl)
-                                        : null,
-                                    child: p.avatarUrl.isEmpty
-                                        ? (p.isSalon
-                                            ? const Icon(
-                                                Icons.storefront_rounded,
-                                                size: 20,
-                                                color: Color(0xFFD4AF37),
-                                              )
-                                            : Text(
+                                        : (p.isSalon
+                                            ? const Color(0xFFEDE9FE)
+                                            : const Color(0xFFF5EBE6)),
+                                    backgroundImage:
+                                        (p.avatarUrl.isNotEmpty && !p.isSalon)
+                                            ? NetworkImage(p.avatarUrl)
+                                            : null,
+                                    child: p.isSalon
+                                        ? const Icon(
+                                            Icons.storefront_rounded,
+                                            size: 20,
+                                            color: Color(0xFF7C3AED),
+                                          )
+                                        : p.avatarUrl.isEmpty
+                                            ? Text(
                                                 p.fullName.isNotEmpty
-                                                    ? p.fullName[0]
-                                                        .toUpperCase()
+                                                    ? p.fullName[0].toUpperCase()
                                                     : '?',
                                                 style: TextStyle(
                                                   fontSize: 14,
@@ -2718,8 +2893,8 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                                                       : AppTheme.primary,
                                                   fontWeight: FontWeight.bold,
                                                 ),
-                                              ))
-                                        : null,
+                                              )
+                                            : null,
                                   ),
                                 ),
                                 const SizedBox(height: 2),
@@ -2824,6 +2999,14 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                 top: MediaQuery.of(context).padding.top + 118,
                 right: 16,
                 child: const ChipClub(),
+              ),
+
+              // Filtro por tipo (todos / salones / prestadores) sobre el mapa.
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 118,
+                left: 16,
+                right: 96,
+                child: _buildFiltroTipo(),
               ),
 
               // Capa 1: Floating Transaccional Search Bar with Audience Toggle
@@ -2937,6 +3120,10 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                       construirTarjeta: _buildTarjetaResultado,
                       mensajeVacio: 'No hay prestadores en este radio.',
                       onAmpliarRadio: _ampliarRadio,
+                      header: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: _buildFiltroTipo(),
+                      ),
                     ),
                   ),
                 ),

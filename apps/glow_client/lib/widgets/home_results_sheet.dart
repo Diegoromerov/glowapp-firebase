@@ -20,6 +20,9 @@ class HomeResultsSheet extends StatefulWidget {
   final String? mensajeVacio;
   final VoidCallback? onAmpliarRadio;
 
+  /// Contenido opcional arriba de la lista (p. ej. filtros por tipo).
+  final Widget? header;
+
   /// Altura inicial. 0.18 en el mapa; 0.9 en el modo «solo lista».
   final double tamanoInicial;
 
@@ -31,6 +34,7 @@ class HomeResultsSheet extends StatefulWidget {
     required this.construirTarjeta,
     this.mensajeVacio,
     this.onAmpliarRadio,
+    this.header,
     this.tamanoInicial = 0.18,
   });
 
@@ -102,6 +106,7 @@ class _HomeResultsSheetState extends State<HomeResultsSheet> {
                   ),
                 ),
               ),
+              if (widget.header != null) widget.header!,
               Expanded(
                 child: widget.proveedores.isEmpty
                     ? _vacio()

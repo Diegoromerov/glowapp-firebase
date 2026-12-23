@@ -59,13 +59,33 @@ Future<ResultadoUbicacion> solicitarUbicacion() async {
   }
 }
 
+/// Observa la ubicación en continuo (punto azul del mapa).
+/// Solo debe llamarse cuando el permiso ya está concedido: no pide nada.
+Stream<PosicionDispositivo> observarUbicacion() {
+  return Geolocator.getPositionStream(
+    locationSettings: const LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 5,
+    ),
+  ).map((p) => PosicionDispositivo(
+        lat: p.latitude,
+        lon: p.longitude,
+        precisionMetros: p.accuracy,
+        timestamp: p.timestamp ?? DateTime.now(),
+      ));
+}
+
 Future<ResultadoUbicacion> _posicionActual() async {
   try {
     final Position posicion = await Geolocator.getCurrentPosition(
       desiredAccuracy: LocationAccuracy.high,
       timeLimit: const Duration(seconds: 10),
     );
-    return ResultadoUbicacion.concedida(posicion.latitude, posicion.longitude);
+    return ResultadoUbicacion.concedida(
+      posicion.latitude,
+      posicion.longitude,
+      precisionMetros: posicion.accuracy,
+    );
   } catch (_) {
     return const ResultadoUbicacion.fallo(EstadoUbicacion.noDisponible);
   }

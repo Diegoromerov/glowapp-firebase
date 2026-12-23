@@ -64,6 +64,34 @@ class ProviderModel {
         'can_receive_bookings': canReceiveBookings,
       };
 
+  ProviderModel copyWith({
+    int? distanceMeters,
+    int? ratingCount,
+    double? latitude,
+    double? longitude,
+    bool? isSalon,
+    bool? canReceiveBookings,
+    bool? availableToday,
+    String? nextSlotToday,
+  }) =>
+      ProviderModel(
+        id: id,
+        fullName: fullName,
+        avatarUrl: avatarUrl,
+        businessName: businessName,
+        description: description,
+        ratingAvg: ratingAvg,
+        ratingCount: ratingCount ?? this.ratingCount,
+        isVerified: isVerified,
+        distanceMeters: distanceMeters ?? this.distanceMeters,
+        latitude: latitude ?? this.latitude,
+        longitude: longitude ?? this.longitude,
+        isSalon: isSalon ?? this.isSalon,
+        canReceiveBookings: canReceiveBookings ?? this.canReceiveBookings,
+        nextSlotToday: nextSlotToday ?? this.nextSlotToday,
+        availableToday: availableToday ?? this.availableToday,
+      );
+
   static double _toSafeDouble(v) => v == null
       ? 0.0
       : v is num

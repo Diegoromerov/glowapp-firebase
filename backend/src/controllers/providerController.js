@@ -128,20 +128,32 @@ exports.getProviders = async (req, res) => {
                        AND ready_service.business_profile_id::text = s.business_profile_id::text))
               )) as can_receive_bookings,
             true as is_salon,
-            COALESCE(s.longitude, ST_X(s.ubicacion::geometry)) AS longitude,
-            COALESCE(s.latitude, ST_Y(s.ubicacion::geometry)) AS latitude,
+            -- Punto real del salón: geometría o, si falta, sus columnas lat/lng.
+            ST_X(pt.punto::geometry) AS longitude,
+            ST_Y(pt.punto::geometry) AS latitude,
             'Creative Edge' as loyalty_tier,
             NULL::int as start_hour,
             NULL::int as end_hour,
             NULL::jsonb as weekly_schedule,
-            ST_Distance(s.ubicacion, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography) AS distance_meters
+            ST_Distance(pt.punto, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography) AS distance_meters
           FROM salones s
           JOIN usuarios salon_owner ON salon_owner.id = s.id_dueno
           LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
           LEFT JOIN perfiles_prestador salon_profile ON salon_profile.id = salon_owner.id
+          CROSS JOIN LATERAL (
+            SELECT COALESCE(
+              s.ubicacion,
+              CASE WHEN s.longitude IS NOT NULL AND s.latitude IS NOT NULL
+                   THEN ST_SetSRID(
+                          ST_MakePoint(s.longitude::double precision, s.latitude::double precision),
+                          4326
+                        )::geography
+              END
+            ) AS punto
+          ) pt
           WHERE salon_owner.is_active = true
             AND COALESCE(salon_owner.visibilidad_suspendida, false) = false
-            AND s.ubicacion IS NOT NULL
+            AND pt.punto IS NOT NULL
             AND s.location_enabled = true
             AND s.location_public = true
             AND UPPER(CASE
@@ -149,7 +161,7 @@ exports.getProviders = async (req, res) => {
               ELSE COALESCE(s.plan_saas, 'FREEMIUM')
             END) = ANY($4)
             AND ST_DWithin(
-              s.ubicacion,
+              pt.punto,
               ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
               $3
             )
@@ -205,39 +217,48 @@ exports.getProviders = async (req, res) => {
     }
 
     // Mapeo explícito para tipos nativos
-    const formattedProviders = (result.rows || []).map(row => ({
-      id: row.id.toString(),
-      full_name: row.full_name || 'Prestador GlowApp',
-      avatar_url: row.avatar_url || '',
-      business_name: row.business_name || '',
-      description: row.description || '',
-      // Sin resenas la nota es NULL y el conteo 0. Antes se respondia 5.0 con
-      // 1 opinion: un prestador nuevo aparecia perfecto y no habia forma de
-      // distinguirlo de uno con 40 resenas de 4.8, que es justo lo que una
-      // calificacion sirve para saber.
-      rating_avg: row.rating_avg === null || row.rating_avg === undefined
-        ? null
-        : parseFloat(row.rating_avg),
-      rating_count: parseInt(row.rating_count) || 0,
-      can_receive_bookings: !!row.can_receive_bookings,
-      // Puntuacion ponderada para ordenar: arranca en la media del sitio y se
-      // acerca a la nota real a medida que llegan resenas.
-      rating_score: (() => {
-        const previa = 4.0;   // media de referencia del marketplace
-        const peso = 5;       // resenas necesarias para pesar tanto como la media
-        const n = parseInt(row.rating_count) || 0;
-        const nota = row.rating_avg === null || row.rating_avg === undefined
-          ? previa
-          : parseFloat(row.rating_avg);
-        return Number((((nota * n) + (previa * peso)) / (n + peso)).toFixed(2));
-      })(),
-      is_verified: !!row.is_verified,
-      is_salon: !!row.is_salon,
-      loyalty_tier: row.loyalty_tier || 'Creative Edge',
-      distance_meters: Math.round(row.distance_meters || 0),
-      latitude: parseFloat(row.latitude) || 4.6097,
-      longitude: parseFloat(row.longitude) || -74.0817
-    }));
+    const formattedProviders = (result.rows || [])
+      .map(row => {
+        const lat = row.latitude === null || row.latitude === undefined
+          ? NaN : Number.parseFloat(row.latitude);
+        const lon = row.longitude === null || row.longitude === undefined
+          ? NaN : Number.parseFloat(row.longitude);
+        return {
+          id: row.id.toString(),
+          full_name: row.full_name || 'Prestador GlowApp',
+          avatar_url: row.avatar_url || '',
+          business_name: row.business_name || '',
+          description: row.description || '',
+          // Sin resenas la nota es NULL y el conteo 0. Antes se respondia 5.0 con
+          // 1 opinion: un prestador nuevo aparecia perfecto y no habia forma de
+          // distinguirlo de uno con 40 resenas de 4.8, que es justo lo que una
+          // calificacion sirve para saber.
+          rating_avg: row.rating_avg === null || row.rating_avg === undefined
+            ? null
+            : parseFloat(row.rating_avg),
+          rating_count: parseInt(row.rating_count) || 0,
+          can_receive_bookings: !!row.can_receive_bookings,
+          // Puntuacion ponderada para ordenar: arranca en la media del sitio y se
+          // acerca a la nota real a medida que llegan resenas.
+          rating_score: (() => {
+            const previa = 4.0;   // media de referencia del marketplace
+            const peso = 5;       // resenas necesarias para pesar tanto como la media
+            const n = parseInt(row.rating_count) || 0;
+            const nota = row.rating_avg === null || row.rating_avg === undefined
+              ? previa
+              : parseFloat(row.rating_avg);
+            return Number((((nota * n) + (previa * peso)) / (n + peso)).toFixed(2));
+          })(),
+          is_verified: !!row.is_verified,
+          is_salon: !!row.is_salon,
+          loyalty_tier: row.loyalty_tier || 'Creative Edge',
+          distance_meters: Math.round(Number(row.distance_meters) || 0),
+          // Sin coordenadas reales no se inventa un pin en el centro de Bogotá.
+          latitude: Number.isFinite(lat) ? lat : null,
+          longitude: Number.isFinite(lon) ? lon : null
+        };
+      })
+      .filter(p => p.latitude !== null && p.longitude !== null);
 
     // ── «Cerca y disponible hoy» ─────────────────────────────────────────────
     // Una ficha a 300 m que solo tiene cita el jueves no resuelve "quiero algo

@@ -78,9 +78,12 @@ Future<ResultadoUbicacion> _posicionActual() async {
         final coords = posicion['coords'];
         final lat = double.tryParse(coords['latitude']?.toString() ?? '');
         final lon = double.tryParse(coords['longitude']?.toString() ?? '');
+        final precision =
+            double.tryParse(coords['accuracy']?.toString() ?? '') ?? 0;
         if (!completer.isCompleted) {
           completer.complete(lat != null && lon != null
-              ? ResultadoUbicacion.concedida(lat, lon)
+              ? ResultadoUbicacion.concedida(lat, lon,
+                  precisionMetros: precision)
               : const ResultadoUbicacion.fallo(EstadoUbicacion.noDisponible));
         }
       },
@@ -97,15 +100,75 @@ Future<ResultadoUbicacion> _posicionActual() async {
       },
       js.JsObject.jsify(<String, dynamic>{
         'enableHighAccuracy': true,
-        'timeout': 10000,
+        'maximumAge': 5000,
+        'timeout': 15000,
       }),
     ]);
 
     return await completer.future.timeout(
-      const Duration(seconds: 11),
+      const Duration(seconds: 16),
       onTimeout: () => const ResultadoUbicacion.fallo(EstadoUbicacion.noDisponible),
     );
   } catch (_) {
     return const ResultadoUbicacion.fallo(EstadoUbicacion.noDisponible);
   }
+}
+
+/// Observa la ubicación en continuo con `watchPosition` (punto azul del mapa).
+/// Solo debe llamarse con el permiso ya concedido: no abre ningún aviso.
+Stream<PosicionDispositivo> observarUbicacion() {
+  late StreamController<PosicionDispositivo> controlador;
+  dynamic watchId;
+  controlador = StreamController<PosicionDispositivo>(
+    onListen: () {
+      try {
+        final geolocation = js.context['navigator']['geolocation'];
+        if (geolocation == null) {
+          controlador.addError(StateError('Geolocalización no disponible'));
+          return;
+        }
+        watchId = geolocation.callMethod('watchPosition', [
+          (js.JsObject posicion) {
+            final coords = posicion['coords'];
+            final lat = double.tryParse(coords['latitude']?.toString() ?? '');
+            final lon = double.tryParse(coords['longitude']?.toString() ?? '');
+            if (lat == null || lon == null) return;
+            final precision =
+                double.tryParse(coords['accuracy']?.toString() ?? '') ?? 0;
+            if (!controlador.isClosed) {
+              controlador.add(PosicionDispositivo(
+                lat: lat,
+                lon: lon,
+                precisionMetros: precision,
+                timestamp: DateTime.now(),
+              ));
+            }
+          },
+          (js.JsObject error) {
+            if (!controlador.isClosed) {
+              controlador.addError(
+                  StateError('geolocation ${error['code']?.toString() ?? '?'}'));
+            }
+          },
+          js.JsObject.jsify(<String, dynamic>{
+            'enableHighAccuracy': true,
+            'maximumAge': 5000,
+            'timeout': 15000,
+          }),
+        ]);
+      } catch (e) {
+        controlador.addError(e);
+      }
+    },
+    onCancel: () {
+      try {
+        final geolocation = js.context['navigator']['geolocation'];
+        if (geolocation != null && watchId != null) {
+          geolocation.callMethod('clearWatch', [watchId]);
+          watchId = null;
+        }
+      } catch (_) {}
+    },
+  );
+  return controlador.stream;
 }

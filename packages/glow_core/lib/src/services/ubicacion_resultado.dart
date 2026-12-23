@@ -28,12 +28,36 @@ enum EstadoUbicacion {
   noDisponible,
 }
 
+/// Lectura de ubicación con precisión y hora: lo que se pinta como punto azul.
+class PosicionDispositivo {
+  const PosicionDispositivo({
+    required this.lat,
+    required this.lon,
+    required this.timestamp,
+    this.precisionMetros = 0,
+  });
+
+  final double lat;
+  final double lon;
+  final DateTime timestamp;
+
+  /// Radio de confianza en metros (`coords.accuracy`).
+  final double precisionMetros;
+
+  @override
+  String toString() =>
+      'PosicionDispositivo($lat, $lon, ±${precisionMetros.toStringAsFixed(0)} m)';
+}
+
 /// Coordenadas más el motivo cuando no las hay.
 class ResultadoUbicacion {
-  const ResultadoUbicacion._(this.estado, this.lat, this.lon);
+  const ResultadoUbicacion._(this.estado, this.lat, this.lon,
+      {this.precisionMetros = 0});
 
-  const ResultadoUbicacion.concedida(double lat, double lon)
-      : this._(EstadoUbicacion.concedida, lat, lon);
+  const ResultadoUbicacion.concedida(double lat, double lon,
+      {double precisionMetros = 0})
+      : this._(EstadoUbicacion.concedida, lat, lon,
+            precisionMetros: precisionMetros);
 
   const ResultadoUbicacion.fallo(EstadoUbicacion estado)
       : this._(estado, null, null);
@@ -41,6 +65,9 @@ class ResultadoUbicacion {
   final EstadoUbicacion estado;
   final double? lat;
   final double? lon;
+
+  /// Radio de confianza en metros cuando el estado es [EstadoUbicacion.concedida].
+  final double precisionMetros;
 
   /// `true` solo cuando hay coordenadas reales.
   bool get ok => estado == EstadoUbicacion.concedida && lat != null && lon != null;
