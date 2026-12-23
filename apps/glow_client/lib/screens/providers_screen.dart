@@ -509,6 +509,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
             onTap: () {
               setState(() {
                 _filtroTipo = valor;
+                _clusterProviders = null;
                 _filterProviders();
               });
               AnalyticsService().logEvent(
@@ -583,7 +584,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
     final lat = centro.latitude;
     final lon = centro.longitude;
 
-    return Container(
+    final tarjeta = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.95),
@@ -645,6 +646,11 @@ class _ProvidersScreenState extends State<ProvidersScreen>
             ),
         ],
       ),
+    );
+    // Tocar el indicador sin GPS pide la ubicación (gesto explícito).
+    return GestureDetector(
+      onTap: origen == 'gps' ? null : _irAMiUbicacion,
+      child: tarjeta,
     );
   }
 
@@ -2695,13 +2701,6 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                   },
                 ),
                 children: [
-                  // Indicador de ubicación (arriba a la derecha)
-                  Positioned(
-                    top: MediaQuery.of(context).padding.top + 16,
-                    right: 16,
-                    child: _buildLocationIndicator(),
-                  ),
-
                   if (MapTileConfig.enabled) ...[
                     TileLayer(
                     urlTemplate:
@@ -2782,36 +2781,6 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                   // Marcadores Joya de prestadores en el mapa + marcador de ubicación del usuario
                   MarkerLayer(
                     markers: [
-                      if (_userLocation != null)
-                        Marker(
-                          width: 36,
-                          height: 36,
-                          point: _userLocation!,
-                          child: Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.white,
-                              border: Border.all(color: Colors.white, width: 3),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.25),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Center(
-                              child: Container(
-                                width: 18,
-                                height: 18,
-                                decoration: const BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Color(0xFF2563EB),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
                       // Solo se pinta un pin por grupo; los que caen encima de
                       // otro se sustituyen por un círculo con el número.
                       ..._filteredProviders
@@ -2990,7 +2959,50 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                               )),
                     ],
                   ),
+                  // El punto propio va en su propia capa, DESPUÉS de pines y
+                  // clusters, para que nunca lo tape un marcador encima.
+                  if (_userLocation != null)
+                    MarkerLayer(
+                      markers: [
+                        Marker(
+                          width: 34,
+                          height: 34,
+                          point: _userLocation!,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white,
+                              border: Border.all(color: Colors.white, width: 3),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.3),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            child: Center(
+                              child: Container(
+                                width: 18,
+                                height: 18,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Color(0xFF2563EB),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
+              ),
+
+              // Indicador de ubicación (debajo de los chips, sobre el mapa).
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 158,
+                left: 16,
+                child: _buildLocationIndicator(),
               ),
 
               // Capa 0.5: el Club a la vista. Va después del mapa para pintarse
@@ -3275,6 +3287,18 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
+                    // Mi Ubicación: siempre visible, sin abrir el menú de capas.
+                    FloatingActionButton.small(
+                      heroTag: 'my_location_fab',
+                      tooltip: 'Mi ubicación',
+                      onPressed: _irAMiUbicacion,
+                      backgroundColor: AppTheme.surface,
+                      foregroundColor: AppTheme.primary,
+                      elevation: 3,
+                      shape: const CircleBorder(),
+                      child: const Icon(Icons.my_location, size: 20),
+                    ),
+                    const SizedBox(height: 10),
                     if (_isMapMenuOpen) ...[
                       // Botón 1: Chat y Asistencia
                       FloatingActionButton.small(
@@ -3450,18 +3474,6 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                           Icons.play_circle_fill_rounded,
                           size: 20,
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      // Botón 3: Mi Ubicación
-                      FloatingActionButton.small(
-                        heroTag: 'my_location_fab',
-                        tooltip: 'Centrar Mi Ubicación',
-                        onPressed: _irAMiUbicacion,
-                        backgroundColor: AppTheme.surface,
-                        foregroundColor: AppTheme.primary,
-                        elevation: 3,
-                        shape: const CircleBorder(),
-                        child: const Icon(Icons.my_location, size: 20),
                       ),
                       const SizedBox(height: 10),
                     ],
