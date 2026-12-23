@@ -167,7 +167,7 @@ function detectarAccion(q, original) {
   const monto = extraerMonto(original);
   if (/\b(adelanto|vale|vales)\b/.test(q) && monto && !consulta) return 'adelanto';
   if (/\b(sin cita|walk ?in|walkin|mostrador)\b/.test(q) && !consulta) return 'walk_in';
-  const agendaVerbo = /\b(agenda|agendar|agendame|programa|programar|programame|reserva|reservar|reservame|saca|sacame|pon|ponme|crea|crear)\b/;
+  const agendaVerbo = /\b(agend\w*|program\w*|reserv\w*|sacame|saca|saque|sacalo|ponme|pon|poner|crea|crear|creame|creeme)\b/;
   if (/\b(citas?|turnos?)\b/.test(q) && agendaVerbo.test(q) && !/\bsin cita\b/.test(q) && !consulta) return 'agendar_cita';
   if (/\b(caja|ingreso|gasto|egreso)\b/.test(q) && verbos.test(q) && monto) return 'caja';
   return null;
@@ -337,9 +337,21 @@ function ymdCita(y, m, d) {
   return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+function normalizarConSignos(texto) {
+  // Igual que normalizar() pero conserva / : . - para fechas y horas
+  // ("26/12/2026 10:30 am" no se convierte en "26 12 2026 10 30 am").
+  return String(texto || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s/:.-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** Fecha de la frase: hoy, mañana, pasado mañana, "26 de diciembre", 26/12, 2026-12-26. */
 function extraerFechaCita(texto) {
-  const t = normalizar(texto || '');
+  const t = normalizarConSignos(texto);
   const hoy = partesColombia();
   const sinHora = t.replace(/\bde la (manana|tarde|noche)\b/g, ' ');
   let m = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(t);
@@ -383,7 +395,7 @@ function extraerFechaCita(texto) {
 
 /** Hora de la frase: "10:00", "a las 10", "10 am", "3 de la tarde", "2:30 pm". */
 function extraerHoraCita(texto) {
-  const t = normalizar(texto || '');
+  const t = normalizarConSignos(texto);
   const armar = (h, mm, sufijo) => {
     let hh = Number(h);
     const mi = Number(mm || 0);
@@ -408,6 +420,28 @@ function extraerHoraCita(texto) {
   return null;
 }
 
+/** Coincidencias ordenadas por puntaje (nombre completo > token más largo). */
+function coincidenciasPorNombre(items, campo, q) {
+  const texto = ` ${normalizar(q)} `;
+  const res = [];
+  for (const item of items || []) {
+    const nombre = normalizar(item && item[campo]);
+    if (!nombre) continue;
+    if (texto.includes(` ${nombre} `)) {
+      res.push({ item, score: 1000 });
+      continue;
+    }
+    let mejor = 0;
+    for (const token of nombre.split(' ')) {
+      if (token.length < 3) continue;
+      if (texto.includes(` ${token} `) && token.length > mejor) mejor = token.length;
+    }
+    if (mejor > 0) res.push({ item, score: mejor });
+  }
+  res.sort((a, b) => b.score - a.score);
+  return res;
+}
+
 async function armarCita(client, ctx, salonId, q, pregunta) {
   const workers = await trabajadoresDelSalon(client, ctx);
   const worker = buscarPorNombre(workers, 'nombre', q);
@@ -418,7 +452,8 @@ async function armarCita(client, ctx, salonId, q, pregunta) {
         AND (salon_id = $1 OR (salon_id IS NULL AND business_profile_id = $2))`,
     [salonId, ctx.business_profile_id]
   );
-  const servicio = buscarPorNombre(svcRes.rows || [], 'name', q);
+  const servicios = svcRes.rows || [];
+  const servicio = buscarPorNombre(servicios, 'name', q);
   const fecha = extraerFechaCita(pregunta);
   const hora = extraerHoraCita(pregunta);
   if (!worker && !servicio) {
@@ -426,6 +461,18 @@ async function armarCita(client, ctx, salonId, q, pregunta) {
   }
   if (!worker) return { falta: '¿Con qué profesional es la cita? Dime su nombre como está en Mi Equipo.' };
   if (!servicio) return { falta: '¿Qué servicio es? Dime su nombre como está en el catálogo.' };
+
+  // Si el texto coincide con varios servicios con el mismo puntaje (p. ej.
+  // "manicure" → semipermanente y tradicional), se pide elegir en vez de
+  // agendar uno al azar.
+  const candServ = coincidenciasPorNombre(servicios, 'name', q);
+  const topServ = candServ.length ? candServ[0].score : 0;
+  const empateServ = candServ.filter((c) => c.score === topServ);
+  if (topServ < 1000 && empateServ.length > 1) {
+    const nombres = empateServ.map((c) => c.item.name).join(', ');
+    return { falta: `Hay varios servicios que coinciden: ${nombres}. ¿Cuál quieres agendar?` };
+  }
+
   if (!fecha) return { falta: '¿Para qué fecha es la cita? Por ejemplo: 26 de diciembre.' };
   if (!hora) return { falta: '¿A qué hora es la cita? Por ejemplo: a las 10:00.' };
   const dt = new Date(`${fecha}T${hora}:00.000-05:00`);

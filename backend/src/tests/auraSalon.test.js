@@ -634,6 +634,49 @@ describe('Aura F3 — propuestas de acciones (ask)', () => {
     expect(res.body.intent).toBe('agenda_manana');
     expect(res.body.propuesta).toBeUndefined();
   });
+
+  test('agendar cita: "programe cita para 26/12/2026 sonia herrera manicure 10:30 am" (forma conjugada + dd/mm/yyyy)', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: WORKER_ROWS }],
+      [RE_SERVICES, { rows: SVC_ROWS }],
+      [RE_INSERT_ACTION, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'programe cita para 26/12/2026 sonia herrera manicure 10:30 am' } }),
+      res
+    );
+    expect(res.body.intent).toBe('accion_agendar_cita');
+    expect(res.body.propuesta.parametros).toMatchObject({
+      provider_id: 64,
+      service_nombre: 'Manicure tradicional',
+      fecha: '2026-12-26',
+      hora: '10:30',
+      scheduled_at: '2026-12-26T15:30:00.000Z',
+    });
+  });
+
+  test('agendar cita: "manicure" ambiguo (semipermanente y tradicional) pide elegir el servicio', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: WORKER_ROWS }],
+      [RE_SERVICES, { rows: [
+        { id: 'svc-semi', name: 'Manicure semipermanente', price: '70000', duration_minutes: 90 },
+        { id: 'svc-trad', name: 'Manicure tradicional', price: '36000', duration_minutes: 35 },
+      ] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'programe cita para 26/12/2026 sonia herrera manicure 10:30 am' } }),
+      res
+    );
+    expect(res.body.intent).toBe('accion_incompleta');
+    expect(res.body.texto).toContain('Hay varios servicios que coinciden');
+    expect(res.body.texto).toContain('Manicure semipermanente');
+    expect(res.body.texto).toContain('Manicure tradicional');
+    expect(client.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_actions'))).toBeFalsy();
+  });
 });
 
 describe('Aura F3 — confirmación (confirmAura)', () => {
