@@ -657,6 +657,37 @@ describe('Aura F3 — propuestas de acciones (ask)', () => {
     });
   });
 
+  test('agendar cita: respuesta de aclaración con contexto completa la propuesta', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: WORKER_ROWS }],
+      [RE_SERVICES, { rows: [
+        { id: 'svc-semi', name: 'Manicure semipermanente', price: '70000', duration_minutes: 90 },
+        { id: 'svc-trad', name: 'Manicure tradicional', price: '36000', duration_minutes: 35 },
+      ] }],
+      [RE_INSERT_ACTION, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: {
+        question: 'manicure semipermanente',
+        contexto: 'programe cita con sonia herrera de manicure el 26/12/2026 10:30 am',
+      } }),
+      res
+    );
+    expect(res.body.intent).toBe('accion_agendar_cita');
+    expect(res.body.propuesta.parametros).toMatchObject({
+      provider_id: 64,
+      professional_nombre: 'Sonia Herrera',
+      service_ids: ['svc-semi'],
+      service_nombre: 'Manicure semipermanente',
+      precio: 70000,
+      fecha: '2026-12-26',
+      hora: '10:30',
+      scheduled_at: '2026-12-26T15:30:00.000Z',
+    });
+  });
+
   test('agendar cita: "manicure" ambiguo (semipermanente y tradicional) pide elegir el servicio', async () => {
     const client = clienteFalso([
       [RE_CTX, CTX_F3],

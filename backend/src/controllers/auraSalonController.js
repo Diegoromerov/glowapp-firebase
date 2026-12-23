@@ -918,6 +918,14 @@ function crearAuraSalonController(deps = {}) {
       const canal = String(cuerpo.canal || 'texto').toLowerCase() === 'voz' ? 'voz' : 'texto';
       const q = normalizar(pregunta);
       const intencionBase = detectarIntencion(q);
+
+      // Contexto de aclaración: si la pregunta anterior quedó como acción
+      // incompleta (p. ej. "Hay varios servicios que coinciden… ¿Cuál?"), el
+      // siguiente mensaje ("manicure semipermanente") se interpreta junto con
+      // ella para armar la propuesta, en vez de tratarlo como consulta nueva.
+      const contexto = String(cuerpo.contexto || '').trim().slice(0, 300);
+      const preguntaAccion = contexto ? `${contexto}. ${pregunta}` : pregunta;
+      const qAccion = normalizar(preguntaAccion);
       const periodoKey = detectarPeriodo(q);
       const rangoSel = rangoDe(periodoKey);
 
@@ -941,9 +949,9 @@ function crearAuraSalonController(deps = {}) {
         }
 
         // ── F3: acciones de escritura → propuesta con confirmación ──────────
-        const accionDetectada = detectarAccion(q, pregunta);
+        const accionDetectada = detectarAccion(qAccion, preguntaAccion);
         if (accionDetectada) {
-          const armado = await armarPropuesta(accionDetectada, client, ctx, salonId, q, pregunta);
+          const armado = await armarPropuesta(accionDetectada, client, ctx, salonId, qAccion, preguntaAccion);
           const periodoBase = {
             etiqueta: rangoSel.etiqueta,
             desde: rangoSel.desde,

@@ -134,6 +134,10 @@ class _AuraSheetState extends State<AuraSheet> {
   final FlutterTts _tts = FlutterTts();
 
   final List<Map<String, dynamic>> _hilos = [];
+  // Contexto de aclaración para acciones: si la respuesta anterior fue
+  // accion_incompleta ("¿Cuál servicio?"), la siguiente pregunta se envía junto
+  // con esta para completar la propuesta.
+  String? _contextoAccion;
   List<Map<String, dynamic>> _faq = const [];
   bool _puedeCurar = false;
   bool _cargandoFaq = true;
@@ -568,11 +572,23 @@ class _AuraSheetState extends State<AuraSheet> {
     try {
       final res = await ApiService.post(
         '/api/salon/${widget.salonId}/aura/ask',
-        {'question': q, 'canal': canal},
+        {
+          'question': q,
+          'canal': canal,
+          if (_contextoAccion != null) 'contexto': _contextoAccion,
+        },
       );
       if (!mounted) return;
       if (res is Map && res['success'] == true) {
         final resp = Map<String, dynamic>.from(res);
+        final intent = (resp['intent'] ?? '').toString();
+        if (intent == 'accion_incompleta') {
+          final base = _contextoAccion != null ? '$_contextoAccion ' : '';
+          _contextoAccion = ('$base$q').trim().substring(0,
+              ('$base$q').trim().length > 280 ? 280 : ('$base$q').trim().length);
+        } else {
+          _contextoAccion = null;
+        }
         final detalle = (resp['detalle'] as List?) ?? const [];
         final vozPlano = <String>[
           (resp['texto'] ?? '').toString(),

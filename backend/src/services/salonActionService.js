@@ -68,6 +68,50 @@ async function buscarTrabajador(client, ctx, { workerUserId, workerNombre }) {
 }
 
 /** Busca servicio activo del salón por id o por nombre. */
+/**
+ * Resuelve el servicio y detecta ambigüedad: si el texto coincide con varios
+ * servicios con el mismo puntaje (p. ej. "manicure" → Manicure tradicional /
+ * Manicure semipermanente), devuelve la lista para que se pregunte al usuario
+ * en vez de agendar uno al azar.
+ */
+async function coincidenciasServicio(client, ctx, { serviceId, serviceNombre }) {
+  const r = await client.query(
+    `SELECT id::text AS id, name, price, duration_minutes
+       FROM services
+      WHERE is_active = true
+        AND (salon_id = $1 OR (salon_id IS NULL AND business_profile_id = $2))
+      ORDER BY name`,
+    [ctx.salonId, ctx.business_profile_id]
+  );
+  const lista = r.rows || [];
+  if (serviceId) {
+    const porId = lista.find((s) => String(s.id) === String(serviceId));
+    if (porId) return { item: porId, ambiguos: [] };
+  }
+  const q = normalizar(serviceNombre);
+  if (!q) return { item: null, ambiguos: [] };
+  const texto = ` ${q} `;
+  const puntuados = [];
+  for (const s of lista) {
+    const n = normalizar(s.name);
+    if (!n) continue;
+    if (texto.includes(` ${n} `)) { puntuados.push({ s, score: 1000 }); continue; }
+    let mejor = 0;
+    for (const t of n.split(' ')) {
+      if (t.length >= 3 && texto.includes(` ${t} `) && t.length > mejor) mejor = t.length;
+    }
+    if (mejor > 0) puntuados.push({ s, score: mejor });
+  }
+  puntuados.sort((a, b) => b.score - a.score);
+  if (!puntuados.length) return { item: null, ambiguos: [] };
+  const top = puntuados[0].score;
+  const empate = puntuados.filter((x) => x.score === top);
+  if (top < 1000 && empate.length > 1) {
+    return { item: null, ambiguos: empate.map((x) => x.s.name) };
+  }
+  return { item: puntuados[0].s, ambiguos: [] };
+}
+
 async function buscarServicio(client, ctx, { serviceId, serviceNombre }) {
   const r = await client.query(
     `SELECT id::text AS id, name, price, duration_minutes
@@ -208,11 +252,17 @@ async function proponerAccion(client, ctx, { userId, subRol, accion, parametros 
       workerNombre: parametros.worker_nombre ?? parametros.worker_name ?? parametros.profesional,
     });
     if (!worker) return { error: '¿Qué profesional atiende el servicio sin cita? Dime su nombre como está en Mi Equipo.' };
-    const servicio = await buscarServicio(client, ctx, {
+    const sres = await coincidenciasServicio(client, ctx, {
       serviceId: parametros.service_id,
       serviceNombre: parametros.service_nombre ?? parametros.service_name ?? parametros.servicio,
     });
-    if (!servicio) return { error: '¿Qué servicio es? Dime su nombre como está en el catálogo.' };
+    const servicio = sres.item;
+    if (!servicio) {
+      if (sres.ambiguos.length > 1) {
+        return { error: `Hay varios servicios que coinciden: ${sres.ambiguos.join(', ')}. Pide al usuario que diga el nombre exacto del servicio.` };
+      }
+      return { error: '¿Qué servicio es? Dime su nombre como está en el catálogo.' };
+    }
     const precio = Math.round(Number(servicio.price) || 0);
     const metodo = metodoPago(parametros.metodo_pago);
     pars = {
@@ -235,11 +285,17 @@ async function proponerAccion(client, ctx, { userId, subRol, accion, parametros 
       workerNombre: parametros.worker_nombre ?? parametros.worker_name ?? parametros.profesional,
     });
     if (!worker) return { error: '¿Con qué profesional es la cita? Dime su nombre como está en Mi Equipo.' };
-    const servicio = await buscarServicio(client, ctx, {
+    const sres = await coincidenciasServicio(client, ctx, {
       serviceId: parametros.service_id,
       serviceNombre: parametros.service_nombre ?? parametros.service_name ?? parametros.servicio,
     });
-    if (!servicio) return { error: '¿Qué servicio es la cita? Dime su nombre como está en el catálogo.' };
+    const servicio = sres.item;
+    if (!servicio) {
+      if (sres.ambiguos.length > 1) {
+        return { error: `Hay varios servicios que coinciden: ${sres.ambiguos.join(', ')}. Pide al usuario que diga el nombre exacto del servicio.` };
+      }
+      return { error: '¿Qué servicio es la cita? Dime su nombre como está en el catálogo.' };
+    }
     if (!parametros.fecha || !parametros.hora) {
       return { error: 'Indica la fecha (YYYY-MM-DD) y la hora (HH:MM, hora Colombia) de la cita.' };
     }

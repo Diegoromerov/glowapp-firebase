@@ -194,6 +194,29 @@ describe('Aura Co-Pilot · propose_salon_action', () => {
     expect(r.message).toContain('monto');
   });
 
+  test('agendar_cita: servicio ambiguo ("manicure") devuelve las opciones en vez de elegir al azar', async () => {
+    rutasBase('DUEÑO');
+    fakePg._rutas = [
+      [SERVICIOS_BUSCAR_QUERY, { rows: [
+        { id: 'svc-semi', name: 'Manicure semipermanente', price: '70000.00', duration_minutes: 90 },
+        { id: 'svc-trad', name: 'Manicure tradicional', price: '36000.00', duration_minutes: 35 },
+      ] }],
+      ...fakePg._rutas,
+    ];
+    const manana = new Date(Date.now() - 5 * 3600 * 1000 + 86400000).toISOString().slice(0, 10);
+    const r = await executeAuraTool('propose_salon_action', {
+      action: 'agendar_cita',
+      worker_name: 'Sonia',
+      service_name: 'manicure',
+      fecha: manana,
+      hora: '10:00',
+    }, 152, 'SALON', 'salon-21');
+    expect(r.status).toBe('error');
+    expect(r.message).toContain('Hay varios servicios que coinciden');
+    expect(r.message).toContain('Manicure semipermanente');
+    expect(r.message).toContain('Manicure tradicional');
+  });
+
   test('fechaHoraColombiaAIso: 14:00 Colombia = 19:00 UTC', () => {
     const dt = salonAction.fechaHoraColombiaAIso('2026-12-23', '14:00');
     expect(dt.toISOString()).toBe('2026-12-23T19:00:00.000Z');
