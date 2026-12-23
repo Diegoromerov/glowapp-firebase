@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>GlowApp usa el micrófono para dictar tus consultas y preguntas a Aura sin escribir.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>GlowApp usa el reconocimiento de voz para convertir lo que dictas en texto dentro de Aura.</string>
 </dict>
 </plist>
