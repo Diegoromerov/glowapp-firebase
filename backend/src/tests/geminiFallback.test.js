@@ -254,8 +254,8 @@ describe('geminiFallback', () => {
       // Verificar que se pasaron 8 herramientas
       expect(capturedTools).toBeDefined();
       const declarations = capturedTools[0]?.functionDeclarations || [];
-      // 14: la fuente única declara las 14 herramientas AURA (antes 11).
-      expect(declarations.length).toBe(14);
+      // 24: la fuente única declara las 24 herramientas AURA (14 anteriores + 10 del salón/acciones).
+      expect(declarations.length).toBe(24);
 
       const toolNames = declarations.map(d => d.name);
       expect(toolNames).toContain('query_user_biometric_profile');

@@ -750,4 +750,71 @@ describe('Aura F3 — confirmación (confirmAura)', () => {
     expect(res.body.texto).toContain('Solo el dueño o un administrador');
     expect(llamado).toBe(false);
   });
+
+  test('agendar cita: dueño/recepción confirma y delega en createSalonBooking con cliente de mostrador', async () => {
+    const fila = filaAccion({
+      accion: 'agendar_cita',
+      parametros: {
+        provider_id: 64,
+        professional_nombre: 'Sonia Herrera',
+        service_ids: ['svc-uuid-1'],
+        service_nombre: 'Manicure tradicional',
+        precio: 36000,
+        fecha: '2026-12-23',
+        hora: '14:00',
+        scheduled_at: '2026-12-23T19:00:00.000Z',
+        client_name: 'Laura Gómez',
+        client_phone: '3001234567',
+        notes: null,
+      },
+    });
+    const client = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [fila] }],
+      [RE_CLAIM, { rows: [{ id: 5 }] }],
+      [/INSERT INTO usuarios \(nombre, email, auth_provider/, { rows: [] }],
+      [/SELECT id FROM usuarios WHERE email/, { rows: [{ id: 777 }] }],
+      [RE_CIERRE, { rows: [] }],
+    ]);
+    let recibido = null;
+    const fakeCita = async (reqC, resC) => {
+      recibido = reqC;
+      resC.status(201).json({ success: true, booking_id: 'b-cita-1', bookings: [{ id: 'b-cita-1' }] });
+    };
+    const res = resMock();
+    await controlador(client, { createSalonBooking: fakeCita }).confirmAura(
+      reqMock({ salonMembership: { sub_rol: 'RECEPCIONISTA' }, body: { token: 'tok-c', confirmar: true } }),
+      res
+    );
+    expect(res.body.estado).toBe('EJECUTADA');
+    expect(res.body.texto).toContain('Agendé la cita');
+    expect(res.body.texto).toContain('Manicure tradicional');
+    expect(res.body.texto).toContain('Laura Gómez');
+    expect(recibido.user.id).toBe(777);
+    expect(recibido.appAudience).toBe('provider');
+    expect(recibido.body).toMatchObject({
+      salon_id: SALON_ID,
+      provider_id: 64,
+      service_ids: ['svc-uuid-1'],
+      scheduled_at: '2026-12-23T19:00:00.000Z',
+      client_name: 'Laura Gómez',
+    });
+  });
+
+  test('agendar cita: un empleado no puede confirmarla', async () => {
+    const fila = filaAccion({ accion: 'agendar_cita', parametros: { provider_id: 64, service_ids: ['svc-1'] } });
+    const client = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [fila] }],
+      [RE_CLAIM, { rows: [{ id: 5 }] }],
+      [RE_CIERRE, { rows: [] }],
+    ]);
+    let llamado = false;
+    const res = resMock();
+    await controlador(client, { createSalonBooking: async () => { llamado = true; } }).confirmAura(
+      reqMock({ salonMembership: { sub_rol: 'EMPLEADO' }, body: { token: 'tok-c', confirmar: true } }),
+      res
+    );
+    expect(res.body.estado).toBe('ERROR');
+    expect(res.body.texto).toContain('Tu rol no puede agendar citas');
+    expect(llamado).toBe(false);
+  });
 });

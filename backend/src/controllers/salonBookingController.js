@@ -440,6 +440,8 @@ function crearSalonBookingController(deps = {}) {
             is_primary: isPrimary,
             primary_booking_id: generatedIds[0],
             group_position: i,
+            ...(body.client_name ? { walk_in_client_name: String(body.client_name).trim().slice(0, 150) } : {}),
+            ...(body.client_phone ? { walk_in_client_phone: String(body.client_phone).trim().slice(0, 30) } : {}),
           };
           // Cada servicio se cobra individualmente en el salón: su propia cita
           // lleva su precio, base e IVA (antes todo el grupo iba sumado en la

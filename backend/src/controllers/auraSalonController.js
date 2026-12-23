@@ -543,6 +543,7 @@ function crearAuraSalonController(deps = {}) {
   const liquidacionesHandler = deps.getLiquidaciones || salonWorkersController.getLiquidaciones;
   const walkInHandler = deps.createWalkInBooking || salonBookingController.createWalkInBooking;
   const adelantoHandler = deps.createAdvance || salonWorkersController.createAdvance;
+  const citaHandler = deps.createSalonBooking || salonBookingController.createSalonBooking;
   // RAG inyectable para pruebas; en producción es ragService de src/services.
   const obtenerRag = () => deps.ragService || getRagService();
 
@@ -1300,6 +1301,55 @@ function crearAuraSalonController(deps = {}) {
             `Trabajador: ${parametros.worker_nombre}`,
             `Método: ${parametros.metodo_pago}`,
             ...(adv.voucher_ref || adv.referencia ? [`Vale: ${adv.voucher_ref || adv.referencia}`] : []),
+          ];
+        } else if (fila.accion === 'agendar_cita') {
+          if (!puedeCaja) {
+            throw Object.assign(new Error('Tu rol no puede agendar citas.'), { code: 'SIN_PERMISO' });
+          }
+          // Cita de mostrador: bookings.client_id es NOT NULL, se usa el cliente
+          // placeholder del salón (igual que el servicio sin cita).
+          const placeholderEmail = `mostrador+salon${salonId}@glowapp.local`;
+          const placeholderId = await conSistema(async (client) => {
+            await client.query(
+              `INSERT INTO usuarios (nombre, email, auth_provider, is_active, onboarding_completo)
+               VALUES ('Cliente de mostrador', $1, 'LOCAL', true, true)
+               ON CONFLICT (email) DO NOTHING`,
+              [placeholderEmail]
+            );
+            const r = await client.query('SELECT id FROM usuarios WHERE email = $1 LIMIT 1', [placeholderEmail]);
+            return Number((r.rows[0] || {}).id || 0);
+          });
+          if (!placeholderId) throw new Error('No se pudo preparar el cliente de mostrador.');
+          const out = await invocarHandler(citaHandler, {
+            user: { id: placeholderId },
+            salonId,
+            salonMembership: req.salonMembership,
+            params: { salonId: String(salonId) },
+            query: {},
+            appAudience: 'provider',
+            body: {
+              salon_id: salonId,
+              provider_id: parametros.provider_id,
+              service_ids: parametros.service_ids,
+              scheduled_at: parametros.scheduled_at,
+              notes: parametros.notes || null,
+              client_name: parametros.client_name || null,
+              client_phone: parametros.client_phone || null,
+            },
+          });
+          const b = out && out.body;
+          if (!b || b.success !== true || out.status >= 400) {
+            throw new Error((b && (b.error || b.message)) || 'No se pudo agendar la cita.');
+          }
+          resultado = { booking_id: b.booking_id || null, citas: b.bookings || [] };
+          const hora = String(parametros.hora || '').slice(0, 5);
+          texto = `Listo. Agendé la cita de ${parametros.service_nombre} con ${parametros.professional_nombre} para el ${parametros.fecha} a las ${hora}${parametros.client_name ? ` para ${parametros.client_name}` : ''}.`;
+          detalle = [
+            `Servicio: ${parametros.service_nombre}`,
+            `Profesional: ${parametros.professional_nombre}`,
+            `Fecha: ${parametros.fecha} ${hora} (hora Colombia)`,
+            ...(parametros.client_name ? [`Cliente: ${parametros.client_name}`] : []),
+            `Precio: ${cop(parametros.precio)}`,
           ];
         } else {
           throw new Error('Acción no soportada.');

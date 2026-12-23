@@ -11,7 +11,8 @@ const businessWorkflowService = require('./businessWorkflowService');
 const businessRequirementService = require('./businessRequirementService');
 const businessRepository = require('../repositories/businessRepository');
 const { KNOWLEDGE_CATEGORIES } = require('../config/knowledgeCategories');
-const { pool } = require('../config/db');
+const { pool, systemPool } = require('../config/db');
+const { runAsSystem } = require('../config/tenantRouting');
 const { consumeAuraBusinessQuery, withBusinessComplianceRead } = require('./usageMeteringService');
 
 function businessComplianceAccessError(access) {
@@ -267,6 +268,108 @@ const AURA_TOOLS_DEFINITIONS = [
       parameters: {
         type: 'object',
         properties: {}
+      }
+    }
+  },
+  // ── AURA CO-PILOT SALÓN: consultas completas del salón (lectura) ─────────
+  {
+    type: 'function',
+    function: {
+      name: 'get_salon_overview',
+      description: 'Resumen completo del salón del usuario: perfil (nombre, dirección, ciudad, teléfono, plan), equipo con nombres y servicios, catálogo (total de servicios activos), citas de hoy/semana/mes, caja de hoy/mes y estado del inventario. Úsala como primera consulta cuando pregunten en general por el salón, su estado o parámetros.',
+      parameters: { type: 'object', properties: {} }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_salon_workers',
+      description: 'Lista los trabajadores/miembros ACTIVOS del salón con su user_id, nombre, rol/sub_rol, porcentaje de comisión y los servicios que cada uno presta. Úsala para preguntas sobre trabajadores, equipo, empleados, quién hace qué servicio o comisiones.',
+      parameters: { type: 'object', properties: {} }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_salon_services',
+      description: 'Lista el catálogo de servicios ACTIVOS del salón: id, nombre, precio en pesos, duración en minutos, categoría y profesionales que lo prestan.',
+      parameters: { type: 'object', properties: {} }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_salon_agenda',
+      description: 'Devuelve las citas del salón en un periodo, con fecha y hora en hora Colombia, servicio, cliente, profesional, estado, pago y monto. Filtra por profesional si se indica professional_name.',
+      parameters: {
+        type: 'object',
+        properties: {
+          period: { type: 'string', enum: ['hoy', 'manana', 'ayer', 'semana', 'mes'], description: 'Periodo en hora Colombia. "manana" = día siguiente. Por defecto hoy.' },
+          professional_name: { type: 'string', description: 'Nombre del profesional para filtrar sus citas (opcional).' }
+        }
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_salon_cash',
+      description: 'Resumen de caja del salón en un periodo: ingresos, egresos, neto, número de movimientos y últimos movimientos con fecha (hora Colombia), tipo, concepto, monto y método de pago.',
+      parameters: {
+        type: 'object',
+        properties: {
+          period: { type: 'string', enum: ['hoy', 'ayer', 'semana', 'mes', 'mes_pasado'], description: 'Periodo en hora Colombia. Por defecto hoy.' }
+        }
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_salon_inventory',
+      description: 'Inventario del salón: total de productos activos, cuántos tienen stock bajo o agotado y el detalle de los que están bajos/agotados.',
+      parameters: { type: 'object', properties: {} }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_salon_clients',
+      description: 'Clientes del salón de los últimos 6 meses: total, recurrentes, activos, inactivos y el top de clientes por número de citas.',
+      parameters: { type: 'object', properties: {} }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_salon_plan',
+      description: 'Plan SaaS contratado del salón: nombre, precio mensual, límites (miembros, sedes, consultas Aura, etc.) y uso actual.',
+      parameters: { type: 'object', properties: {} }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_salon_payouts',
+      description: 'Liquidaciones y comisiones del salón en el periodo de liquidación vigente: por trabajador bruto, comisión, adelantos pendientes, neto y si ya fue liquidado.',
+      parameters: { type: 'object', properties: {} }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'propose_salon_action',
+      description: 'Propone una acción de escritura sobre el salón para que el usuario la confirme (NO se ejecuta hasta confirmar). Acciones: agendar_cita (crear una cita: requiere worker_name/professional nombre o worker_user_id, service_name, fecha YYYY-MM-DD, hora HH:MM en hora Colombia, cliente opcional), caja_movimiento (tipo INGRESO|GASTO, concepto, monto, metodo_pago, descripcion), adelanto (worker_name, monto, metodo_pago, descripcion), walk_in (servicio sin cita: worker_name, service_name, metodo_pago).',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['agendar_cita', 'caja_movimiento', 'adelanto', 'walk_in'] },
+          parameters: {
+            type: 'object',
+            description: 'Parámetros según la acción. agendar_cita: {worker_name, service_name, fecha:"YYYY-MM-DD", hora:"HH:MM", client_name?, client_phone?, notes?}; caja_movimiento: {tipo:"INGRESO"|"GASTO", concepto, monto, metodo_pago, descripcion?}; adelanto: {worker_name, monto, metodo_pago, descripcion?}; walk_in: {worker_name, service_name, metodo_pago}.'
+          }
+        },
+        required: ['action', 'parameters']
       }
     }
   }
@@ -688,6 +791,126 @@ async function executeAuraTool(toolName, args, userId, userRole = 'provider', te
             citas_este_mes: parseInt(salon.total_citas_mes || 0, 10)
           }
         };
+      }
+
+      // ── AURA CO-PILOT SALÓN: lecturas completas y propuestas de acción ────
+      case 'get_salon_overview':
+      case 'get_salon_workers':
+      case 'get_salon_services':
+      case 'get_salon_agenda':
+      case 'get_salon_cash':
+      case 'get_salon_inventory':
+      case 'get_salon_clients':
+      case 'get_salon_plan':
+      case 'get_salon_payouts': {
+        const salonData = require('./salonDataService');
+        const salonAction = require('./salonActionService');
+        return await runAsSystem({ pool, systemPool }, async (client) => {
+          const ctx = await salonData.contextoSalon(client, { businessProfileId: tenantId, userId });
+          if (!ctx) return { status: 'not_found', message: 'No encontré un salón activo para tu usuario.' };
+          const rol = ctx.subRol;
+          const esAdmin = ['DUEÑO', 'ADMINISTRADOR'].includes(rol);
+          const esGestion = ['DUEÑO', 'ADMINISTRADOR', 'RECEPCIONISTA', 'MANAGER'].includes(rol);
+          const sinPermiso = (que) => ({ status: 'forbidden', message: `Tu rol (${rol || 'sin rol'}) no puede consultar ${que}.` });
+
+          if (toolName === 'get_salon_overview') {
+            const resumen = await salonData.resumenSalon(client, ctx);
+            return { status: 'success', ...resumen };
+          }
+          if (toolName === 'get_salon_workers') {
+            const trabajadores = await salonData.obtenerTrabajadores(client, ctx);
+            return { status: 'success', salon_id: ctx.salonId, total: trabajadores.length, trabajadores };
+          }
+          if (toolName === 'get_salon_services') {
+            const servicios = await salonData.obtenerServicios(client, ctx);
+            return { status: 'success', total: servicios.length, servicios };
+          }
+          if (toolName === 'get_salon_agenda') {
+            const period = args.period || args.periodo || 'hoy';
+            let providerId = null;
+            if (['EMPLEADO', 'PRESTADOR_INDEPENDIENTE'].includes(rol)) providerId = ctx.userId;
+            if (args.professional_name) {
+              const w = await salonAction.buscarTrabajador(client, ctx, { workerNombre: args.professional_name });
+              if (!w) return { status: 'not_found', message: `No encontré al profesional "${args.professional_name}" en el equipo activo del salón.` };
+              providerId = w.user_id;
+            }
+            const agenda = await salonData.obtenerAgenda(client, ctx, period, { providerId });
+            return { status: 'success', ...agenda };
+          }
+          if (toolName === 'get_salon_cash') {
+            if (!esGestion) return sinPermiso('la caja del salón');
+            const caja = await salonData.obtenerCaja(client, ctx, args.period || args.periodo || 'hoy');
+            return { status: 'success', ...caja };
+          }
+          if (toolName === 'get_salon_inventory') {
+            if (!esGestion) return sinPermiso('el inventario del salón');
+            const inv = await salonData.obtenerInventario(client, ctx);
+            return {
+              status: 'success',
+              total_items: inv.total,
+              stock_bajo: inv.bajos,
+              agotados: inv.agotados,
+              productos_bajos: inv.items_bajos,
+            };
+          }
+          if (toolName === 'get_salon_clients') {
+            if (!esGestion) return sinPermiso('los clientes del salón');
+            const clientes = await salonData.obtenerClientes(client, ctx);
+            return { status: 'success', ...clientes };
+          }
+          if (toolName === 'get_salon_plan') {
+            if (!esAdmin) return sinPermiso('el plan del salón');
+            const plan = await salonData.obtenerPlan(client, ctx);
+            return { status: 'success', ...plan };
+          }
+          if (toolName === 'get_salon_payouts') {
+            if (!esAdmin) return sinPermiso('las liquidaciones del salón');
+            const salonWorkersController = require('../controllers/salonWorkersController');
+            const body = await salonData.obtenerLiquidaciones(
+              ctx,
+              { user: { id: ctx.userId }, salonMembership: { sub_rol: rol, role: ctx.role } },
+              salonWorkersController.getLiquidaciones
+            );
+            if (body && body.error) return { status: 'error', message: body.error };
+            const workers = (body.workers || []).map((w) => ({
+              nombre: w.nombre,
+              servicios: w.servicios,
+              bruto: w.bruto,
+              comision: w.comision,
+              comision_porcentaje: w.comision_porcentaje,
+              adelantos_pendientes: w.adelantos_pendientes,
+              neto: w.neto,
+              ya_liquidado: w.ya_liquidado === true,
+            }));
+            return { status: 'success', periodo: body.periodo || null, totales: body.totales || null, workers };
+          }
+          return { status: 'error', message: 'Herramienta no implementada.' };
+        });
+      }
+
+      case 'propose_salon_action': {
+        const salonData = require('./salonDataService');
+        const salonAction = require('./salonActionService');
+        return await runAsSystem({ pool, systemPool }, async (client) => {
+          const ctx = await salonData.contextoSalon(client, { businessProfileId: tenantId, userId });
+          if (!ctx) return { status: 'not_found', message: 'No encontré un salón activo para tu usuario.' };
+          if (!ctx.membership) return { status: 'forbidden', message: 'Tu usuario no tiene una membresía activa en este salón.' };
+          const prop = await salonAction.proponerAccion(client, ctx, {
+            userId: ctx.userId,
+            subRol: ctx.subRol,
+            accion: args.action || args.accion,
+            parametros: args.parameters || args.parametros || {},
+          });
+          if (prop.error) return { status: 'error', message: prop.error };
+          return {
+            status: 'propuesta',
+            token: prop.token,
+            accion: prop.accion,
+            titulo: prop.titulo,
+            resumen: prop.resumen,
+            instrucciones: `Presenta al usuario el resumen de la propuesta y pídele confirmar con el botón del chat. Al final de tu respuesta agrega EXACTAMENTE y en su propia línea el marcador [[AURA_PROPUESTA:${prop.token}]]. No escribas el token en el texto.`,
+          };
+        });
       }
 
       default:

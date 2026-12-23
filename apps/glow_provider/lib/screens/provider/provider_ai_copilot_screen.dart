@@ -28,6 +28,9 @@ class _ProviderAiCopilotScreenState extends State<ProviderAiCopilotScreen> {
   bool _isSending = false;
   bool _isAuraThinking = false;
   String? _error;
+  // Propuestas de acción de Aura (marcador [[AURA_PROPUESTA:<token>]]):
+  // token → PROPUESTA | EN_CURSO | EJECUTADA | RECHAZADA | ERROR
+  final Map<String, String> _propEstado = {};
 
   WebSocketChannel? _webSocketChannel;
   final ReplyReconciler _replyReconciler = ReplyReconciler();
@@ -369,11 +372,13 @@ class _ProviderAiCopilotScreenState extends State<ProviderAiCopilotScreen> {
                             final msg = _messages[index];
                             final isUser = msg['sender_id'] != '0' &&
                                 msg['sender_id'] != '00000000-0000-0000-0000-000000000000';
-                            final cleanText = _cleanDsmlText(msg['message'] ?? '');
-                            if (cleanText.isEmpty && !isUser) {
+                            final prop = _extraerPropuesta(msg['message'] ?? '');
+                            final cleanText = _cleanDsmlText(prop['texto'] ?? '');
+                            final tokenProp = prop['token'] ?? '';
+                            if (cleanText.isEmpty && !isUser && tokenProp.isEmpty) {
                               return const SizedBox.shrink();
                             }
-                            return _buildMessageBubble(cleanText, isUser, msg['created_at']);
+                            return _buildMessageBubble(cleanText, isUser, msg['created_at'], tokenProp: tokenProp);
                           },
                         ),
             ),
@@ -490,7 +495,7 @@ class _ProviderAiCopilotScreenState extends State<ProviderAiCopilotScreen> {
     );
   }
 
-  Widget _buildMessageBubble(String text, bool isUser, String? timestamp) {
+  Widget _buildMessageBubble(String text, bool isUser, String? timestamp, {String tokenProp = ''}) {
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -562,10 +567,110 @@ class _ProviderAiCopilotScreenState extends State<ProviderAiCopilotScreen> {
                 onPressed: () => _publishPortfolioModal(context),
               ),
             ],
+            if (!isUser && tokenProp.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _buildPropuestaAcciones(tokenProp),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  // Detecta el marcador invisible de propuesta de acción que agrega el backend
+  // ([[AURA_PROPUESTA:<token>]]) y lo separa del texto visible.
+  Map<String, String> _extraerPropuesta(String raw) {
+    final m = RegExp(r'\[\[AURA_PROPUESTA:([A-Za-z0-9_-]+)\]\]').firstMatch(raw);
+    if (m == null) return {'texto': raw, 'token': ''};
+    return {'texto': raw.replaceAll(m.group(0)!, '').trim(), 'token': m.group(1) ?? ''};
+  }
+
+  Widget _buildPropuestaAcciones(String token) {
+    final estado = _propEstado[token] ?? 'PROPUESTA';
+    if (estado == 'EN_CURSO') {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: const [
+          SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFC5A052))),
+          SizedBox(width: 8),
+          Text('Ejecutando acción...', style: TextStyle(fontFamily: 'Inter', fontSize: 12, color: Color(0xFF8C7E74))),
+        ],
+      );
+    }
+    if (estado == 'EJECUTADA' || estado == 'RECHAZADA' || estado == 'ERROR') {
+      final label = estado == 'EJECUTADA'
+          ? '✅ Acción ejecutada'
+          : estado == 'RECHAZADA'
+              ? 'Acción cancelada'
+              : 'No se pudo ejecutar la acción';
+      final color = estado == 'EJECUTADA' ? const Color(0xFF2E7D32) : const Color(0xFFB3261E);
+      return Text(label, style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600, color: color));
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF1F1A15),
+            foregroundColor: const Color(0xFFC5A052),
+            elevation: 0,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          ),
+          icon: const Icon(Icons.check_rounded, size: 16),
+          label: const Text('Confirmar', style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.bold)),
+          onPressed: () => _confirmarPropuesta(token, true),
+        ),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFF1F1A15),
+            side: const BorderSide(color: Color(0xFFC5A052)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          ),
+          icon: const Icon(Icons.close_rounded, size: 16),
+          label: const Text('Cancelar', style: TextStyle(fontFamily: 'Inter', fontSize: 12, fontWeight: FontWeight.w600)),
+          onPressed: () => _confirmarPropuesta(token, false),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _confirmarPropuesta(String token, bool confirmar) async {
+    if ((_propEstado[token] ?? 'PROPUESTA') == 'EN_CURSO') return;
+    setState(() => _propEstado[token] = 'EN_CURSO');
+    try {
+      final res = await ApiService.post('/api/chat/aura/confirm', {'token': token, 'confirmar': confirmar});
+      if (!mounted) return;
+      final ok = res is Map && res['success'] == true;
+      final estado = ok
+          ? ((res['estado'] ?? '').toString().isEmpty ? 'EJECUTADA' : res['estado'].toString())
+          : 'ERROR';
+      final texto = ok
+          ? [
+              ((res['texto'] ?? '').toString()),
+              ...(((res['detalle'] as List?) ?? const [])).map((e) => e.toString()),
+            ].where((s) => s.trim().isNotEmpty).join('\n')
+          : ((res is Map ? (res['error'] ?? res['message']) : null) ?? 'No se pudo completar la acción.').toString();
+      setState(() {
+        _propEstado[token] = estado;
+        _messages.add({
+          'id': 'local_${DateTime.now().millisecondsSinceEpoch}',
+          'sender_id': '0',
+          'receiver_id': '0',
+          'message': texto,
+          'created_at': DateTime.now().toIso8601String(),
+        });
+      });
+      _scrollToBottom();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _propEstado[token] = 'ERROR');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo confirmar la acción: ${mensajeHumano(e)}')),
+      );
+    }
   }
 
   void _publishFlashDealModal(BuildContext context) {

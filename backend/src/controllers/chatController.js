@@ -217,6 +217,85 @@ exports.sendMessage = async (req, res) => {
   }
 };
 
+// POST /api/chat/aura/confirm → confirma o rechaza una propuesta creada desde
+// el Co-Pilot (tool propose_salon_action). Reutiliza confirmAura de Aura F3.
+exports.confirmAuraAction = async (req, res) => {
+  try {
+    const token = String((req.body || {}).token || '').trim().slice(0, 64);
+    const confirmar = (req.body || {}).confirmar !== false;
+    if (!token) return res.status(400).json({ success: false, error: 'token inválido.' });
+
+    const propRes = await pool.query(
+      `SELECT a.salon_id, a.user_id, a.estado, a.accion, s.business_profile_id
+         FROM salon_aura_actions a
+         JOIN salones s ON s.id = a.salon_id
+        WHERE a.token = $1
+        LIMIT 1`,
+      [token]
+    );
+    const prop = propRes.rows[0];
+    if (!prop) return res.status(404).json({ success: false, error: 'La propuesta no existe.' });
+    if (Number(prop.user_id) !== Number(req.user.id)) {
+      return res.status(403).json({ success: false, error: 'Esta propuesta la pidió otro usuario.' });
+    }
+
+    const memRes = await pool.query(
+      `SELECT role, sub_rol FROM memberships
+        WHERE business_profile_id = $1 AND user_id = $2 AND status = 'ACTIVE'
+        LIMIT 1`,
+      [prop.business_profile_id, req.user.id]
+    );
+    const mem = memRes.rows[0];
+    if (!mem) {
+      return res.status(403).json({ success: false, error: 'No tienes una membresía activa en el salón.' });
+    }
+
+    const auraSalonController = require('./auraSalonController');
+    let capturado = null;
+    const fakeReq = {
+      user: req.user,
+      params: { salonId: String(prop.salon_id) },
+      salonId: Number(prop.salon_id),
+      salonMembership: {
+        user_id: req.user.id,
+        sub_rol: mem.sub_rol,
+        role: mem.role,
+        business_profile_id: prop.business_profile_id,
+      },
+      body: { token, confirmar },
+    };
+    const fakeRes = {
+      statusCode: 200,
+      status(code) { this.statusCode = code; return this; },
+      json(body) { capturado = { status: this.statusCode, body }; return this; },
+    };
+    await auraSalonController.confirmAura(fakeReq, fakeRes);
+    if (!capturado) return res.status(500).json({ success: false, error: 'Aura no respondió.' });
+
+    // El resultado queda en el historial como mensaje de Aura (sender 0).
+    if (capturado.status < 400 && capturado.body && capturado.body.success === true) {
+      const b = capturado.body;
+      const lineas = [String(b.texto || '')];
+      for (const d of b.detalle || []) lineas.push(String(d));
+      const texto = lineas.filter((s) => s && s.trim()).join('\n');
+      if (texto) {
+        try {
+          await pool.query(
+            `INSERT INTO messages (sender_id, receiver_id, message) VALUES (0, $1, $2)`,
+            [req.user.id, texto]
+          );
+        } catch (e) {
+          console.error('⚠️ No se pudo guardar el mensaje de Aura:', e.message);
+        }
+      }
+    }
+    return res.status(capturado.status).json(capturado.body);
+  } catch (error) {
+    console.error('❌ ERROR confirmAuraAction:', error.message);
+    return res.status(500).json({ success: false, error: 'Aura no pudo confirmar la acción.' });
+  }
+};
+
 // PATCH /api/chat/messages/:partnerId/read → Marcar mensajes recibidos como leídos
 exports.readMessages = async (req, res) => {
   try {

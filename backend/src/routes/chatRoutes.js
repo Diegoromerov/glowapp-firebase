@@ -11,6 +11,7 @@ const { rateLimitByUser } = require('../middleware/rateLimiter');
 router.get('/chat/conversations', authMiddleware, rateLimitByUser({ tier: 'free' }), chatController.getConversations);
 router.get('/chat/messages/:partnerId', authMiddleware, rateLimitByUser({ tier: 'free' }), chatController.getMessages);
 router.post('/chat/messages', authMiddleware, rateLimitByUser({ tier: 'free' }), chatController.sendMessage);
+router.post('/chat/aura/confirm', authMiddleware, rateLimitByUser({ tier: 'free' }), chatController.confirmAuraAction);
 router.patch('/chat/messages/:partnerId/read', authMiddleware, rateLimitByUser({ tier: 'free' }), chatController.readMessages);
 
 wrapRouterAsync(router);
