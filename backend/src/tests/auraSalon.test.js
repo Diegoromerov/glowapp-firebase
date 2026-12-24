@@ -708,6 +708,72 @@ describe('Aura F3 — propuestas de acciones (ask)', () => {
     expect(res.body.texto).toContain('Manicure tradicional');
     expect(client.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_actions'))).toBeFalsy();
   });
+
+  function fechaDiaMesColombia(dia, mesIdx) {
+    const co = new Date(Date.now() - 5 * 3600 * 1000);
+    let y = co.getUTCFullYear();
+    const m = co.getUTCMonth();
+    const d = co.getUTCDate();
+    if (mesIdx < m || (mesIdx === m && dia < d)) y += 1;
+    return `${y}-${String(mesIdx + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+  }
+
+  test('agendar cita sin verbo: "cita para 28 de diciembre 5 00 pm manicure sonia herrera" reconoce la acción y pide elegir servicio', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: WORKER_ROWS }],
+      [RE_SERVICES, { rows: [
+        { id: 'svc-semi', name: 'Manicure semipermanente', price: '70000', duration_minutes: 90 },
+        { id: 'svc-trad', name: 'Manicure tradicional', price: '36000', duration_minutes: 35 },
+      ] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'cita para 28 de diciembre 5 00 pm manicure sonia herrera' } }),
+      res
+    );
+    expect(res.body.intent).toBe('accion_incompleta');
+    expect(res.body.texto).toContain('Hay varios servicios que coinciden');
+    expect(res.body.texto).toContain('Manicure semipermanente');
+    expect(res.body.texto).toContain('Manicure tradicional');
+  });
+
+  test('agendar cita sin verbo y hora "5 00 pm": propuesta con 17:00 hora Colombia', async () => {
+    const client = clienteFalso([
+      [RE_CTX, CTX_F3],
+      [RE_WORKERS, { rows: WORKER_ROWS }],
+      [RE_SERVICES, { rows: SVC_ROWS }],
+      [RE_INSERT_ACTION, { rows: [] }],
+    ]);
+    const res = resMock();
+    await controlador(client).askAura(
+      reqMock({ body: { question: 'cita para 28 de diciembre 5 00 pm manicure tradicional sonia herrera' } }),
+      res
+    );
+    const fecha = fechaDiaMesColombia(28, 11);
+    expect(res.body.intent).toBe('accion_agendar_cita');
+    expect(res.body.propuesta.parametros).toMatchObject({
+      provider_id: 64,
+      professional_nombre: 'Sonia Herrera',
+      service_nombre: 'Manicure tradicional',
+      fecha,
+      hora: '17:00',
+      scheduled_at: `${fecha}T22:00:00.000Z`,
+    });
+  });
+
+  test('agendar cita: "citas de mañana" y "citas para mañana" siguen siendo consulta de agenda', async () => {
+    for (const pregunta of ['citas de mañana', 'citas para mañana']) {
+      const client = clienteFalso([
+        [RE_CTX, CTX_F3],
+        [/FROM bookings b/, { rows: [] }],
+      ]);
+      const res = resMock();
+      await controlador(client).askAura(reqMock({ body: { question: pregunta } }), res);
+      expect(res.body.intent).toBe('agenda_manana');
+      expect(res.body.propuesta).toBeUndefined();
+    }
+  });
 });
 
 describe('Aura F3 — confirmación (confirmAura)', () => {

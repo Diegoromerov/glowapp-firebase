@@ -168,7 +168,14 @@ function detectarAccion(q, original) {
   if (/\b(adelanto|vale|vales)\b/.test(q) && monto && !consulta) return 'adelanto';
   if (/\b(sin cita|walk ?in|walkin|mostrador)\b/.test(q) && !consulta) return 'walk_in';
   const agendaVerbo = /\b(agend\w*|program\w*|reserv\w*|sacame|saca|saque|sacalo|ponme|pon|poner|crea|crear|creame|creeme)\b/;
-  if (/\b(citas?|turnos?)\b/.test(q) && agendaVerbo.test(q) && !/\bsin cita\b/.test(q) && !consulta) return 'agendar_cita';
+  const pideCita = /\b(citas?|turnos?)\b/.test(q) && !/\bsin cita\b/.test(q) && !consulta;
+  // "cita para 28 de diciembre 5 00 pm …" no trae verbo: es una cita pedida
+  // con fecha/hora explícita. "citas de mañana" (sin hora ni día numérico)
+  // sigue siendo consulta de agenda.
+  const horaCita = extraerHoraCita(original);
+  const citaParaFecha =
+    /\b(citas?|turnos?)\b[\s\S]*?\bpara\s+(?:\d{1,2}\b|el\s+\d{1,2}\b|\d{4}-\d{2}-\d{2}\b)/.test(q);
+  if (pideCita && (agendaVerbo.test(q) || horaCita || citaParaFecha)) return 'agendar_cita';
   if (/\b(caja|ingreso|gasto|egreso)\b/.test(q) && verbos.test(q) && monto) return 'caja';
   return null;
 }
@@ -410,6 +417,9 @@ function extraerHoraCita(texto) {
     return `${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
   };
   let m = /\b(\d{1,2})[:.](\d{2})\s*(am|pm)?\b/.exec(t);
+  if (m) return armar(m[1], m[2], m[3]);
+  // "5 00 pm" / "5 30 pm" (hora y minutos separados por espacio).
+  m = /\b(\d{1,2})\s+(\d{2})\s*(am|pm)\b/.exec(t);
   if (m) return armar(m[1], m[2], m[3]);
   m = /\b(\d{1,2})\s*(am|pm)\b/.exec(t);
   if (m) return armar(m[1], 0, m[2]);
