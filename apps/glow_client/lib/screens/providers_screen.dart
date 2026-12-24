@@ -567,7 +567,7 @@ class _ProvidersScreenState extends State<ProvidersScreen>
       case 'gps':
         sourceIcon = Icons.gps_fixed;
         sourceColor = Colors.green;
-        sourceLabel = _ubicacion.desactualizado ? 'GPS (sin señal)' : 'GPS en vivo';
+        sourceLabel = 'GPS en vivo';
         break;
       case 'manual':
         sourceIcon = Icons.location_on;
@@ -3287,18 +3287,6 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    // Mi Ubicación: siempre visible, sin abrir el menú de capas.
-                    FloatingActionButton.small(
-                      heroTag: 'my_location_fab',
-                      tooltip: 'Mi ubicación',
-                      onPressed: _irAMiUbicacion,
-                      backgroundColor: AppTheme.surface,
-                      foregroundColor: AppTheme.primary,
-                      elevation: 3,
-                      shape: const CircleBorder(),
-                      child: const Icon(Icons.my_location, size: 20),
-                    ),
-                    const SizedBox(height: 10),
                     if (_isMapMenuOpen) ...[
                       // Botón 1: Chat y Asistencia
                       FloatingActionButton.small(
@@ -3474,6 +3462,18 @@ class _ProvidersScreenState extends State<ProvidersScreen>
                           Icons.play_circle_fill_rounded,
                           size: 20,
                         ),
+                      ),
+                      const SizedBox(height: 10),
+                      // Botón 3: Mi Ubicación
+                      FloatingActionButton.small(
+                        heroTag: 'my_location_fab',
+                        tooltip: 'Centrar Mi Ubicación',
+                        onPressed: _irAMiUbicacion,
+                        backgroundColor: AppTheme.surface,
+                        foregroundColor: AppTheme.primary,
+                        elevation: 3,
+                        shape: const CircleBorder(),
+                        child: const Icon(Icons.my_location, size: 20),
                       ),
                       const SizedBox(height: 10),
                     ],
