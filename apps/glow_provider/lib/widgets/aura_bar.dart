@@ -21,6 +21,7 @@ import 'package:glow_core/glow_core.dart'
     show ApiService, PermissionRationaleService, mensajeHumano;
 
 import '../screens/provider/provider_ai_copilot_screen.dart';
+import '../utils/aura_contexto.dart';
 import '../utils/aura_textos.dart';
 
 /// Barra compacta del AppBar: lupa + «Pregúntale a Aura» + micrófono.
@@ -201,6 +202,7 @@ class _AuraSheetState extends State<AuraSheet> {
   // accion_incompleta ("¿Cuál servicio?"), la siguiente pregunta se envía junto
   // con esta para completar la propuesta.
   String? _contextoAccion;
+  DateTime? _contextoHasta;
   List<Map<String, dynamic>> _faq = const [];
   bool _puedeCurar = false;
   bool _cargandoFaq = true;
@@ -629,6 +631,17 @@ class _AuraSheetState extends State<AuraSheet> {
       if (mounted) setState(() => _escuchando = false);
     }
     _ctrl.clear();
+    final contextoEnviar = usarContextoAura(
+      pregunta: q,
+      contexto: _contextoAccion,
+      hasta: _contextoHasta,
+    )
+        ? _contextoAccion
+        : null;
+    if (contextoEnviar == null) {
+      _contextoAccion = null;
+      _contextoHasta = null;
+    }
     setState(() {
       _hilos.add({'pregunta': q, 'respuesta': null, 'error': null, 'voz': ''});
       _enviando = true;
@@ -640,7 +653,7 @@ class _AuraSheetState extends State<AuraSheet> {
         {
           'question': q,
           'canal': canal,
-          if (_contextoAccion != null) 'contexto': _contextoAccion,
+          if (contextoEnviar != null) 'contexto': contextoEnviar,
         },
       );
       if (!mounted) return;
@@ -649,10 +662,13 @@ class _AuraSheetState extends State<AuraSheet> {
         final intent = (resp['intent'] ?? '').toString();
         if (intent == 'accion_incompleta') {
           final base = _contextoAccion != null ? '$_contextoAccion ' : '';
-          _contextoAccion = ('$base$q').trim().substring(0,
-              ('$base$q').trim().length > 280 ? 280 : ('$base$q').trim().length);
+          final acumulado = ('$base$q').trim();
+          _contextoAccion = acumulado.substring(
+              0, acumulado.length > 280 ? 280 : acumulado.length);
+          _contextoHasta = DateTime.now().add(const Duration(minutes: 3));
         } else {
           _contextoAccion = null;
+          _contextoHasta = null;
         }
         final detalle = (resp['detalle'] as List?) ?? const [];
         final vozPlano = <String>[

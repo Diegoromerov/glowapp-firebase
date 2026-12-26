@@ -829,13 +829,15 @@ describe('Aura F3 — confirmación (confirmAura)', () => {
 
     const ins = client.llamadas.find((c) => c.sql.startsWith('INSERT INTO caja_movimientos'));
     expect(ins).toBeTruthy();
-    // [tenant, salon, tipo, concepto, descripcion, monto, metodo, constancia, user, idem, hash]
+    // [tenant, salon, tipo, concepto, descripcion, monto, metodo, constancia, user,
+    //  fecha_movimiento, idem, hash] — la fecha viene de la propuesta (null si no venía)
     expect(ins.params[0]).toBe('tenant-1');
     expect(ins.params[1]).toBe(SALON_ID);
     expect(ins.params[2]).toBe('INGRESO');
     expect(ins.params[5]).toBe(50000);
-    expect(ins.params[9]).toBe('aura-tok-1');
-    expect(ins.params[10]).toHaveLength(64);
+    expect(ins.params[9]).toBeNull();
+    expect(ins.params[10]).toBe('aura-tok-1');
+    expect(ins.params[11]).toHaveLength(64);
 
     const cierre = client.llamadas.find((c) => c.sql.startsWith('UPDATE salon_aura_actions SET estado = $1'));
     expect(cierre.params[0]).toBe('EJECUTADA');
@@ -1000,6 +1002,10 @@ describe('Aura F3 — confirmación (confirmAura)', () => {
   });
 
   test('agendar cita: dueño/recepción confirma y delega en createSalonBooking con cliente de mostrador', async () => {
+    // Fecha futura relativa para que la validación "no en el pasado" no caduque.
+    const co = new Date(Date.now() - 5 * 3600 * 1000 + 3 * 86400000);
+    const fechaFutura = co.toISOString().slice(0, 10);
+    const programadaUtc = `${fechaFutura}T19:00:00.000Z`;
     const fila = filaAccion({
       accion: 'agendar_cita',
       parametros: {
@@ -1008,9 +1014,9 @@ describe('Aura F3 — confirmación (confirmAura)', () => {
         service_ids: ['svc-uuid-1'],
         service_nombre: 'Manicure tradicional',
         precio: 36000,
-        fecha: '2026-12-23',
+        fecha: fechaFutura,
         hora: '14:00',
-        scheduled_at: '2026-12-23T19:00:00.000Z',
+        scheduled_at: programadaUtc,
         client_name: 'Laura Gómez',
         client_phone: '3001234567',
         notes: null,
@@ -1043,7 +1049,7 @@ describe('Aura F3 — confirmación (confirmAura)', () => {
       salon_id: SALON_ID,
       provider_id: 64,
       service_ids: ['svc-uuid-1'],
-      scheduled_at: '2026-12-23T19:00:00.000Z',
+      scheduled_at: programadaUtc,
       client_name: 'Laura Gómez',
     });
   });
