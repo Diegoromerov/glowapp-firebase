@@ -646,51 +646,60 @@ function rangoDe(periodo, now = new Date()) {
   const { y, m, d, dow } = partesColombia(now);
   if (periodo === 'pasado_manana') {
     const ds = ymd(y, m, d + 2);
-    return { etiqueta: 'Pasado mañana', desde: ds, hasta: ds };
+    return { etiqueta: 'Pasado mañana', paraFrase: 'pasado mañana', deFrase: 'de pasado mañana', desde: ds, hasta: ds };
   }
   if (periodo === 'semana_pasada') {
     const offset = (dow + 6) % 7;
     return {
-      etiqueta: 'Semana pasada',
+      etiqueta: 'La semana pasada',
+      paraFrase: 'la semana pasada',
+      deFrase: 'de la semana pasada',
       desde: ymd(y, m, d - offset - 7),
       hasta: ymd(y, m, d - offset - 1),
     };
   }
   if (periodo === 'mes_pasado') {
     return {
-      etiqueta: 'Mes pasado',
+      etiqueta: 'El mes pasado',
+      paraFrase: 'el mes pasado',
+      deFrase: 'del mes pasado',
       desde: ymd(y, m - 1, 1),
       hasta: ymd(y, m, 0),
     };
   }
   if (periodo === 'ayer') {
     const ds = ymd(y, m, d - 1);
-    return { etiqueta: 'Ayer', desde: ds, hasta: ds };
+    return { etiqueta: 'Ayer', paraFrase: 'ayer', deFrase: 'de ayer', desde: ds, hasta: ds };
   }
   if (periodo === 'manana') {
     const ds = ymd(y, m, d + 1);
-    return { etiqueta: 'Mañana', desde: ds, hasta: ds };
+    return { etiqueta: 'Mañana', paraFrase: 'mañana', deFrase: 'de mañana', desde: ds, hasta: ds };
   }
   if (periodo === 'semana') {
     const offset = (dow + 6) % 7;
     return {
       etiqueta: 'Esta semana',
+      paraFrase: 'esta semana',
+      deFrase: 'de esta semana',
       desde: ymd(y, m, d - offset),
       hasta: ymd(y, m, d - offset + 6),
     };
   }
   if (periodo === 'mes') {
-    return { etiqueta: 'Este mes', desde: ymd(y, m, 1), hasta: ymd(y, m + 1, 0) };
+    return { etiqueta: 'Este mes', paraFrase: 'este mes', deFrase: 'de este mes', desde: ymd(y, m, 1), hasta: ymd(y, m + 1, 0) };
   }
   const hoy = ymd(y, m, d);
-  return { etiqueta: 'Hoy', desde: hoy, hasta: hoy };
+  return { etiqueta: 'Hoy', paraFrase: 'hoy', deFrase: 'de hoy', desde: hoy, hasta: hoy };
 }
 
 /** Rango de una fecha explícita (YYYY-MM-DD): un solo día. */
 function rangoFecha(fechaYmd) {
   const [y, m, d] = String(fechaYmd).split('-').map(Number);
+  const ddmm = `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
   return {
-    etiqueta: `El ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`,
+    etiqueta: `El ${ddmm}`,
+    paraFrase: `el ${ddmm}`,
+    deFrase: `del ${ddmm}`,
     desde: fechaYmd,
     hasta: fechaYmd,
   };
@@ -926,10 +935,10 @@ function crearAuraSalonController(deps = {}) {
       else egresos += total;
     }
     const neto = ingresos - egresos;
-    const etiqueta = rango.etiqueta.toLowerCase();
+    const deFrase = rango.deFrase || rango.etiqueta.toLowerCase();
     const texto =
       movimientos === 0
-        ? `No hay movimientos en la caja de ${etiqueta}.`
+        ? `No hay movimientos en la caja ${deFrase}.`
         : `${rango.etiqueta} ingresaron ${cop(ingresos)}, egresos ${cop(egresos)} y neto ${cop(neto)} (${movimientos} movimiento${movimientos === 1 ? '' : 's'}).`;
     return {
       texto,
@@ -973,10 +982,10 @@ function crearAuraSalonController(deps = {}) {
       estado: row.estado || '',
     }));
     const total = citas.length;
-    const etiqueta = rango.etiqueta.toLowerCase();
+    const paraFrase = rango.paraFrase || rango.etiqueta.toLowerCase();
     const texto =
       total === 0
-        ? `No hay citas programadas para ${etiqueta}.`
+        ? `No hay citas programadas para ${paraFrase}.`
         : `${rango.etiqueta} hay ${total} cita${total === 1 ? '' : 's'} programada${total === 1 ? '' : 's'}.`;
     const detalle = citas.slice(0, 15).map((c) => {
       const partes = [c.hora, c.servicio, c.profesional, c.cliente].filter((p) => p);
