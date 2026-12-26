@@ -5,7 +5,7 @@
 // respuesta corta (no una consulta de negocio ni un saludo). Misma regla que
 // el backend (auraSalonController.askAura), espejo en el cliente.
 
-const _consultaNueva = RegExp(
+final _consultaNueva = RegExp(
   r'^(cuanto|cuantos|cuantas|que|como|quien|cual|muestra|muestrame|lista|listar|hay|tengo|tenemos|debo|hola|buenas|buenos|gracias)\b',
   caseSensitive: false,
 );
