@@ -52,6 +52,8 @@ function controlador(client, extra = {}) {
   return crearAuraSalonController({
     runAsSystem: async (fn) => fn(client),
     getLiquidaciones: async () => ({ success: true }),
+    // En tests la cuota se simula permitida; la cuota real tiene su propia suite.
+    consumirAura: async () => ({ allowed: true, limit: null, current: 0, remaining: null }),
     ragService: {
       searchBeautyKnowledge: async () => [],
       formatKnowledgeContext: () => '',
@@ -635,7 +637,16 @@ describe('Aura F3 — propuestas de acciones (ask)', () => {
     expect(res.body.propuesta).toBeUndefined();
   });
 
-  test('agendar cita: "programe cita para 26/12/2026 sonia herrera manicure 10:30 am" (forma conjugada + dd/mm/yyyy)', async () => {
+  function fechaDdMmAaaaFutura(dias) {
+    const co = new Date(Date.now() - 5 * 3600 * 1000 + dias * 86400000);
+    const d = String(co.getUTCDate()).padStart(2, '0');
+    const m = String(co.getUTCMonth() + 1).padStart(2, '0');
+    const y = co.getUTCFullYear();
+    return { texto: `${d}/${m}/${y}`, iso: `${y}-${m}-${d}`, utc: `${y}-${m}-${d}` };
+  }
+
+  test('agendar cita: "programe cita para dd/mm/yyyy sonia herrera manicure 10:30 am" (forma conjugada + dd/mm/yyyy)', async () => {
+    const f = fechaDdMmAaaaFutura(3);
     const client = clienteFalso([
       [RE_CTX, CTX_F3],
       [RE_WORKERS, { rows: WORKER_ROWS }],
@@ -644,20 +655,21 @@ describe('Aura F3 — propuestas de acciones (ask)', () => {
     ]);
     const res = resMock();
     await controlador(client).askAura(
-      reqMock({ body: { question: 'programe cita para 26/12/2026 sonia herrera manicure 10:30 am' } }),
+      reqMock({ body: { question: `programe cita para ${f.texto} sonia herrera manicure 10:30 am` } }),
       res
     );
     expect(res.body.intent).toBe('accion_agendar_cita');
     expect(res.body.propuesta.parametros).toMatchObject({
       provider_id: 64,
       service_nombre: 'Manicure tradicional',
-      fecha: '2026-12-26',
+      fecha: f.iso,
       hora: '10:30',
-      scheduled_at: '2026-12-26T15:30:00.000Z',
+      scheduled_at: `${f.utc}T15:30:00.000Z`,
     });
   });
 
   test('agendar cita: respuesta de aclaración con contexto completa la propuesta', async () => {
+    const f = fechaDdMmAaaaFutura(3);
     const client = clienteFalso([
       [RE_CTX, CTX_F3],
       [RE_WORKERS, { rows: WORKER_ROWS }],
@@ -671,7 +683,7 @@ describe('Aura F3 — propuestas de acciones (ask)', () => {
     await controlador(client).askAura(
       reqMock({ body: {
         question: 'manicure semipermanente',
-        contexto: 'programe cita con sonia herrera de manicure el 26/12/2026 10:30 am',
+        contexto: `programe cita con sonia herrera de manicure el ${f.texto} 10:30 am`,
       } }),
       res
     );
@@ -682,9 +694,9 @@ describe('Aura F3 — propuestas de acciones (ask)', () => {
       service_ids: ['svc-semi'],
       service_nombre: 'Manicure semipermanente',
       precio: 70000,
-      fecha: '2026-12-26',
+      fecha: f.iso,
       hora: '10:30',
-      scheduled_at: '2026-12-26T15:30:00.000Z',
+      scheduled_at: `${f.utc}T15:30:00.000Z`,
     });
   });
 

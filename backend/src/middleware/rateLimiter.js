@@ -135,7 +135,7 @@ const rateLimitByUser = (options = {}) => {
   return rateLimit({
     windowMs: options.windowMs || 15 * 60 * 1000,
     max: (process.env.NODE_ENV === 'test') ? 1000 : (options.max || 100),
-    message: { error: 'Demasiados mensajes de chat. Por favor intente más tarde.' },
+    message: { error: options.message || 'Demasiados mensajes de chat. Por favor intente más tarde.' },
     standardHeaders: true,
     legacyHeaders: false,
     validate: { xForwardedForHeader: false, default: false },

@@ -751,6 +751,11 @@ function crearAuraSalonController(deps = {}) {
   const citaHandler = deps.createSalonBooking || salonBookingController.createSalonBooking;
   // RAG inyectable para pruebas; en producción es ragService de src/services.
   const obtenerRag = () => deps.ragService || getRagService();
+  // Cuota/plan «Aura para el negocio» (AURA_BUSINESS + AURA_QUERIES). Se inyecta
+  // en tests; en producción es el mismo medidor atómico del Co-Pilot.
+  const consumirAura = deps.consumirAura === undefined
+    ? usageMeteringService.consumeAuraBusinessQuery
+    : deps.consumirAura;
 
   /** Llama a un handler Express existente (req/res) y captura su respuesta JSON. */
   function invocarHandler(handler, req) {
@@ -944,20 +949,70 @@ function crearAuraSalonController(deps = {}) {
       const esAdmin = ['DUEÑO', 'ADMINISTRADOR'].includes(subRol);
       const soloAgendaPropia = ['EMPLEADO', 'PRESTADOR_INDEPENDIENTE'].includes(subRol);
 
-      const result = await conSistema(async (client) => {
-        const ctxRes = await client.query(
+      // 0) Contexto del salón (RLS: se lee con rol de sistema).
+      const ctxRes = await conSistema((client) =>
+        client.query(
           `SELECT s.id, s.business_profile_id, bp.tenant_id,
                   UPPER(COALESCE(NULLIF(bp.saas_plan, ''), NULLIF(s.plan_saas, ''), 'FREEMIUM')) AS plan_saas
              FROM salones s
              LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
             WHERE s.id = $1`,
           [salonId]
-        );
-        const ctx = ctxRes.rows[0];
-        if (!ctx) {
-          return { status: 404, body: { success: false, error: 'Salón no encontrado.' } };
-        }
+        )
+      );
+      const ctx = ctxRes && ctxRes.rows ? ctxRes.rows[0] : null;
+      if (!ctx) {
+        return res.status(404).json({ success: false, error: 'Salón no encontrado.' });
+      }
 
+      // 1) Plan y cuota: «Aura para el negocio» exige AURA_BUSINESS y consume
+      //    una consulta de AURA_QUERIES por pregunta. Se llama FUERA de la
+      //    transacción del ask para no anidar conexiones del pool.
+      let usoAura = null;
+      if (consumirAura) {
+        try {
+          usoAura = await consumirAura({
+            tenantId: ctx.business_profile_id,
+            userId: req.user.id,
+          });
+        } catch (e) {
+          console.error('⚠️ Aura: no se pudo validar la cuota:', e.message);
+          return res.status(503).json({
+            success: false,
+            error: 'AURA_QUOTA_UNAVAILABLE',
+            message: 'No pude validar tu acceso a Aura. Inténtalo de nuevo.',
+          });
+        }
+        if (!usoAura || !usoAura.allowed) {
+          if (usoAura && usoAura.reason === 'Quota exceeded') {
+            return res.status(429).json({
+              success: false,
+              error: 'AURA_QUOTA_EXCEEDED',
+              message: `Alcanzaste el límite mensual de consultas de Aura (${usoAura.limit}).`,
+              limit: usoAura.limit,
+              current: usoAura.current,
+              upgradeUrl: '/saas/billing',
+            });
+          }
+          if (usoAura && usoAura.reason === 'Feature not included in plan') {
+            return res.status(403).json({
+              success: false,
+              error: 'AURA_ENTITLEMENT_REQUIRED',
+              message: 'Tu plan actual no incluye Aura para el negocio.',
+              required: 'AURA_BUSINESS',
+              currentPlan: usoAura.plan,
+              upgradeUrl: '/saas/billing',
+            });
+          }
+          return res.status(403).json({
+            success: false,
+            error: 'AURA_SAAS_CONTEXT',
+            message: 'Selecciona un salón activo con acceso a Aura para el negocio.',
+          });
+        }
+      }
+
+      const result = await conSistema(async (client) => {
         // ── F3: acciones de escritura → propuesta con confirmación ──────────
         const accionDetectada = detectarAccion(qAccion, preguntaAccion);
         if (accionDetectada) {
@@ -1181,6 +1236,13 @@ function crearAuraSalonController(deps = {}) {
           }
         }
         if (base.sugerencias) body.sugerencias = base.sugerencias;
+        if (usoAura) {
+          body.uso_aura = {
+            usado: usoAura.current,
+            limite: usoAura.limit === 'unlimited' ? null : usoAura.limit,
+            restante: usoAura.remaining,
+          };
+        }
         return { status: 200, body };
       });
 

@@ -323,7 +323,14 @@ class _SalonShellState extends State<SalonShell> {
         ),
         actions: [
           // F1/F2 «Aura en el salón»: reemplaza el antiguo botón «?».
-          AuraBar(salonId: _salonId, onAccion: _accionAura),
+          // El plan manda: sin AURA_BUSINESS la barra explica y lleva a Plan y
+          // facturación (el backend valida igual: AURA_ENTITLEMENT_REQUIRED).
+          AuraBar(
+            salonId: _salonId,
+            onAccion: _accionAura,
+            permitido: !_tenantReady || _tiene('AURA_BUSINESS'),
+            onAbrirPlanes: () => Navigator.pushNamed(context, '/saas/billing'),
+          ),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),

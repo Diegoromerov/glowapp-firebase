@@ -21,6 +21,7 @@ import 'package:glow_core/glow_core.dart'
     show ApiService, PermissionRationaleService, mensajeHumano;
 
 import '../screens/provider/provider_ai_copilot_screen.dart';
+import '../utils/aura_textos.dart';
 
 /// Barra compacta del AppBar: lupa + «Pregúntale a Aura» + micrófono.
 /// En pantallas angostas muestra sólo los iconos.
@@ -31,7 +32,20 @@ class AuraBar extends StatelessWidget {
   /// ('abrir_caja', 'abrir_agenda', 'abrir_liquidaciones').
   final void Function(String accion)? onAccion;
 
-  const AuraBar({super.key, required this.salonId, this.onAccion});
+  /// Si el plan del salón incluye Aura para el negocio (AURA_BUSINESS). Cuando
+  /// es false la barra explica el plan y lleva a Plan y facturación.
+  final bool permitido;
+
+  /// Navegación a Plan y facturación (upsell de Aura).
+  final VoidCallback? onAbrirPlanes;
+
+  const AuraBar({
+    super.key,
+    required this.salonId,
+    this.onAccion,
+    this.permitido = true,
+    this.onAbrirPlanes,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +60,9 @@ class AuraBar extends StatelessWidget {
         shape: const StadiumBorder(),
         child: InkWell(
           customBorder: const StadiumBorder(),
-          onTap: activo ? () => _abrir(context) : null,
+          onTap: activo
+              ? () => permitido ? _abrir(context) : _mostrarUpsell(context)
+              : null,
           child: Container(
             height: 34,
             padding: EdgeInsets.symmetric(horizontal: mostrarTexto ? 10 : 8),
@@ -84,6 +100,46 @@ class AuraBar extends StatelessWidget {
     );
   }
 
+  /// El plan no incluye Aura para el negocio: se explica y se ofrece ir a
+  /// Plan y facturación en vez de mandar la consulta al backend.
+  Future<void> _mostrarUpsell(BuildContext context) async {
+    final ir = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Row(
+          children: [
+            Icon(Icons.auto_awesome, size: 20, color: Color(0xFFC5A052)),
+            SizedBox(width: 8),
+            Expanded(child: Text('Aura para el negocio')),
+          ],
+        ),
+        content: const Text(
+          'Tu plan actual no incluye Aura para el negocio. '
+          'Puedes activarla desde Plan y facturación.',
+          style: TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cerrar'),
+          ),
+          if (onAbrirPlanes != null)
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF3A2E24),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Ver planes'),
+            ),
+        ],
+      ),
+    );
+    if (ir == true) onAbrirPlanes?.call();
+  }
+
   Future<void> _abrir(BuildContext context) async {
     final id = salonId;
     if (id == null) return;
@@ -97,7 +153,8 @@ class AuraBar extends StatelessWidget {
           padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
           child: SizedBox(
             height: mq.size.height * 0.75,
-            child: AuraSheet(salonId: id, onAccion: onAccion),
+            child: AuraSheet(
+                salonId: id, onAccion: onAccion, onAbrirPlanes: onAbrirPlanes),
           ),
         );
       },
@@ -110,8 +167,14 @@ class AuraBar extends StatelessWidget {
 class AuraSheet extends StatefulWidget {
   final int salonId;
   final void Function(String accion)? onAccion;
+  final VoidCallback? onAbrirPlanes;
 
-  const AuraSheet({super.key, required this.salonId, this.onAccion});
+  const AuraSheet({
+    super.key,
+    required this.salonId,
+    this.onAccion,
+    this.onAbrirPlanes,
+  });
 
   @override
   State<AuraSheet> createState() => _AuraSheetState();
@@ -142,6 +205,8 @@ class _AuraSheetState extends State<AuraSheet> {
   bool _puedeCurar = false;
   bool _cargandoFaq = true;
   bool _enviando = false;
+  // Cuota de Aura del plan (uso_aura de la última respuesta): {usado, limite}.
+  Map<String, dynamic>? _usoAura;
 
   bool _escuchando = false;
   bool _ttsListo = false;
@@ -598,6 +663,8 @@ class _AuraSheetState extends State<AuraSheet> {
         setState(() {
           _hilos[_hilos.length - 1]['respuesta'] = resp;
           _hilos[_hilos.length - 1]['voz'] = voz;
+          final uso = resp['uso_aura'];
+          if (uso is Map) _usoAura = Map<String, dynamic>.from(uso);
           _enviando = false;
         });
         if (_leerRespuestas && voz.isNotEmpty) {
@@ -605,9 +672,10 @@ class _AuraSheetState extends State<AuraSheet> {
         }
       } else {
         setState(() {
-          _hilos[_hilos.length - 1]['error'] = res is Map
-              ? (res['error']?.toString() ?? 'Aura no pudo responder.')
-              : 'Aura no pudo responder.';
+          _hilos[_hilos.length - 1]['error'] = mensajeErrorAura(res);
+          if (res is Map && res['upgradeUrl'] != null) {
+            _hilos[_hilos.length - 1]['upgradeUrl'] = res['upgradeUrl'];
+          }
           _enviando = false;
         });
       }
@@ -664,6 +732,7 @@ class _AuraSheetState extends State<AuraSheet> {
       } else {
         setState(() {
           h['propuestaEstado'] = 'ERROR';
+          h['propuestaError'] = mensajeErrorAura(res);
           _enviando = false;
         });
       }
@@ -671,6 +740,7 @@ class _AuraSheetState extends State<AuraSheet> {
       if (!mounted) return;
       setState(() {
         h['propuestaEstado'] = 'ERROR';
+        h['propuestaError'] = 'No se pudo conectar: ${mensajeHumano(e)}';
         _enviando = false;
       });
     }
@@ -864,9 +934,28 @@ class _AuraSheetState extends State<AuraSheet> {
               border: Border.all(color: t.borderSubtle),
             ),
             child: error != null
-                ? Text(
-                    error,
-                    style: TextStyle(fontSize: 13, color: t.textSecondary),
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        error,
+                        style:
+                            TextStyle(fontSize: 13, color: t.textSecondary),
+                      ),
+                      if (h['upgradeUrl'] != null &&
+                          widget.onAbrirPlanes != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: TextButton(
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: widget.onAbrirPlanes,
+                            child: const Text('Ver planes'),
+                          ),
+                        ),
+                    ],
                   )
                 : resp == null
                     ? Row(
@@ -1035,6 +1124,14 @@ class _AuraSheetState extends State<AuraSheet> {
                   style: TextStyle(fontSize: 12, color: t.textPrimary),
                 ),
               )),
+          if (estado == 'ERROR' &&
+              (h['propuestaError'] ?? '').toString().trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              h['propuestaError'].toString(),
+              style: const TextStyle(fontSize: 12, color: Color(0xFF9E4B3D)),
+            ),
+          ],
           const SizedBox(height: 8),
           if (!resuelta)
             Row(
@@ -1199,6 +1296,14 @@ class _AuraSheetState extends State<AuraSheet> {
               controller: _scroll,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
+                if (_usoAura != null && _usoAura!['limite'] != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Text(
+                      'Consultas de Aura este mes: ${_usoAura!['usado'] ?? 0}/${_usoAura!['limite']}',
+                      style: TextStyle(fontSize: 10, color: t.textSecondary),
+                    ),
+                  ),
                 if (_hilos.isEmpty) ...[
                   Row(
                     children: [

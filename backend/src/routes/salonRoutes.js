@@ -329,27 +329,48 @@ router.patch(
 );
 
 // ── Aura en el salón (F1): consultas de lectura + preguntas frecuentes ───────
+// Interruptor de emergencia (FEATURE_FLAGS {"aura_salon": false}) y tope por
+// usuario: una consulta puede costar embedding (RAG) y no debe poder martillarse.
+const { requireFlag } = require('./configRoutes');
+const { rateLimitByUser } = require('../middleware/rateLimiter');
+const limiterAuraAsk = rateLimitByUser({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: 'Demasiadas consultas a Aura. Espera un momento e intenta de nuevo.',
+});
+const limiterAuraConfirm = rateLimitByUser({
+  windowMs: 60 * 1000,
+  max: 20,
+  message: 'Demasiadas confirmaciones a Aura. Espera un momento e intenta de nuevo.',
+});
+
 router.post(
   '/:salonId/aura/ask',
+  requireFlag('aura_salon'),
   authMiddleware,
+  limiterAuraAsk,
   requireSalonRole(...ROLES_TRABAJADOR_VISTA),
   auraSalonController.askAura
 );
 // F3: confirmar / rechazar una propuesta de escritura de Aura (mismo usuario).
 router.post(
   '/:salonId/aura/confirm',
+  requireFlag('aura_salon'),
   authMiddleware,
+  limiterAuraConfirm,
   requireSalonRole(...ROLES_TRABAJADOR_VISTA),
   auraSalonController.confirmAura
 );
 router.get(
   '/:salonId/aura/faq',
+  requireFlag('aura_salon'),
   authMiddleware,
   requireSalonRole(...ROLES_TRABAJADOR_VISTA),
   auraSalonController.getFaq
 );
 router.put(
   '/:salonId/aura/faq',
+  requireFlag('aura_salon'),
   authMiddleware,
   requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
   auraSalonController.putFaq

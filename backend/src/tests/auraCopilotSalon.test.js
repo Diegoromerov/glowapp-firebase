@@ -225,24 +225,27 @@ describe('Aura Co-Pilot · propose_salon_action', () => {
   });
 
   test('agendar_cita con campos planos (action + worker_name/fecha/hora al mismo nivel)', async () => {
+    // Fecha relativa a hoy (Colombia) para que el test no caduque al pasar el día.
+    const co = new Date(Date.now() - 5 * 3600 * 1000 + 3 * 86400000);
+    const fecha = co.toISOString().slice(0, 10);
     const r = await executeAuraTool('propose_salon_action', {
       action: 'agendar_cita',
       worker_name: 'Sonia',
       service_name: 'Manicure tradicional',
-      fecha: '2026-12-26',
+      fecha,
       hora: '10:00',
       client_name: 'Laura',
     }, 152, 'SALON', 'salon-21');
 
     expect(r.status).toBe('propuesta');
-    expect(r.resumen.join(' ')).toContain('2026-12-26 10:00');
+    expect(r.resumen.join(' ')).toContain(`${fecha} 10:00`);
     expect(r.resumen.join(' ')).toContain('Laura');
     const ins = fakePg.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_actions'));
     const pars = JSON.parse(ins.params[5]);
     expect(pars).toMatchObject({
       provider_id: 64,
       service_nombre: 'Manicure tradicional',
-      scheduled_at: '2026-12-26T15:00:00.000Z',
+      scheduled_at: `${fecha}T15:00:00.000Z`,
       client_name: 'Laura',
     });
   });
