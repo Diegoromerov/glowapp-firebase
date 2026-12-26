@@ -89,19 +89,22 @@ function detectarIntencion(q) {
   if (/\b(inventario|stock|insumos?|agotad[oa]s?|existencias?)\b/.test(q)) return 'inventario';
   if (
     /\bproductos?\b/.test(q) &&
-    !/\b(caja|ingres\w*|gast\w*|vend\w*|factur\w*|dinero|plata|servicio)\b/.test(q)
+    !/\b(caja|ingres\w*|gast\w*|vend\w*|factur\w*|recaud\w*|dinero|plata|servicio)\b/.test(q)
   ) {
     return 'inventario';
   }
   if (/\b(clientes?|clientela|fidelizacion|fidelizados?|recurrentes?|inactivos?)\b/.test(q)) return 'clientes';
-  if (/\b(plan|planes|suscripcion|suscripciones|limites|proximo cobro|proximo pago|cuanto pago|uso del plan)\b/.test(q)) {
+  if (
+    /\b(plan|planes|suscripcion|suscripciones|limites|proximo cobro|proximo pago|uso del plan|membresia)\b/.test(q) ||
+    /\b(valor|precio)\s+del\s+plan\b/.test(q)
+  ) {
     return 'plan';
   }
   if (/\b(liquidacion|liquidaciones|liquidar|comision|comisiones|adelanto|adelantos|nomina|pagarle|debo pagar|pago a|a quien le pago)\b/.test(q)) {
     return 'liquidaciones';
   }
   if (/\b(citas?|agenda|turnos?|reservas?|atenciones?|huecos?)\b/.test(q)) return 'agenda';
-  if (/\b(caja|ingresos?|ingreso|entro|entraron|dinero|plata|ventas?|facturacion|facturo|gastos?|egresos?|neto)\b/.test(q)) {
+  if (/\b(caja|ingresos?|ingreso|entro|entraron|dinero|plata|ventas?|vend\w*|factur\w*|recaud\w*|gast\w*|egresos?|neto)\b/.test(q)) {
     return 'caja';
   }
   if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches|gracias)\b/.test(q)) return 'saludo';
@@ -109,10 +112,15 @@ function detectarIntencion(q) {
 }
 
 function detectarPeriodo(q) {
-  if (/\bmanana\b/.test(q)) return 'manana';
+  // El orden importa: "pasado mañana" contiene "mañana" y "semana pasada"
+  // contiene "semana".
+  if (/\bpasado manana\b/.test(q)) return 'pasado_manana';
+  if (/\b(semana pasada|semana anterior)\b/.test(q)) return 'semana_pasada';
+  if (/\b(mes pasado|mes anterior)\b/.test(q)) return 'mes_pasado';
   if (/\bayer\b/.test(q)) return 'ayer';
-  if (/\bsemana\b|\bsemanal\b/.test(q)) return 'semana';
-  if (/\bmes\b|\bmensual\b/.test(q)) return 'mes';
+  if (/\bmanana\b/.test(q)) return 'manana';
+  if (/\b(semana|semanal)\b/.test(q)) return 'semana';
+  if (/\b(mes|mensual)\b/.test(q)) return 'mes';
   return 'hoy';
 }
 
@@ -182,6 +190,11 @@ function detectarAccion(q, original) {
   const citaParaFecha =
     /\b(citas?|turnos?)\b[\s\S]*?\bpara\s+(?:\d{1,2}\b|el\s+\d{1,2}\b|\d{4}-\d{2}-\d{2}\b)/.test(q);
   if (pideCita && (agendaVerbo.test(q) || horaCita || citaParaFecha)) return 'agendar_cita';
+  // Frases sin verbo: "gasto de 20.000 en efectivo por insumos" o
+  // "ingreso de 50.000 por producto" también son un movimiento de caja.
+  const esGasto = /\b(gasto|egreso|salida)\b/.test(q);
+  const esIngreso = /\b(ingreso|entrada|venta|cobro)\b/.test(q);
+  if ((esGasto || esIngreso) && monto && !consulta) return 'caja';
   if (/\b(caja|ingreso|gasto|egreso)\b/.test(q) && verbos.test(q) && monto) return 'caja';
   return null;
 }
@@ -431,6 +444,19 @@ function extraerFechaCita(texto) {
   const sinHora = t.replace(/\bde la (manana|tarde|noche)\b/g, ' ');
   let m = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(t);
   if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  // "26.12.2026" / "26.12.26" (fecha con puntos, formato Colombia)
+  m = /\b(\d{1,2})\.(\d{1,2})\.(\d{2,4})\b/.exec(t);
+  if (m) {
+    const d = Number(m[1]);
+    const mo = Number(m[2]);
+    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) {
+      let y = Number(m[3]);
+      if (y < 100) y += 2000;
+      const valida = new Date(Date.UTC(y, mo - 1, d));
+      if (valida.getUTCDate() !== d) return null;
+      return ymdCita(y, mo - 1, d);
+    }
+  }
   m = /\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\b/.exec(t);
   if (m) {
     const d = Number(m[1]);
@@ -468,7 +494,7 @@ function extraerFechaCita(texto) {
   return null;
 }
 
-/** Hora de la frase: "10:00", "a las 10", "10 am", "3 de la tarde", "2:30 pm". */
+/** Hora de la frase: "10:00", "a las 10", "10 am", "3 de la tarde", "2:30 pm", "5 00 pm". */
 function extraerHoraCita(texto) {
   const t = normalizarConSignos(texto);
   const armar = (h, mm, sufijo) => {
@@ -484,18 +510,24 @@ function extraerHoraCita(texto) {
     if (hh > 23) return null;
     return `${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
   };
-  let m = /\b(\d{1,2})[:.](\d{2})\s*(am|pm)?\b/.exec(t);
-  if (m) return armar(m[1], m[2], m[3]);
-  // "5 00 pm" / "5 30 pm" (hora y minutos separados por espacio).
-  m = /\b(\d{1,2})\s+(\d{2})\s*(am|pm)\b/.exec(t);
-  if (m) return armar(m[1], m[2], m[3]);
-  m = /\b(\d{1,2})\s*(am|pm)\b/.exec(t);
-  if (m) return armar(m[1], 0, m[2]);
-  m = /\b(\d{1,2})\s*(?:de la|del)\s*(manana|tarde|noche)\b/.exec(t);
-  if (m) return armar(m[1], 0, m[2]);
-  m = /\ba las\s+(\d{1,2})\b/.exec(t);
-  if (m) return armar(m[1], 0, null);
-  return null;
+  // Las fechas con puntos ("26.12.2026") no son horas: se retiran antes de
+  // buscar, pero se conserva "5.00 pm" (una hora con punto).
+  const limpio = t.replace(/\b\d{1,2}\.\d{1,2}\.\d{2,4}\b/g, ' ');
+  const probar = (re, mmIdx, sufIdx) => {
+    for (const m of limpio.matchAll(re)) {
+      const r = armar(m[1], mmIdx ? m[mmIdx] : 0, sufIdx ? m[sufIdx] : null);
+      if (r) return r;
+    }
+    return null;
+  };
+  return (
+    probar(/\b(\d{1,2})[:.](\d{2})\s*(am|pm)?\b/g, 2, 3) ||
+    // "5 00 pm" / "5 30 pm" (hora y minutos separados por espacio).
+    probar(/\b(\d{1,2})\s+(\d{2})\s*(am|pm)\b/g, 2, 3) ||
+    probar(/\b(\d{1,2})\s*(am|pm)\b/g, 0, 2) ||
+    probar(/\b(\d{1,2})\s*(?:de la|del)\s*(manana|tarde|noche)\b/g, 0, 2) ||
+    probar(/\ba las\s+(\d{1,2})\b/g, 0, 0)
+  );
 }
 
 /** Coincidencias ordenadas por puntaje (nombre completo > token más largo). */
@@ -612,6 +644,25 @@ function ymd(y, m, d) {
 /** Rango (YYYY-MM-DD, hora Colombia) según la palabra del periodo. */
 function rangoDe(periodo, now = new Date()) {
   const { y, m, d, dow } = partesColombia(now);
+  if (periodo === 'pasado_manana') {
+    const ds = ymd(y, m, d + 2);
+    return { etiqueta: 'Pasado mañana', desde: ds, hasta: ds };
+  }
+  if (periodo === 'semana_pasada') {
+    const offset = (dow + 6) % 7;
+    return {
+      etiqueta: 'Semana pasada',
+      desde: ymd(y, m, d - offset - 7),
+      hasta: ymd(y, m, d - offset - 1),
+    };
+  }
+  if (periodo === 'mes_pasado') {
+    return {
+      etiqueta: 'Mes pasado',
+      desde: ymd(y, m - 1, 1),
+      hasta: ymd(y, m, 0),
+    };
+  }
   if (periodo === 'ayer') {
     const ds = ymd(y, m, d - 1);
     return { etiqueta: 'Ayer', desde: ds, hasta: ds };
@@ -633,6 +684,16 @@ function rangoDe(periodo, now = new Date()) {
   }
   const hoy = ymd(y, m, d);
   return { etiqueta: 'Hoy', desde: hoy, hasta: hoy };
+}
+
+/** Rango de una fecha explícita (YYYY-MM-DD): un solo día. */
+function rangoFecha(fechaYmd) {
+  const [y, m, d] = String(fechaYmd).split('-').map(Number);
+  return {
+    etiqueta: `El ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`,
+    desde: fechaYmd,
+    hasta: fechaYmd,
+  };
 }
 
 function limites(rango) {
@@ -1016,8 +1077,22 @@ function crearAuraSalonController(deps = {}) {
       const contextoValido = !!contexto && !esConsultaNueva && pregunta.length <= 80;
       const preguntaAccion = contextoValido ? `${contexto}. ${pregunta}` : pregunta;
       const qAccion = normalizar(preguntaAccion);
-      const periodoKey = detectarPeriodo(q);
-      const rangoSel = rangoDe(periodoKey);
+      let periodoKey = detectarPeriodo(q);
+      let rangoSel = rangoDe(periodoKey);
+      // Fecha explícita en consultas de agenda/caja ("citas del 28 de
+      // diciembre", "cuánto entró el 26/12"): si no hay palabra de periodo,
+      // el rango es ese día y no "hoy".
+      if (
+        ['agenda', 'caja'].includes(intencionBase) &&
+        periodoKey === 'hoy' &&
+        !/\bhoy\b/.test(q)
+      ) {
+        const fechaExplicita = extraerFechaCita(pregunta);
+        if (fechaExplicita) {
+          periodoKey = 'fecha';
+          rangoSel = rangoFecha(fechaExplicita);
+        }
+      }
 
       const subRol = String((req.salonMembership && req.salonMembership.sub_rol) || '').toUpperCase();
       const veTodo = ['DUEÑO', 'ADMINISTRADOR', 'RECEPCIONISTA', 'MANAGER'].includes(subRol);
