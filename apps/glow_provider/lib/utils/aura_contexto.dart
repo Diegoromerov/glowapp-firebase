@@ -10,7 +10,7 @@ final _consultaNueva = RegExp(
   caseSensitive: false,
 );
 
-String _sinAcentos(String s) {
+String _normalizar(String s) {
   const con = 'áàäâãéèëêíìïîóòöôõúùüûñç';
   const sin = 'aaaaaeeeeiiiiooooouuuunc';
   final b = StringBuffer();
@@ -19,7 +19,11 @@ String _sinAcentos(String s) {
     final i = con.indexOf(ch);
     b.write(i >= 0 ? sin[i] : ch);
   }
-  return b.toString();
+  return b
+      .toString()
+      .replaceAll(RegExp(r'[^a-z0-9\s]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
 }
 
 bool usarContextoAura({
@@ -34,6 +38,6 @@ bool usarContextoAura({
   if (hasta != null && ahoraReal.isAfter(hasta)) return false;
   final q = pregunta.trim();
   if (q.isEmpty || q.length > 80) return false;
-  if (_consultaNueva.hasMatch(_sinAcentos(q))) return false;
+  if (_consultaNueva.hasMatch(_normalizar(q))) return false;
   return true;
 }

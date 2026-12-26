@@ -38,7 +38,8 @@ void main() {
     expect(usarContextoAura(pregunta: 'manicure', contexto: null, ahora: futuro), isFalse);
     expect(
       usarContextoAura(
-          pregunta: 'manicure semipermanente con diseño francés y pedrería importada en las uñas',
+          pregunta:
+              'manicure semipermanente con diseño francés, pedrería importada y decoración adicional en todas las uñas',
           contexto: ctx,
           hasta: hasta,
           ahora: futuro),
