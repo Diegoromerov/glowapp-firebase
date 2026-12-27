@@ -110,7 +110,7 @@ async function resolverSalon(client, msg) {
          JOIN bookings b ON b.client_id = u.id
          JOIN salones s ON s.business_profile_id = b.business_profile_id
          LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
-        WHERE RIGHT(REGEXP_REPLACE(COALESCE(u.telefono, ''), '\\D', '', 'g'), 10) = $1
+        WHERE RIGHT(REGEXP_REPLACE(COALESCE(u.phone, ''), '\\D', '', 'g'), 10) = $1
         ORDER BY b.created_at DESC
         LIMIT 1`,
       [digitos]
