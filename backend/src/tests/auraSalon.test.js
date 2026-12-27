@@ -1054,6 +1054,47 @@ describe('Aura F3 — confirmación (confirmAura)', () => {
     });
   });
 
+  test('agendar cita: un teléfono enmascarado (***4567) se envía como null al booking', async () => {
+    const co = new Date(Date.now() - 5 * 3600 * 1000 + 3 * 86400000);
+    const fechaFutura = co.toISOString().slice(0, 10);
+    const programadaUtc = `${fechaFutura}T19:00:00.000Z`;
+    const fila = filaAccion({
+      accion: 'agendar_cita',
+      parametros: {
+        provider_id: 64,
+        professional_nombre: 'Sonia Herrera',
+        service_ids: ['svc-uuid-1'],
+        service_nombre: 'Manicure tradicional',
+        precio: 36000,
+        fecha: fechaFutura,
+        hora: '14:00',
+        scheduled_at: programadaUtc,
+        client_name: 'Laura Gómez',
+        client_phone: '***4567',
+        notes: null,
+      },
+    });
+    const client = clienteFalso([
+      [RE_SELECT_ACTION, { rows: [fila] }],
+      [RE_CLAIM, { rows: [{ id: 5 }] }],
+      [/INSERT INTO usuarios \(nombre, email, provider_id, auth_provider/, { rows: [] }],
+      [/SELECT id FROM usuarios WHERE email/, { rows: [{ id: 777 }] }],
+      [RE_CIERRE, { rows: [] }],
+    ]);
+    let recibido = null;
+    const fakeCita = async (reqC, resC) => {
+      recibido = reqC;
+      resC.status(201).json({ success: true, booking_id: 'b-cita-1', bookings: [{ id: 'b-cita-1' }] });
+    };
+    const res = resMock();
+    await controlador(client, { createSalonBooking: fakeCita }).confirmAura(
+      reqMock({ salonMembership: { sub_rol: 'RECEPCIONISTA' }, body: { token: 'tok-c', confirmar: true } }),
+      res
+    );
+    expect(res.body.estado).toBe('EJECUTADA');
+    expect(recibido.body.client_phone).toBeNull();
+  });
+
   test('agendar cita: un empleado no puede confirmarla', async () => {
     const fila = filaAccion({ accion: 'agendar_cita', parametros: { provider_id: 64, service_ids: ['svc-1'] } });
     const client = clienteFalso([

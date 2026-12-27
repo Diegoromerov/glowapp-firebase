@@ -143,6 +143,14 @@ async function buscarServicio(client, ctx, { serviceId, serviceNombre }) {
   return null;
 }
 
+/** F5: enmascara un teléfono dejando solo los 4 últimos dígitos ("***4567"). */
+function enmascararTelefono(valor) {
+  const t = valor ? String(valor).trim().slice(0, 30) : '';
+  if (!t) return null;
+  const digitos = t.replace(/\D/g, '');
+  return `***${(digitos || t).slice(-4)}`;
+}
+
 /** Construye scheduled_at (UTC ISO) a partir de fecha YYYY-MM-DD y hora HH:MM en Colombia. */
 function fechaHoraColombiaAIso(fecha, hora) {
   const f = String(fecha || '').trim();
@@ -309,10 +317,7 @@ async function proponerAccion(client, ctx, { userId, subRol, accion, parametros 
     // F5 (privacidad): el teléfono completo del cliente no se guarda en la
     // propuesta; solo se conservan los 4 últimos dígitos para reconocerlo en el
     // resumen. Al confirmar, un teléfono enmascarado se envía como null.
-    const digitosTelefono = clienteTelefono ? clienteTelefono.replace(/\D/g, '') : '';
-    const telefonoVisible = clienteTelefono
-      ? `***${digitosTelefono ? digitosTelefono.slice(-4) : clienteTelefono.slice(-4)}`
-      : null;
+    const telefonoVisible = enmascararTelefono(clienteTelefono);
     pars = {
       provider_id: worker.user_id,
       professional_nombre: worker.nombre,
@@ -353,5 +358,6 @@ module.exports = {
   buscarTrabajador,
   buscarServicio,
   fechaHoraColombiaAIso,
+  enmascararTelefono,
   TITULOS,
 };
