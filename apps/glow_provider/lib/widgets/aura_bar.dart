@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import 'package:glow_core/core/theme/tokens.dart';
@@ -22,6 +23,7 @@ import 'package:glow_core/glow_core.dart'
 
 import '../screens/provider/provider_ai_copilot_screen.dart';
 import '../utils/aura_contexto.dart';
+import '../utils/aura_faq.dart';
 import '../utils/aura_textos.dart';
 
 /// Barra compacta del AppBar: lupa + «Pregúntale a Aura» + micrófono.
@@ -221,6 +223,27 @@ class _AuraSheetState extends State<AuraSheet> {
     super.initState();
     _cargarFaq();
     _initTts();
+    _cargarPrefVoz();
+  }
+
+  // F5: la preferencia «leer respuestas en voz alta» se conserva entre
+  // sesiones (SharedPreferences, default true).
+  static const _prefLeer = 'leer_respuestas_aura';
+
+  Future<void> _cargarPrefVoz() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final v = prefs.getBool(_prefLeer);
+      if (!mounted || v == null) return;
+      setState(() => _leerRespuestas = v);
+    } catch (_) {}
+  }
+
+  Future<void> _guardarPrefVoz(bool valor) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefLeer, valor);
+    } catch (_) {}
   }
 
   @override
@@ -673,7 +696,7 @@ class _AuraSheetState extends State<AuraSheet> {
         final detalle = (resp['detalle'] as List?) ?? const [];
         final vozPlano = <String>[
           (resp['texto'] ?? '').toString(),
-          ...detalle.take(6).map((d) => d.toString()),
+          ...detalle.take(2).map((d) => d.toString()),
         ].where((s) => s.trim().isNotEmpty).join('. ');
         final voz = _textoParaVoz(vozPlano);
         setState(() {
@@ -730,7 +753,7 @@ class _AuraSheetState extends State<AuraSheet> {
         final detalle = (r['detalle'] as List?) ?? const [];
         final voz = _textoParaVoz(<String>[
           (r['texto'] ?? '').toString(),
-          ...detalle.take(6).map((d) => d.toString()),
+          ...detalle.take(2).map((d) => d.toString()),
         ].where((s) => s.trim().isNotEmpty).join('. '));
         setState(() {
           h['propuestaEstado'] = estado;
@@ -770,6 +793,7 @@ class _AuraSheetState extends State<AuraSheet> {
       final intencion = '${f['intencion'] ?? ''}';
       if (intencion.isEmpty) continue;
       estado[intencion] = {
+        'intencion': intencion,
         'pregunta': '${f['pregunta'] ?? ''}',
         'fijada': f['fijada'] == true,
         'oculta': f['oculta'] == true,
@@ -790,7 +814,7 @@ class _AuraSheetState extends State<AuraSheet> {
             return AlertDialog(
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(24)),
-              title: const Text('Preguntas frecuentes'),
+              title: const Text('Configuración de Aura'),
               content: SizedBox(
                 width: 380,
                 child: Column(
@@ -798,7 +822,7 @@ class _AuraSheetState extends State<AuraSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Fija las que quieres arriba u oculta las que no quieras mostrar.',
+                      'Toca una pregunta para renombrarla; fija las que quieres arriba u oculta las que no quieras mostrar.',
                       style: TextStyle(fontSize: 12),
                     ),
                     const SizedBox(height: 8),
@@ -812,12 +836,19 @@ class _AuraSheetState extends State<AuraSheet> {
                           return ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              '${v['pregunta']}',
+                            title: TextFormField(
+                              initialValue: '${v['pregunta']}',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: oculta ? t.textSecondary : t.textPrimary,
                               ),
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 6),
+                                border: OutlineInputBorder(),
+                              ),
+                              onChanged: (txt) => v['pregunta'] = txt,
                             ),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -883,21 +914,28 @@ class _AuraSheetState extends State<AuraSheet> {
       },
     );
     if (guardar != true) return;
-    try {
-      for (final e in estado.entries) {
-        await ApiService.put('/api/salon/${widget.salonId}/aura/faq', {
-          'intencion': e.key,
-          'pregunta': '${e.value['pregunta']}',
-          'fijada': e.value['fijada'] == true,
-          'oculta': e.value['oculta'] == true,
-        });
+    // F5: si un PUT falla, se sigue con los demás y al final se recarga la FAQ
+    // para reflejar exactamente lo que quedó aplicado; se avisa del error.
+    String? primerError;
+    var fallos = 0;
+    for (final e in estado.entries) {
+      try {
+        await ApiService.put(
+          '/api/salon/${widget.salonId}/aura/faq',
+          payloadFaq(e.value),
+        );
+      } catch (err) {
+        fallos += 1;
+        primerError ??= mensajeHumano(err);
       }
-      await _cargarFaq();
-    } catch (e) {
-      if (!mounted) return;
+    }
+    await _cargarFaq();
+    if (fallos > 0 && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('No se pudo guardar: ${mensajeHumano(e)}'),
+          content: Text(fallos == 1
+              ? 'No se pudo guardar 1 pregunta: ${primerError ?? 'error'}'
+              : 'No se pudieron guardar $fallos preguntas: ${primerError ?? 'error'}'),
           backgroundColor: Colors.red,
         ),
       );
@@ -1283,8 +1321,11 @@ class _AuraSheetState extends State<AuraSheet> {
                         : Icons.volume_off_rounded,
                     color: _leerRespuestas ? t.brandPrimary : t.textSecondary,
                   ),
-                  onPressed: () =>
-                      setState(() => _leerRespuestas = !_leerRespuestas),
+                  onPressed: () {
+                    final nuevo = !_leerRespuestas;
+                    setState(() => _leerRespuestas = nuevo);
+                    _guardarPrefVoz(nuevo);
+                  },
                 ),
                 IconButton(
                   tooltip: 'Abrir chat completo',
@@ -1335,7 +1376,7 @@ class _AuraSheetState extends State<AuraSheet> {
                       ),
                       if (_puedeCurar && !_cargandoFaq)
                         IconButton(
-                          tooltip: 'Editar preguntas frecuentes',
+                          tooltip: 'Configuración de Aura',
                           visualDensity: VisualDensity.compact,
                           constraints: const BoxConstraints(
                               minWidth: 32, minHeight: 32),
@@ -1408,8 +1449,11 @@ class _AuraSheetState extends State<AuraSheet> {
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
+                  Row(
+                    children: [
                   Expanded(
                     child: TextField(
                       controller: _ctrl,
@@ -1463,6 +1507,16 @@ class _AuraSheetState extends State<AuraSheet> {
                       foregroundColor: Colors.white,
                     ),
                     icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                  ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Aura registra tus preguntas para mejorar el salón.',
+                      style: TextStyle(fontSize: 10, color: t.textSecondary),
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 ],
               ),

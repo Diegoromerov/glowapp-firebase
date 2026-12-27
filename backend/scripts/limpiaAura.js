@@ -2,28 +2,74 @@
 /**
  * backend/scripts/limpiaAura.js
  *
- * Marca como vencidas las propuestas de Aura que pasaron su `expira_en` y como
- * error las ejecuciones EN_CURSO colgadas (ver auraCleanupService.js).
+ * Mantenimiento de Aura en dos modos:
+ *   · Vencidas (por defecto): marca como RECHAZADA las propuestas que pasaron
+ *     su `expira_en` y como ERROR las ejecuciones EN_CURSO colgadas
+ *     (ver auraCleanupService.limpiarAuraVencidas).
+ *   · Retención (--retencion o --dias N): borra en lotes las consultas de Aura
+ *     y las propuestas resueltas con más de N días (default 90)
+ *     (ver auraCleanupService.limpiaRetencion).
  *
  * Uso local / Railway:
- *   node scripts/limpiaAura.js            → ejecuta y muestra conteos
- *   node scripts/limpiaAura.js --conteo   → solo cuenta (no modifica nada)
+ *   node scripts/limpiaAura.js                                  → limpia vencidas
+ *   node scripts/limpiaAura.js --conteo                         → solo cuenta vencidas
+ *   node scripts/limpiaAura.js --dias 90 --dry-run              → cuenta lo que borraría la retención
+ *   node scripts/limpiaAura.js --dias 90                        → aplica retención en lotes
  *
  * Es idempotente: se puede correr a mano o desde un cron.
  */
 
 const { Client } = require('pg');
-const { limpiarAuraVencidas } = require('../src/services/auraCleanupService');
+const { limpiarAuraVencidas, limpiaRetencion } = require('../src/services/auraCleanupService');
+
+const LOTE = 500;
 
 async function main() {
   if (!process.env.DATABASE_URL) {
     console.error('Falta DATABASE_URL');
     process.exit(1);
   }
-  const soloConteo = process.argv.includes('--conteo');
+  const args = process.argv.slice(2);
+  const soloConteo = args.includes('--conteo');
+  const dryRun = args.includes('--dry-run') || soloConteo;
+  const iDias = args.indexOf('--dias');
+  const retencion = args.includes('--retencion') || iDias >= 0;
+  let dias = 90;
+  if (iDias >= 0) {
+    dias = Math.floor(Number(args[iDias + 1]));
+    if (!Number.isFinite(dias) || dias < 1 || dias > 3650) {
+      console.error('--dias debe ser un entero entre 1 y 3650');
+      process.exit(1);
+    }
+  }
   const client = new Client({ connectionString: process.env.DATABASE_URL });
   await client.connect();
   try {
+    if (retencion) {
+      if (dryRun) {
+        const r = await client.query(`
+          SELECT
+            (SELECT COUNT(*) FROM salon_aura_queries
+              WHERE creado_en < NOW() - INTERVAL '${dias} days')::int AS consultas,
+            (SELECT COUNT(*) FROM salon_aura_actions
+              WHERE estado IN ('EJECUTADA','RECHAZADA','ERROR')
+                AND COALESCE(ejecutado_en, creado_en) < NOW() - INTERVAL '${dias} days')::int AS acciones`);
+        console.log('RETENCION_DRY_RUN', JSON.stringify({ ...r.rows[0], dias }));
+        return;
+      }
+      const total = { consultas: 0, acciones: 0 };
+      for (let vuelta = 0; vuelta < 40; vuelta += 1) {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL ROLE app_system');
+        const res = await limpiaRetencion(client, { dias, limite: LOTE });
+        await client.query('COMMIT');
+        total.consultas += res.consultas;
+        total.acciones += res.acciones;
+        if (res.consultas < LOTE && res.acciones < LOTE) break;
+      }
+      console.log('RETENCION', JSON.stringify({ ...total, dias }));
+      return;
+    }
     if (soloConteo) {
       const r = await client.query(`
         SELECT

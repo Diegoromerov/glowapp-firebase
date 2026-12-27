@@ -188,6 +188,7 @@ const MIGRACIONES_BASE_NUEVA = [
   '224_salon_aura_queries.sql',
   '225_salon_aura_actions.sql',
   '226_salon_aura_actions_ttl.sql',
+  '231_salon_aura_queries_idx.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -377,6 +378,7 @@ const MIGRACIONES_ARRANQUE = [
   '224_salon_aura_queries.sql',
   '225_salon_aura_actions.sql',
   '226_salon_aura_actions_ttl.sql',
+  '231_salon_aura_queries_idx.sql',
 ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {

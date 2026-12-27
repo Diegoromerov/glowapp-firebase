@@ -10,6 +10,7 @@
 'use strict';
 
 const VENTANA_EN_CURSO_MS = 2 * 60 * 1000;
+const n = (r) => Number(r && (r.rowCount ?? (r.rows && r.rows.length))) || 0;
 
 /**
  * @param {object} client Cliente pg dentro de una transacción de sistema.
@@ -57,8 +58,48 @@ async function limpiarAuraVencidas(client, opts = {}) {
     [corte, limite]
   );
 
-  const n = (r) => Number(r && (r.rowCount ?? (r.rows && r.rows.length))) || 0;
   return { expiradas: n(expiradas), colgadas: n(colgadas) };
 }
 
-module.exports = { limpiarAuraVencidas, VENTANA_EN_CURSO_MS };
+/**
+ * F5 — retención: borra en lotes las consultas de Aura y las propuestas ya
+ * resueltas (EJECUTADA/RECHAZADA/ERROR) con más de `dias` de antigüedad.
+ * Las propuestas pendientes (PROPUESTA/EN_CURSO) no se tocan.
+ *
+ * @param {object} client Cliente pg dentro de una transacción de sistema.
+ * @param {{dias?: number, limite?: number}} [opts]
+ * @returns {Promise<{consultas: number, acciones: number}>}
+ */
+async function limpiaRetencion(client, opts = {}) {
+  const dias = Math.min(Math.max(Math.floor(Number(opts.dias) || 90), 1), 3650);
+  const limite = Math.min(Math.max(Math.floor(Number(opts.limite) || 500), 1), 5000);
+
+  const consultas = await client.query(
+    `DELETE FROM salon_aura_queries
+      WHERE id IN (
+        SELECT id FROM salon_aura_queries
+         WHERE creado_en < NOW() - INTERVAL '${dias} days'
+         ORDER BY id
+         LIMIT $1
+      )
+      RETURNING id`,
+    [limite]
+  );
+
+  const acciones = await client.query(
+    `DELETE FROM salon_aura_actions
+      WHERE id IN (
+        SELECT id FROM salon_aura_actions
+         WHERE estado IN ('EJECUTADA','RECHAZADA','ERROR')
+           AND COALESCE(ejecutado_en, creado_en) < NOW() - INTERVAL '${dias} days'
+         ORDER BY id
+         LIMIT $1
+      )
+      RETURNING id`,
+    [limite]
+  );
+
+  return { consultas: n(consultas), acciones: n(acciones) };
+}
+
+module.exports = { limpiarAuraVencidas, limpiaRetencion, VENTANA_EN_CURSO_MS };

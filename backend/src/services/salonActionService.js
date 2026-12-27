@@ -306,6 +306,13 @@ async function proponerAccion(client, ctx, { userId, subRol, accion, parametros 
     }
     const clienteNombre = parametros.client_name ? String(parametros.client_name).trim().slice(0, 120) : null;
     const clienteTelefono = parametros.client_phone ? String(parametros.client_phone).trim().slice(0, 30) : null;
+    // F5 (privacidad): el teléfono completo del cliente no se guarda en la
+    // propuesta; solo se conservan los 4 últimos dígitos para reconocerlo en el
+    // resumen. Al confirmar, un teléfono enmascarado se envía como null.
+    const digitosTelefono = clienteTelefono ? clienteTelefono.replace(/\D/g, '') : '';
+    const telefonoVisible = clienteTelefono
+      ? `***${digitosTelefono ? digitosTelefono.slice(-4) : clienteTelefono.slice(-4)}`
+      : null;
     pars = {
       provider_id: worker.user_id,
       professional_nombre: worker.nombre,
@@ -317,7 +324,7 @@ async function proponerAccion(client, ctx, { userId, subRol, accion, parametros 
       fecha: String(parametros.fecha),
       hora: String(parametros.hora),
       client_name: clienteNombre,
-      client_phone: clienteTelefono,
+      client_phone: telefonoVisible,
       notes: parametros.notes ? String(parametros.notes).slice(0, 300) : null,
     };
     resumen = [
@@ -326,7 +333,7 @@ async function proponerAccion(client, ctx, { userId, subRol, accion, parametros 
       `Profesional: ${worker.nombre}`,
       `Precio: ${cop(pars.precio)}`,
       ...(clienteNombre ? [`Cliente: ${clienteNombre}`] : []),
-      ...(clienteTelefono ? [`Teléfono: ${clienteTelefono}`] : []),
+      ...(telefonoVisible ? [`Teléfono: ${telefonoVisible}`] : []),
       ...(pars.notes ? [`Notas: ${pars.notes}`] : []),
     ];
   }

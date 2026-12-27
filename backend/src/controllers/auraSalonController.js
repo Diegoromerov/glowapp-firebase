@@ -1884,7 +1884,10 @@ function crearAuraSalonController(deps = {}) {
               scheduled_at: parametros.scheduled_at,
               notes: parametros.notes || null,
               client_name: parametros.client_name || null,
-              client_phone: parametros.client_phone || null,
+              // F5: un teléfono enmascarado (***1234) no se envía al booking.
+              client_phone: /^\*/.test(String(parametros.client_phone || ''))
+                ? null
+                : (parametros.client_phone || null),
             },
           });
           const b = out && out.body;
