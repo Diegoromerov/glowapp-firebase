@@ -7,11 +7,17 @@
 --   · Mensajes: log + outbox (QUEUED → SENDING → SENT → DELIVERED/READ/FAILED).
 -- Idempotente: segura para el arranque (prepareRlsDatabase.js la reejecuta).
 
-ALTER TABLE booking_reminder_deliveries
-  DROP CONSTRAINT IF EXISTS booking_reminder_deliveries_channel_check;
-ALTER TABLE booking_reminder_deliveries
-  ADD CONSTRAINT booking_reminder_deliveries_channel_check
-  CHECK (channel IN ('PUSH', 'EMAIL', 'WHATSAPP'));
+DO $$
+BEGIN
+  -- La tabla 192 puede no existir en bases nuevas/CI (su runner es aparte).
+  IF to_regclass('public.booking_reminder_deliveries') IS NOT NULL THEN
+    ALTER TABLE booking_reminder_deliveries
+      DROP CONSTRAINT IF EXISTS booking_reminder_deliveries_channel_check;
+    ALTER TABLE booking_reminder_deliveries
+      ADD CONSTRAINT booking_reminder_deliveries_channel_check
+      CHECK (channel IN ('PUSH', 'EMAIL', 'WHATSAPP'));
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS whatsapp_accounts (
   id BIGSERIAL PRIMARY KEY,

@@ -209,42 +209,46 @@ CREATE INDEX IF NOT EXISTS idx_invoices_number ON invoices(invoice_number);
 
 DO $$
 BEGIN
-  -- Verificar si la constraint existe y necesita actualización
-  IF EXISTS (
-    SELECT 1 FROM information_schema.check_constraints
-    WHERE constraint_name = 'usage_metrics_feature_check'
-  ) THEN
-    -- Eliminar y recrear con features extendidas
-    ALTER TABLE usage_metrics DROP CONSTRAINT IF EXISTS usage_metrics_feature_check;
-    ALTER TABLE usage_metrics
-      ADD CONSTRAINT usage_metrics_feature_check
-      CHECK (feature IN (
-        'MAP_VISIBILITY',
-        'ONLINE_BOOKING',
-        'TEAM_SEATS',
-        'API_CALLS',
-        'ADVANCED_ANALYTICS',
-        'CUSTOM_BRANDING',
-        'WHATSAPP_INTEGRATION',
-        'POS_INTEGRATION'
-      ));
-    RAISE NOTICE 'usage_metrics feature constraint actualizada';
-  ELSE
-    -- Si no existe constraint (tabla creada por 108), añadirla
-    ALTER TABLE usage_metrics
-      ADD CONSTRAINT usage_metrics_feature_check
-      CHECK (feature IN (
-        'MAP_VISIBILITY',
-        'ONLINE_BOOKING',
-        'TEAM_SEATS',
-        'API_CALLS',
-        'ADVANCED_ANALYTICS',
-        'CUSTOM_BRANDING',
-        'WHATSAPP_INTEGRATION',
-        'POS_INTEGRATION'
-      ));
-    RAISE NOTICE 'usage_metrics feature constraint creada';
-  END IF;
+  -- Los DROP+ADD pueden fallar si usage_metrics ya tiene filas con features
+  -- posteriores (DIRECT_BOOKINGS de 204, AURA_QUERIES de 207): en ese caso el
+  -- subtransaction revierte el DROP y se conserva la constraint vigente.
+  BEGIN
+    IF EXISTS (
+      SELECT 1 FROM information_schema.check_constraints
+      WHERE constraint_name = 'usage_metrics_feature_check'
+    ) THEN
+      ALTER TABLE usage_metrics DROP CONSTRAINT IF EXISTS usage_metrics_feature_check;
+      ALTER TABLE usage_metrics
+        ADD CONSTRAINT usage_metrics_feature_check
+        CHECK (feature IN (
+          'MAP_VISIBILITY',
+          'ONLINE_BOOKING',
+          'TEAM_SEATS',
+          'API_CALLS',
+          'ADVANCED_ANALYTICS',
+          'CUSTOM_BRANDING',
+          'WHATSAPP_INTEGRATION',
+          'POS_INTEGRATION'
+        ));
+      RAISE NOTICE 'usage_metrics feature constraint actualizada';
+    ELSE
+      ALTER TABLE usage_metrics
+        ADD CONSTRAINT usage_metrics_feature_check
+        CHECK (feature IN (
+          'MAP_VISIBILITY',
+          'ONLINE_BOOKING',
+          'TEAM_SEATS',
+          'API_CALLS',
+          'ADVANCED_ANALYTICS',
+          'CUSTOM_BRANDING',
+          'WHATSAPP_INTEGRATION',
+          'POS_INTEGRATION'
+        ));
+      RAISE NOTICE 'usage_metrics feature constraint creada';
+    END IF;
+  EXCEPTION WHEN check_violation THEN
+    RAISE NOTICE 'usage_metrics ya tiene features extendidas; se conserva la constraint vigente';
+  END;
 END $$;
 
 -- ===========================================================================
