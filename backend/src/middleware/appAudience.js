@@ -31,6 +31,9 @@ const VALID_AUDIENCES = ['client', 'provider', 'salon', 'admin'];
 const MACHINE_CALLBACK_PATHS = new Set([
   '/payments/store-webhook',
   '/payments/wompi-webhook',
+  // Meta (WhatsApp Cloud API) no envía X-App-Audience; la ruta se autentica
+  // con la firma HMAC X-Hub-Signature-256 (verifySignature) y falla cerrada.
+  '/webhooks/whatsapp',
 ]);
 
 // La vitrina pública se abre desde un navegador cualquiera (enlace compartido),
