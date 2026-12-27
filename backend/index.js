@@ -255,9 +255,12 @@ app.use(cors({
 
 app.use(express.json({
   limit: '50mb',
-  // Stripe requires the original bytes to validate its webhook signature.
+  // Stripe y WhatsApp (Meta) requieren los bytes originales para validar la
+  // firma del webhook.
   verify: (req, res, buffer) => {
-    if (req.originalUrl === '/api/webhooks/stripe-saas') req.rawBody = Buffer.from(buffer);
+    if (req.originalUrl === '/api/webhooks/stripe-saas' || req.originalUrl === '/api/webhooks/whatsapp') {
+      req.rawBody = Buffer.from(buffer);
+    }
   }
 }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
@@ -501,6 +504,11 @@ app.use('/api/webhooks/stripe-saas', webhookLimiter);
 // Webhook Envíame (tracking multi-carrier) — sin rate limiter estricto, validación por HMAC
 app.use('/api/webhooks/envia', require('./src/routes/enviaWebhook'));
 
+// Webhook WhatsApp Cloud API (Meta) — firma HMAC X-Hub-Signature-256; los
+// mensajes de un mismo número pueden venir en ráfaga, límite amplio.
+const whatsappWebhookLimiter = rateLimitByIP({ windowMs: 60 * 1000, limit: 300 });
+app.use('/api/webhooks/whatsapp', whatsappWebhookLimiter, require('./src/routes/whatsappWebhook'));
+
 // ==========================================
 // SISTEMA DE RUTAS DE LA API (Montajes únicos)
 // ==========================================
@@ -525,6 +533,7 @@ app.use('/api', ticketRoutes);
 app.use('/api', disputeRoutes);
 app.use('/api', eventRegistrationRoutes);
 app.use('/api/salon', salonRoutes);
+app.use('/api/salon', require('./src/routes/whatsappRoutes'));
 app.use('/api/users', userPreferencesRoutes);
 app.use('/api/users', userDeliveryAddressRoutes);
 app.use('/api/designs', designsRoutes);
@@ -2060,6 +2069,8 @@ if (process.env.NODE_ENV !== 'test') {
         iniciarLogisticaMetricsCron();
         const { iniciarRecordatoriosReservasCron } = require('./src/crons/abandonedCartCron');
         iniciarRecordatoriosReservasCron();
+        const { iniciarWhatsappOutboxCron } = require('./src/crons/whatsappOutboxCron');
+        iniciarWhatsappOutboxCron();
         // (WORKERS DESHABILITADOS)
     // Inicializar servidor WebSocket compartiendo puerto HTTP
     initWebSocketServer(server);
