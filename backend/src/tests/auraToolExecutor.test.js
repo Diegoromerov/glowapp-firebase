@@ -87,10 +87,10 @@ describe('Pruebas unitarias de AURA Tool Executor (auraToolExecutor.js)', () => 
     expect(businessWorkflowService.getTasksForProvider).toHaveBeenCalledWith('103', 'salon-active');
   });
 
-  test('Debería tener definidas las 8 herramientas principales para el ecosistema de AURA', () => {
-    // La fuente única (AURA_TOOLS_DEFINITIONS) declara 14 herramientas tras añadir las
-    // operativas de proveedor y salón; la aserción seguía en 11.
-    expect(AURA_TOOLS_DEFINITIONS.length).toBe(14);
+  test('Debería tener definidas las herramientas principales para el ecosistema de AURA', () => {
+    // La fuente única (AURA_TOOLS_DEFINITIONS) declara 24 herramientas tras añadir
+    // las operativas de proveedor y salón; la aserción seguía en 14.
+    expect(AURA_TOOLS_DEFINITIONS.length).toBe(24);
     const toolNames = AURA_TOOLS_DEFINITIONS.map(t => t.function.name);
     expect(toolNames).toContain('query_user_biometric_profile');
     expect(toolNames).toContain('search_nearby_services');
@@ -270,7 +270,9 @@ describe('get_provider_appointments · contrato de columnas', () => {
     await executeAuraTool('get_provider_appointments', { timeRange: 'this_month' }, 7);
 
     const [sql] = dbPool.pool.query.mock.calls[0];
-    expect(sql).toContain("DATE_TRUNC('month', CURRENT_DATE)");
+    // Fecha en hora Colombia (no UTC): date_trunc sobre la hora local del salón.
+    expect(sql).toContain("date_trunc('month', now() AT TIME ZONE 'America/Bogota')");
+    expect(sql).toContain("AT TIME ZONE 'America/Bogota'");
   });
 
   test('el total sale del COUNT en base, no del tamaño de la lista', async () => {
