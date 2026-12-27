@@ -251,7 +251,8 @@ describe('Aura — fallback RAG (conocimiento de belleza)', () => {
     expect(res.body.datos.chunks[0].title).toContain('Ácido Hialurónico');
     expect(llamada.q).toBe('¿qué contraindicaciones tiene el ácido hialurónico?');
     expect(llamada.opts.tenantId).toBe('tenant-1');
-    expect(llamada.opts.topK).toBe(3);
+    expect(llamada.opts.topK).toBe(2);
+    expect(llamada.opts.threshold).toBe(0.35);
 
     const insert = client.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_aura_queries'));
     expect(insert.params[4]).toBe('conocimiento_belleza');

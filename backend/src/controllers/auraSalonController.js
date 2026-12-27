@@ -69,6 +69,12 @@ function sugerenciasPara(subRol) {
 
 const MAX_PREGUNTA = 300;
 
+// F4 — señales de que la pregunta trata sobre datos/operación del salón:
+// si aparecen, el fallback RAG NO se consulta y se responde «desconocido».
+// (Evita que "cuánto vendí ayer de maquillaje" reciba un artículo de belleza.)
+const RE_SENAL_NEGOCIO =
+  /\b(mi|mis|del salon|salon|vend\w*|factur\w*|ingres\w*|gast\w*|caja|cita|agenda|client\w*|stock|inventario|producto|plan|liquidacion|liquidaciones|comision|comisiones|emplead\w*|trabajador\w*)\b/;
+
 function enteroPositivo(valor) {
   const n = Number(valor);
   return Number.isInteger(n) && n > 0 ? n : null;
@@ -890,6 +896,55 @@ function crearAuraSalonController(deps = {}) {
   const citaHandler = deps.createSalonBooking || salonBookingController.createSalonBooking;
   // RAG inyectable para pruebas; en producción es ragService de src/services.
   const obtenerRag = () => deps.ragService || getRagService();
+  // F4: timeout del RAG (ms). Si Voyage/Gemini no responde a tiempo la
+  // pregunta se contesta como «desconocido» con sugerencias.
+  const timeoutRagMs =
+    Number(deps.timeoutRagMs) > 0
+      ? Number(deps.timeoutRagMs)
+      : Number(process.env.AURA_RAG_TIMEOUT_MS) > 0
+        ? Number(process.env.AURA_RAG_TIMEOUT_MS)
+        : 6000;
+
+  /**
+   * F4: consulta al RAG FUERA de la transacción de BD y con timeout.
+   * Devuelve { chunks, texto, fuente } o null (vacío, error o timeout).
+   */
+  async function consultarRag(pregunta, tenantId) {
+    const rag = obtenerRag();
+    if (!rag || typeof rag.searchBeautyKnowledge !== 'function') return null;
+    const TIMEOUT = Symbol('rag-timeout');
+    let timer = null;
+    try {
+      const busqueda = Promise.resolve().then(() =>
+        rag.searchBeautyKnowledge(pregunta, { tenantId, topK: 2, threshold: 0.35 })
+      );
+      busqueda.catch(() => {});
+      const corte = new Promise((resolve) => {
+        timer = setTimeout(() => resolve(TIMEOUT), timeoutRagMs);
+        if (timer.unref) timer.unref();
+      });
+      const res = await Promise.race([busqueda, corte]);
+      if (res === TIMEOUT) {
+        console.warn(JSON.stringify({ evento: 'aura_rag', motivo: 'timeout', ms: timeoutRagMs }));
+        return null;
+      }
+      if (!Array.isArray(res) || !res.length) return null;
+      const bruto = String(rag.formatKnowledgeContext ? rag.formatKnowledgeContext(res) : '');
+      if (!bruto.trim()) return null;
+      return {
+        chunks: res,
+        texto: bruto.length > 1200 ? `${bruto.slice(0, 1200).trim()}…` : bruto,
+        fuente: 'Conocimiento de belleza (RAG)',
+      };
+    } catch (e) {
+      console.warn(
+        JSON.stringify({ evento: 'aura_rag', motivo: 'error', detalle: String(e.message || e).slice(0, 140) })
+      );
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
   // Cuota/plan «Aura para el negocio» (AURA_BUSINESS + AURA_QUERIES). Se inyecta
   // en tests; en producción es el mismo medidor atómico del Co-Pilot.
   const consumirAura = deps.consumirAura === undefined
@@ -1059,6 +1114,7 @@ function crearAuraSalonController(deps = {}) {
 
   /** POST /api/salon/:salonId/aura/ask */
   async function askAura(req, res) {
+    const t0 = Date.now();
     try {
       const salonId = enteroPositivo(req.salonId ?? req.params.salonId);
       if (!salonId) {
@@ -1135,7 +1191,7 @@ function crearAuraSalonController(deps = {}) {
             userId: req.user.id,
           });
         } catch (e) {
-          console.error('⚠️ Aura: no se pudo validar la cuota:', e.message);
+          console.error(JSON.stringify({ evento: 'aura_ask_error', motivo: 'cuota', detalle: String(e.message || e).slice(0, 200) }));
           return res.status(503).json({
             success: false,
             error: 'AURA_QUOTA_UNAVAILABLE',
@@ -1171,9 +1227,20 @@ function crearAuraSalonController(deps = {}) {
         }
       }
 
+      // F4: el RAG (Voyage/Gemini) puede tardar o colgarse; se consulta FUERA
+      // de la transacción y con timeout, y solo para preguntas de conocimiento
+      // (sin señales de negocio: "cuánto vendí ayer" no recibe un artículo).
+      const accionDetectada = detectarAccion(qAccion, preguntaAccion);
+      const senalNegocio = RE_SENAL_NEGOCIO.test(q);
+      const ragPrevio =
+        !accionDetectada && intencionBase === 'desconocido' && !senalNegocio
+          ? await consultarRag(pregunta, ctx.tenant_id || 'default')
+          : null;
+
       const result = await conSistema(async (client) => {
         // ── F3: acciones de escritura → propuesta con confirmación ──────────
-        const accionDetectada = detectarAccion(qAccion, preguntaAccion);
+        // F4: la acción se detecta ANTES de abrir la transacción para saber si
+        // hace falta consultar el RAG (fuera de ella).
         if (accionDetectada) {
           // Permisos al proponer: no se ofrece una tarjeta que al confirmar va
           // a fallar por rol o por plan.
@@ -1331,33 +1398,18 @@ function crearAuraSalonController(deps = {}) {
             datos: null,
           };
         } else {
-          // ── Fallback RAG: conocimiento de belleza / normativa / protocolos ───
-          let ragTexto = null;
-          let ragFuente = null;
-          let ragChunks = [];
-          try {
-            const ragRes = await obtenerRag().searchBeautyKnowledge(pregunta, {
-              tenantId: ctx.tenant_id || 'default',
-              topK: 3,
-            });
-            if (ragRes && ragRes.length > 0) {
-              ragChunks = ragRes;
-              ragTexto = obtenerRag().formatKnowledgeContext(ragRes);
-              ragFuente = 'Conocimiento de belleza (RAG)';
-            }
-          } catch (e) {
-            console.warn('⚠️ Aura RAG fallback error:', e.message);
-          }
-
-          if (ragTexto) {
+          // ── Fallback RAG (F4): la búsqueda ya se hizo FUERA de la
+          //    transacción y con timeout (ragPrevio). Si la pregunta tiene
+          //    señales de negocio no se consultó el RAG.
+          if (ragPrevio && ragPrevio.texto) {
             intent = 'conocimiento_belleza';
             base = {
-              texto: ragTexto,
-              detalle: ragChunks.slice(0, 3).map((c) =>
+              texto: ragPrevio.texto,
+              detalle: ragPrevio.chunks.slice(0, 3).map((c) =>
                 `${c.title || 'Documento'} (similitud ${c.similarity ? Number(c.similarity).toFixed(2) : 'fts'})`
               ),
-              fuente: ragFuente,
-              datos: { chunks: ragChunks.map((c) => ({ title: c.title, similarity: c.similarity })) },
+              fuente: ragPrevio.fuente,
+              datos: { chunks: ragPrevio.chunks.map((c) => ({ title: c.title, similarity: c.similarity })) },
             };
           } else {
             intent = 'desconocido';
@@ -1418,9 +1470,33 @@ function crearAuraSalonController(deps = {}) {
         return { status: 200, body };
       });
 
+      // F4: observabilidad mínima — una línea JSON por consulta, sin PII
+      // (solo intención, canal, duración y origen).
+      if (result && result.status === 200 && result.body) {
+        const intentFinal = result.body.intent || 'desconocido';
+        const origen = intentFinal.startsWith('accion_')
+          ? 'accion'
+          : intentFinal === 'conocimiento_belleza'
+            ? 'rag'
+            : 'reglas';
+        console.log(
+          JSON.stringify({
+            evento: 'aura_ask',
+            salonId: enteroPositivo(req.salonId ?? req.params.salonId) || null,
+            intent: intentFinal,
+            canal,
+            ms: Date.now() - t0,
+            origen,
+          })
+        );
+      }
+
       return res.status(result.status).json(result.body);
     } catch (error) {
-      console.error('❌ ERROR askAura:', error.message);
+      console.log(
+        JSON.stringify({ evento: 'aura_ask', intent: 'error', ms: Date.now() - t0, origen: 'error' })
+      );
+      console.error(JSON.stringify({ evento: 'aura_ask_error', motivo: 'excepcion', detalle: String(error.message || error).slice(0, 200) }));
       return res.status(500).json({ success: false, error: 'Aura no pudo responder en este momento.' });
     }
   }
