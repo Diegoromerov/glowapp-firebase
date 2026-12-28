@@ -13,6 +13,9 @@ test('availability in the catalog matches offers that are active in production',
   assert.ok(hasCapability('BASIC', 'WHATSAPP_INTEGRATION'));
   assert.equal(PLAN_CATALOG.BASIC.quotas.AURA_QUERIES, 50);
   assert.equal(PLAN_CATALOG.BASIC.quotas.WHATSAPP_MESSAGES, 500);
+  // La prueba gratuita incluye el chat de Aura (10 consultas/mes, igual que la oferta heredada).
+  assert.ok(hasCapability('FREE_TRIAL', 'AURA_BUSINESS'));
+  assert.equal(PLAN_CATALOG.FREE_TRIAL.quotas.AURA_QUERIES, 10);
   for (const id of ['GROWTH', 'PRO', 'ENTERPRISE']) {
     assert.equal(PLAN_CATALOG[id].commerciallyAvailable, false);
   }

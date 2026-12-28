@@ -85,14 +85,14 @@ const PLAN_CATALOG = Object.freeze({
   FREE_TRIAL: {
     id: 'FREE_TRIAL', name: 'Prueba Gratis', priceCop: 0, annualPriceCop: null, priceUsd: 0,
     interval: 'month', trialDays: 14,
-    description: 'Prueba GlowApp durante 14 días con hasta 3 personas y 150 reservas al mes.', popular: false,
+    description: 'Prueba GlowApp durante 14 días con hasta 3 personas, 150 reservas al mes y 10 consultas de Aura.', popular: false,
     capabilities: [
       'MAP_VISIBILITY', 'TEAM_MANAGEMENT', 'ONLINE_BOOKING', 'POS_INTEGRATION', 'INVENTORY',
-      'BASIC_REPORTS', 'RESOURCES', 'COMPLIANCE', 'LOYALTY', 'RECIPES',
+      'BASIC_REPORTS', 'RESOURCES', 'COMPLIANCE', 'LOYALTY', 'RECIPES', 'AURA_BUSINESS',
     ],
     quotas: {
       MAP_VISIBILITY: 1, ONLINE_BOOKING: 150, DIRECT_BOOKINGS: 150, TEAM_SEATS: 3,
-      INVOICING_DOCUMENTS: 0, INVOICING_TAX_IDS: 0, RESOURCES: null, AURA_QUERIES: 0,
+      INVOICING_DOCUMENTS: 0, INVOICING_TAX_IDS: 0, RESOURCES: null, AURA_QUERIES: 10,
       WHATSAPP_MESSAGES: 0, SITES: 1, API_CALLS: 0, ADVANCED_ANALYTICS: 0,
       CUSTOM_BRANDING: 0, WHATSAPP_INTEGRATION: 0, POS_INTEGRATION: 1,
     },

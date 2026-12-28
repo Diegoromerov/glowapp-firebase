@@ -120,7 +120,7 @@ enum SaasPlanTier {
           'RESOURCES': null,
           'COMPLIANCE': 1,
           'RECIPES': 1,
-          'AURA_QUERIES': 0,
+          'AURA_QUERIES': 10,
         };
       case SaasPlanTier.freemium:
         return {

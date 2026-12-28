@@ -256,7 +256,7 @@ class SaasApiService {
       case SaasPlanTier.freeTrialLegacy:
         return 'Prueba Gratis heredada con las condiciones vigentes al momento del registro.';
       case SaasPlanTier.freeTrial:
-        return 'Prueba GlowApp durante 14 días con hasta 3 personas y 150 reservas al mes.';
+        return 'Prueba GlowApp durante 14 días con hasta 3 personas, 150 reservas al mes y 10 consultas de Aura.';
       case SaasPlanTier.freemium:
         return 'Administra tu salón gratis de forma permanente con 1 persona y 30 reservas al mes.';
       case SaasPlanTier.basic:
@@ -321,6 +321,7 @@ class SaasApiService {
           'Checklists de cumplimiento',
           'Fidelización y puntos del salón',
           'Recetas y consumo de productos',
+          '10 consultas',
         ];
       case SaasPlanTier.freemium:
         return const [
