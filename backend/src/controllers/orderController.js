@@ -9,7 +9,7 @@ const {
 } = require('../config/programaPuntos');
 const { pool } = require('../config/db');
 const { runInTenantTransaction } = require('../config/tenantRouting');
-const { resolverPrecio } = require('../services/precioService');
+const { resolverPrecio, rolACodigoLista } = require('../services/precioService');
 const { calcularEnvio } = require('../services/envioService');
 const { insertPendingTransaction } = require('../services/transactionStore');
 const { recordWebhookEvent } = require('../services/webhookEventLog');
