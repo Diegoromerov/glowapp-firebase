@@ -365,3 +365,22 @@ describe('W10 — surface de la URL de redirección (async_payment_url)', () => 
     expect(tx.asyncPaymentUrl).toBe('https://sandbox.wompi.co/redirect/pse');
   });
 });
+
+describe('createPaymentSource — normalización del id', () => {
+  test('convierte a string el id numérico que devuelve Wompi sandbox', async () => {
+    axios.mockResolvedValue({
+      data: { data: { id: 450199, status: 'AVAILABLE', type: 'CARD' } }
+    });
+
+    const source = await wompiClient.createPaymentSource({
+      customerEmail: 'qa@example.com',
+      type: 'CARD',
+      token: 'tok_test_123',
+      acceptanceToken: 'acc',
+      personalDataAuthToken: 'pda'
+    });
+
+    expect(source).toEqual({ id: '450199', status: 'AVAILABLE', type: 'CARD' });
+    expect(typeof source.id).toBe('string');
+  });
+});

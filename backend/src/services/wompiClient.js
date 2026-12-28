@@ -318,7 +318,10 @@ class WompiClient {
       throw error;
     }
 
-    return { id: data.id, status: data.status, type: data.type };
+    // El API de Wompi devuelve el id de la fuente de pago como número en
+    // sandbox (p. ej. 450199). Todo el flujo SaaS (cifrado AES, createTransaction,
+    // limpieza) lo trata como string; normalizar aquí evita romper el checkout.
+    return { id: String(data.id), status: data.status, type: data.type };
   }
 
   // ── Transacciones ────────────────────────────────────────────────────────
