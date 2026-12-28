@@ -2074,6 +2074,8 @@ if (process.env.NODE_ENV !== 'test') {
         iniciarWhatsappOutboxCron();
         const { iniciarWhatsappRemindersCron } = require('./src/crons/whatsappRemindersCron');
         iniciarWhatsappRemindersCron();
+        const { iniciarSaasTrialExpirationCron } = require('./src/crons/saasTrialExpirationCron');
+        iniciarSaasTrialExpirationCron();
         // (WORKERS DESHABILITADOS)
     // Inicializar servidor WebSocket compartiendo puerto HTTP
     initWebSocketServer(server);
