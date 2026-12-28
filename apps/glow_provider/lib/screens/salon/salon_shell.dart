@@ -29,6 +29,7 @@ import 'package:glow_core/widgets/provider_services_screen.dart';
 import 'package:glow_core/widgets/locked_feature_card.dart';
 
 import '../../config/feature_flags.dart';
+import '../store/store_screen.dart';
 import '../../widgets/aura_bar.dart';
 import '../../widgets/glass_surface.dart';
 import 'caja_screen.dart';
@@ -86,13 +87,15 @@ class _SalonShellState extends State<SalonShell> {
   /// Construcción perezosa y recordada: no se instancia una pestaña hasta que
   /// se visita, y una vez construida conserva su estado (no hay `IndexedStack`
   /// global porque eso construiría todas —y sus peticiones— de golpe).
-  /// 4 destinos: Agenda, Caja, Equipo y Más (Servicios pasó a Administración).
-  final List<Widget?> _construidas = List<Widget?>.filled(4, null);
+  /// 5 destinos: Agenda, Caja, Equipo, GlowShop y Más (Servicios vive en
+  /// Administración del salón).
+  final List<Widget?> _construidas = List<Widget?>.filled(5, null);
 
   static const _destinos = <_Destino>[
     _Destino('Agenda', Icons.calendar_month_outlined, Icons.calendar_month),
     _Destino('Caja', Icons.point_of_sale_outlined, Icons.point_of_sale),
     _Destino('Equipo', Icons.groups_outlined, Icons.groups),
+    _Destino('GlowShop', Icons.storefront_outlined, Icons.storefront),
     _Destino('Más', Icons.more_horiz, Icons.more_horiz),
   ];
 
@@ -377,6 +380,10 @@ class _SalonShellState extends State<SalonShell> {
         // Un solo flujo canónico para que el tab Equipo permita invitar,
         // administrar roles y revisar invitaciones desde la app del salón.
         return const TeamManagementScreen();
+      case 3:
+        // GlowShop para salones (antes de esta posición estaba la pestaña
+        // Servicios, movida a Administración del salón).
+        return const StoreScreen();
       default:
         return _MasTab(salonId: _salonId, cargarDatos: _cargarDatos);
     }
