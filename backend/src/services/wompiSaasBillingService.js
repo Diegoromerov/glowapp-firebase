@@ -203,9 +203,9 @@ async function startCheckout(client, { tenantId, userId, userEmail, plan, paymen
     // for reconciliation; a new checkout must never blindly charge a second time.
     const uncertain = !error.status || error.status >= 500 || /timeout|ECONN|socket|network/i.test(error.message);
     await client.query(
-      `UPDATE saas_billing_attempts SET status=$2, error_code=$3, error_message=$4,
-         payment_source_ciphertext=CASE WHEN $2='ERROR' THEN NULL ELSE payment_source_ciphertext END,
-         resolved_at=CASE WHEN $2='ERROR' THEN NOW() ELSE NULL END WHERE id=$1`,
+      `UPDATE saas_billing_attempts SET status=$2::text, error_code=$3, error_message=$4,
+         payment_source_ciphertext=CASE WHEN $2::text='ERROR' THEN NULL ELSE payment_source_ciphertext END,
+         resolved_at=CASE WHEN $2::text='ERROR' THEN NOW() ELSE NULL END WHERE id=$1`,
       [attemptId, uncertain ? 'UNKNOWN' : 'ERROR', error.status ? `WOMPI_${error.status}` : 'WOMPI_UNCERTAIN', String(error.message).slice(0, 500)]);
     if (uncertain) {
       error.attempt = { id: attemptId, reference, status: 'UNKNOWN' };

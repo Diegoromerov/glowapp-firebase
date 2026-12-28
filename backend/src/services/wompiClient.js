@@ -359,7 +359,20 @@ class WompiClient {
     if (!Number.isInteger(amountInCents) || amountInCents <= 0) {
       throw new WompiError('amount_in_cents debe ser un entero positivo (en centavos).');
     }
-    if (Boolean(paymentSourceId) === Boolean(paymentMethod)) {
+    // Wompi exige `payment_method.installments` incluso cuando se cobra con una
+    // fuente de pago guardada (si no, responde 422 "No se especificó el número
+    // de cuotas"). En ese caso `paymentMethod` solo puede traer `installments`;
+    // cualquier otro dato de tarjeta sigue siendo incompatible con
+    // `payment_source_id`.
+    const soloCuotas = Boolean(
+      paymentMethod && typeof paymentMethod === 'object'
+      && Object.keys(paymentMethod).length === 1
+      && Number.isInteger(paymentMethod.installments)
+    );
+    if (Boolean(paymentSourceId) === Boolean(paymentMethod) && !(paymentSourceId && soloCuotas)) {
+      throw new WompiError('Se requiere exactamente uno de payment_source_id o payment_method.');
+    }
+    if (!paymentSourceId && !paymentMethod) {
       throw new WompiError('Se requiere exactamente uno de payment_source_id o payment_method.');
     }
 

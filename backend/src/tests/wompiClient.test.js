@@ -384,3 +384,40 @@ describe('createPaymentSource — normalización del id', () => {
     expect(typeof source.id).toBe('string');
   });
 });
+
+describe('createTransaction con fuente de pago guardada', () => {
+  test('acepta payment_source_id junto con payment_method.installments (COF)', async () => {
+    axios.mockResolvedValue({
+      data: { data: { id: 'tx-cof-1', status: 'PENDING', reference: 'wompi_saas_x', amount_in_cents: 7900000 } }
+    });
+
+    const tx = await wompiClient.createTransaction({
+      amountInCents: 7900000,
+      reference: 'wompi_saas_x',
+      customerEmail: 'qa@example.com',
+      acceptanceToken: 'acc',
+      personalDataAuthToken: 'pda',
+      paymentSourceId: '450199',
+      paymentMethod: { installments: 1 },
+      recurrent: true
+    });
+
+    expect(tx.id).toBe('tx-cof-1');
+    const [config] = axios.mock.calls[0];
+    expect(config.data.payment_source_id).toBe('450199');
+    expect(config.data.payment_method).toEqual({ installments: 1 });
+    expect(config.data.recurrent).toBe(true);
+  });
+
+  test('sigue rechazando fuente de pago junto con datos completos de tarjeta', async () => {
+    await expect(wompiClient.createTransaction({
+      amountInCents: 7900000,
+      reference: 'r',
+      customerEmail: 'qa@example.com',
+      acceptanceToken: 'acc',
+      personalDataAuthToken: 'pda',
+      paymentSourceId: '450199',
+      paymentMethod: { type: 'CARD', token: 'tok_x', installments: 1 }
+    })).rejects.toThrow(/exactamente uno/i);
+  });
+});
