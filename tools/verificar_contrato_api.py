@@ -26,6 +26,8 @@ ROUTE_MOUNTS = {
     'disputeRoutes.js': '/api',
     'eventRegistrationRoutes.js': '/api',
     'salonRoutes.js': '/api/salon',
+    'whatsappRoutes.js': '/api/salon',
+    'whatsappOptinRoutes.js': '/api/whatsapp',
     'userPreferencesRoutes.js': '/api/users',
     'userDeliveryAddressRoutes.js': '/api/users',
     'designsRoutes.js': '/api/designs',
