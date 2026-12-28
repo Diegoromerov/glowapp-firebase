@@ -4,6 +4,7 @@ const request = require('supertest');
 const mockPool = { query: jest.fn() };
 const mockWompiSaasBilling = {
   isCheckoutAvailable: jest.fn(),
+  isCheckoutAvailableForTenant: jest.fn(),
   startCheckout: jest.fn(),
 };
 const mockStripeService = {
@@ -52,6 +53,7 @@ describe('SaaS billing production fail-closed behavior', () => {
     originalWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
     delete process.env.STRIPE_WEBHOOK_SECRET;
     mockWompiSaasBilling.isCheckoutAvailable.mockReturnValue(false);
+    mockWompiSaasBilling.isCheckoutAvailableForTenant.mockReturnValue(false);
     mockStripeService.isConfigured.mockReturnValue(false);
     mockSubscriptionService._getStripePriceId.mockReturnValue(null);
     app = express();
