@@ -3,7 +3,13 @@
 const { pool, systemPool } = require('../config/db');
 const { runAsSystem } = require('../config/tenantRouting');
 
-async function expireCompletedFreeTrials(deps = { pool, systemPool }) {
+async function expireCompletedFreeTrials(deps = {}) {
+  // Permitir llamadas con solo `tenantId` (runSaasFreeTrialExpirationCron / CLI):
+  // runAsSystem necesita un pool con connect(), y la consulta debe ir por el
+  // cliente de la transacción de sistema (SET LOCAL ROLE app_system), no por el
+  // pool global (que corre como app_rls_user y puede quedar sujeto a RLS).
+  const poolDep = deps.pool || pool;
+  const systemPoolDep = deps.systemPool || systemPool;
   const tenantId = deps.tenantId ?? null;
   // business_profiles.id is VARCHAR(36), and existing salons use IDs such as
   // "salon-17" alongside UUIDs. Keep the target scope aligned with that schema.
@@ -11,8 +17,8 @@ async function expireCompletedFreeTrials(deps = { pool, systemPool }) {
       (typeof tenantId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,35}$/.test(tenantId))) {
     throw new TypeError('tenantId must be a valid business profile id (1-36 safe characters) when provided');
   }
-  return runAsSystem(deps, async () => {
-    const { rows } = await pool.query(`
+  return runAsSystem({ ...deps, pool: poolDep, systemPool: systemPoolDep }, async (client) => {
+    const { rows } = await client.query(`
       WITH eligible AS (
         SELECT bp.id, bp.saas_plan AS previous_plan, bp.saas_trial_ends_at
         FROM business_profiles bp
