@@ -36,6 +36,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _marketingEmails = false;
   bool _marketingPreferenceKnown = false;
   bool _marketingUpdating = false;
+  bool _whatsappOptin = false;
+  bool _whatsappOptinKnown = false;
+  bool _whatsappOptinUpdating = false;
   bool _isLoadingPreferences = true;
   AuthorizationStatus? _pushEstado;
   bool _pidiendoPermiso = false;
@@ -45,6 +48,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadPreferences();
+    _loadWhatsappOptin();
     _cargarEstadoPush();
   }
 
@@ -315,6 +319,112 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   'No se pudo actualizar el inicio biométrico: ${mensajeHumano(error)}')),
         );
       }
+    }
+  }
+
+  Future<void> _loadWhatsappOptin() async {
+    try {
+      final headers = await ApiService.getAuthHeaders();
+      final uri = Uri.parse('${ApiService.baseUrl}/api/whatsapp/optin');
+      final response = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data is Map) {
+          setState(() {
+            _whatsappOptin = data['activo'] == true;
+            _whatsappOptinKnown = true;
+          });
+        }
+      }
+    } catch (_) {
+      // Sin respuesta no se inventa el estado: queda como desconocido.
+    }
+  }
+
+  Future<void> _setWhatsappOptin(bool enabled) async {
+    if (!_whatsappOptinKnown || _whatsappOptinUpdating) return;
+    if (enabled) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Recordatorios por WhatsApp'),
+          content: const Text(
+            'Autorizas a GlowApp y al salón a enviarte por WhatsApp confirmaciones, '
+            'recordatorios y avisos de tus citas. Es opcional y puedes retirarlo '
+            'apagando el interruptor cuando quieras.',
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Ahora no')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Autorizo')),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted) return;
+    }
+    setState(() {
+      _whatsappOptinUpdating = true;
+      _whatsappOptin = enabled;
+    });
+    try {
+      final headers = await ApiService.getAuthHeaders();
+      final uri = Uri.parse('${ApiService.baseUrl}/api/whatsapp/optin');
+      final response = enabled
+          ? await http
+              .post(uri,
+                  headers: {...headers, 'Content-Type': 'application/json'},
+                  body: json.encode({}))
+              .timeout(const Duration(seconds: 10))
+          : await http
+              .delete(uri, headers: headers)
+              .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        setState(() {
+          _whatsappOptin = enabled;
+          _whatsappOptinKnown = true;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(enabled
+                ? 'Recordatorios por WhatsApp activados.'
+                : 'Recordatorios por WhatsApp desactivados.'),
+          ),
+        );
+      } else {
+        String detalle = 'Error ${response.statusCode}';
+        try {
+          final body = json.decode(response.body);
+          if (body is Map && body['error'] != null) {
+            detalle = body['error'].toString();
+          }
+        } catch (_) {}
+        setState(() => _whatsappOptin = !enabled);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('No se pudo guardar: $detalle'),
+            backgroundColor: const Color(0xFFB00020),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _whatsappOptin = !enabled);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                'No se pudo guardar la preferencia de WhatsApp: ${mensajeHumano(e)}'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _whatsappOptinUpdating = false);
     }
   }
 
@@ -821,7 +931,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   tooltip: 'Actualizar',
                                   icon: const Icon(Icons.refresh,
                                       color: Color(0xFFB00020), size: 20),
-                                  onPressed: _loadPreferences,
+                                  onPressed: () {
+                                    _loadPreferences();
+                                    _loadWhatsappOptin();
+                                  },
                                 ),
                               ],
                             ),
@@ -956,6 +1069,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           showDivider: false,
                         ),
 
+                        LuxeProfileTile(
+                          icon: Icons.chat_outlined,
+                          title: 'Recordatorios por WhatsApp',
+                          subtitle: 'Opcional: confirmaciones y recordatorios de tus citas por WhatsApp; puedes retirarlo cuando quieras',
+                          trailing: _whatsappOptinUpdating
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : _whatsappOptinKnown
+                                  ? LuxeToggle(
+                                      value: _whatsappOptin,
+                                      onChanged: _setWhatsappOptin,
+                                    )
+                                  : const Icon(
+                                      Icons.help_outline,
+                                      color: LuxeColors.nude500,
+                                      semanticLabel:
+                                          'Estado de autorización de WhatsApp desconocido',
+                                    ),
+                          showDivider: false,
+                        ),
                         const SizedBox(height: LuxeSpacing.xxl),
 
                         // SECCIÓN 4: DIRECCIONES DE ENTREGA

@@ -35,6 +35,7 @@ import 'inventario_screen.dart';
 import 'recursos_screen.dart';
 import 'salon_loyalty_screen.dart';
 import 'salon_service_professionals_screen.dart';
+import 'whatsapp_settings_screen.dart';
 import '../saas/team_management_screen.dart';
 
 class SalonShell extends StatefulWidget {
@@ -1821,6 +1822,21 @@ class _MasTab extends StatelessWidget {
                     MaterialPageRoute(
                       builder: (_) =>
                           SalonServiceProfessionalsScreen(salonId: salonId!),
+                    ),
+                  ),
+        ),
+        accion(
+          'Recordatorios por WhatsApp',
+          salonId == null
+              ? 'Abre primero un salón activo'
+              : 'Confirmaciones y recordatorios de citas por WhatsApp',
+          salonId == null
+              ? null
+              : () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          WhatsappSettingsScreen(salonId: salonId!),
                     ),
                   ),
         ),
