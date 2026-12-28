@@ -909,7 +909,7 @@ class _WompiCheckoutWidgetState extends State<WompiCheckoutWidget> {
           if (_errorMsg != null) ...[
             const SizedBox(height: 16),
             Text(
-              'âŒ $_errorMsg',
+              '$_errorMsg',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.redAccent, fontSize: 13, fontWeight: FontWeight.w500),
             ),

@@ -679,7 +679,7 @@ exports.getOrderById = async (req, res) => {
       return res.status(404).json({ error: 'Pedido no encontrado' });
     }
 
-    const order = orderRes.rows[0];
+    let order = orderRes.rows[0];
 
     // Validar propiedad de visualización
     if (
@@ -712,6 +712,77 @@ exports.getOrderById = async (req, res) => {
         [wompiExternalId]
       );
       if (txRes.rows.length > 0) pago = txRes.rows[0];
+    }
+
+    // Reconciliación de respaldo: la app consulta este endpoint mientras espera
+    // el webhook de Wompi. Si el webhook se demora o no llega (p. ej. caída del
+    // proveedor de eventos), se consulta la transacción directamente en Wompi y,
+    // si ya tiene estado final, se procesa con el MISMO flujo del webhook
+    // (firmando el evento con nuestro secreto de eventos). Sin esto el pedido se
+    // quedaba en PENDIENTE_PAGO aunque Wompi ya había aprobado el cobro.
+    const estadoPagoLocal = String(pago?.status || pago?.estado_pago || '').toLowerCase();
+    if (order.estado === 'PENDIENTE_PAGO' && wompiExternalId && estadoPagoLocal === 'pending') {
+      try {
+        const wompiClient = require('../services/wompiClient');
+        const txWompi = await wompiClient.getTransaction(wompiExternalId);
+        const estadoWompi = String(txWompi?.status || '').toUpperCase();
+        if (['APPROVED', 'DECLINED', 'VOIDED', 'ERROR'].includes(estadoWompi)) {
+          const crypto = require('crypto');
+          const timestamp = Date.now();
+          const properties = ['transaction.id', 'transaction.status', 'transaction.amount_in_cents'];
+          const dataEvento = {
+            transaction: {
+              id: txWompi.id,
+              status: estadoWompi,
+              amount_in_cents: txWompi.amountInCents,
+              reference: txWompi.reference,
+              currency: 'COP',
+              payment_method_type: txWompi.paymentMethodType || undefined,
+            },
+          };
+          const valores = properties.map((ruta) =>
+            ruta.split('.').reduce((acc, clave) => (acc === undefined || acc === null ? undefined : acc[clave]), dataEvento)
+          );
+          const secreto = process.env.WOMPI_EVENTS_SECRET || '';
+          if (secreto) {
+            const checksum = crypto.createHash('sha256')
+              .update(`${valores.join('')}${timestamp}${secreto}`)
+              .digest('hex');
+            const evento = {
+              event: 'transaction.updated',
+              data: dataEvento,
+              environment: process.env.WOMPI_BASE_URL && process.env.WOMPI_BASE_URL.includes('production') ? 'prod' : 'test',
+              timestamp,
+              signature: { properties, checksum },
+            };
+            const fakeRes = {
+              statusCode: 200,
+              status(code) { this.statusCode = code; return this; },
+              json() { return this; },
+              send() { return this; },
+            };
+            const fakeReq = {
+              body: evento,
+              header: (nombre) => (String(nombre || '').toLowerCase() === 'x-event-checksum' ? checksum : undefined),
+              headers: { 'x-event-checksum': checksum },
+              ip: req.ip,
+              socket: req.socket,
+            };
+            // storeWebhook verifica la firma, actualiza el pedido y emite la
+            // factura/correo fuera de la transacción; aquí solo se reutiliza.
+            await exports.storeWebhook(fakeReq, fakeRes);
+            const orderRefrescado = await pool.query('SELECT * FROM pedidos_tienda WHERE id = $1;', [orderId]);
+            if (orderRefrescado.rows[0]) order = orderRefrescado.rows[0];
+            const txRefrescada = await pool.query(
+              'SELECT status, estado_pago, external_id FROM transactions WHERE external_id = $1 ORDER BY id DESC LIMIT 1;',
+              [wompiExternalId]
+            );
+            if (txRefrescada.rows[0]) pago = txRefrescada.rows[0];
+          }
+        }
+      } catch (reconcileError) {
+        console.error('⚠️ Reconciliación Wompi en pedido ' + orderId + ':', reconcileError.message);
+      }
     }
 
     res.json({
