@@ -33,15 +33,23 @@ const VENTANAS = Object.freeze({
 
 const MAX_LOTE = 100;
 
+function servicioCuota(inyectado) {
+  if (inyectado) return inyectado;
+  // Carga diferida: permite tests sin base de datos.
+  return require('./usageMeteringService');
+}
+
 async function encolarRecordatorios({
   client,
   ahora = new Date(),
   env = process.env,
   logger = console,
   limite = MAX_LOTE,
+  cuota = null,
 } = {}) {
-  const resumen = { revisados: 0, encolados: 0, sinTelefono: 0, yaRegistrados: 0 };
+  const resumen = { revisados: 0, encolados: 0, sinTelefono: 0, yaRegistrados: 0, omitidosCuota: 0 };
   if (!client) return resumen;
+  const quotaSvc = servicioCuota(cuota);
 
   for (const kind of Object.keys(VENTANAS)) {
     const ventana = VENTANAS[kind];
@@ -145,6 +153,39 @@ async function encolarRecordatorios({
         const delivery = claim && claim.rows && claim.rows[0];
         if (!delivery) {
           resumen.yaRegistrados += 1;
+          continue;
+        }
+
+        // Cuota del plan (WHATSAPP_MESSAGES) por business_profile_id: consumo
+        // atómico; si no hay cupo, el claim queda SKIPPED y no se encola nada.
+        let consumo = { allowed: true };
+        try {
+          if (typeof quotaSvc.consumeUsage === 'function') {
+            consumo = await quotaSvc.consumeUsage(String(row.business_profile_id), 'WHATSAPP_MESSAGES', 1);
+          }
+        } catch (e) {
+          logger.error(
+            JSON.stringify({ evento: 'wa_rem_cuota_error', motivo: String(e.message || e).slice(0, 160) })
+          );
+          consumo = { allowed: true, error: true };
+        }
+        if (consumo && consumo.allowed === false) {
+          await client.query(
+            `UPDATE booking_reminder_deliveries
+                SET status = 'SKIPPED', error_code = 'CUOTA_AGOTADA'
+              WHERE id = $1 AND status = 'PENDING'`,
+            [delivery.id]
+          );
+          resumen.omitidosCuota += 1;
+          logger.warn(
+            JSON.stringify({
+              evento: 'wa_rem_cuota',
+              salonId: row.salon_id,
+              motivo: consumo.reason || 'Límite excedido',
+              plan: consumo.plan || null,
+              limit: consumo.limit === undefined ? null : consumo.limit,
+            })
+          );
           continue;
         }
 

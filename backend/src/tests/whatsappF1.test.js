@@ -22,6 +22,7 @@ const { parseWebhook, procesarConCliente } = require('../services/whatsappInboun
 const { processOutbox } = require('../services/whatsappOutboxService');
 
 const loggerSilencioso = { log() {}, warn() {}, error() {} };
+const cuotaOk = { consumeUsage: async () => ({ allowed: true, plan: 'BASIC', limit: 500 }) };
 
 describe('whatsappTemplates', () => {
   test('normaliza teléfonos colombianos y rechaza basura', () => {
@@ -132,7 +133,7 @@ describe('whatsappReminderService.encolarRecordatorios', () => {
       }
       return original(sql, params);
     };
-    const res = await encolarRecordatorios({ client, ahora: new Date('2026-12-27T20:30:00Z'), env: {}, logger: loggerSilencioso });
+    const res = await encolarRecordatorios({ client, ahora: new Date('2026-12-27T20:30:00Z'), env: {}, logger: loggerSilencioso, cuota: cuotaOk });
     expect(res).toMatchObject({ revisados: 1, encolados: 1 });
 
     const sel = client.llamadas.find((c) => /^SELECT b\.id AS booking_id/.test(c.sql));
@@ -158,13 +159,13 @@ describe('whatsappReminderService.encolarRecordatorios', () => {
 
   test('no encola si el ledger ya estaba registrado o el teléfono es inválido', async () => {
     const client = clienteEncolar({ claim: { rows: [] } });
-    const res = await encolarRecordatorios({ client, ahora: new Date(), env: {}, logger: loggerSilencioso });
+    const res = await encolarRecordatorios({ client, ahora: new Date(), env: {}, logger: loggerSilencioso, cuota: cuotaOk });
     expect(res.encolados).toBe(0);
     expect(res.yaRegistrados).toBeGreaterThan(0);
     expect(client.llamadas.find((c) => /INSERT INTO whatsapp_messages/.test(c.sql))).toBeFalsy();
 
     const sinTel = clienteEncolar({ candidatos: [filaCandidata({ client_phone: 'abc' })] });
-    const r2 = await encolarRecordatorios({ client: sinTel, ahora: new Date(), env: {}, logger: loggerSilencioso });
+    const r2 = await encolarRecordatorios({ client: sinTel, ahora: new Date(), env: {}, logger: loggerSilencioso, cuota: cuotaOk });
     expect(r2.encolados).toBe(0);
     expect(r2.sinTelefono).toBeGreaterThan(0);
   });
@@ -184,7 +185,7 @@ describe('whatsappReminderService.encolarRecordatorios', () => {
       },
     };
     const logger = { ...loggerSilencioso, error: (m) => errores.push(m) };
-    const res = await encolarRecordatorios({ client, ahora: new Date(), env: {}, logger });
+    const res = await encolarRecordatorios({ client, ahora: new Date(), env: {}, logger, cuota: cuotaOk });
     expect(res.encolados).toBe(0);
     expect(errores.some((m) => /wa_rem_error/.test(m))).toBe(true);
   });
@@ -359,5 +360,33 @@ describe('outbox actualiza el ledger del recordatorio', () => {
     expect(r2.fallidos).toBe(1);
     const ledgerFail = llamadas.find((c) => /UPDATE booking_reminder_deliveries/.test(c.s) && /status = 'FAILED'/.test(c.s));
     expect(ledgerFail.params).toEqual([900, '132000']);
+  });
+});
+
+describe('cuota WHATSAPP_MESSAGES', () => {
+  test('sin cupo: el claim queda SKIPPED y no se encola mensaje', async () => {
+    const avisos = [];
+    const client = clienteEncolar();
+    const log = { ...loggerSilencioso, warn: (m) => avisos.push(m) };
+    const cuota = { consumeUsage: jest.fn().mockResolvedValue({ allowed: false, reason: 'Límite excedido', plan: 'BASIC', limit: 500 }) };
+    const res = await encolarRecordatorios({ client, ahora: new Date(), env: {}, logger: log, cuota });
+    expect(res.encolados).toBe(0);
+    expect(res.omitidosCuota).toBeGreaterThan(0);
+    expect(cuota.consumeUsage).toHaveBeenCalledWith('bp-1', 'WHATSAPP_MESSAGES', 1);
+    const skip = client.llamadas.find((c) => /UPDATE booking_reminder_deliveries/.test(c.sql) && /SKIPPED/.test(c.sql));
+    expect(skip).toBeTruthy();
+    expect(skip.sql).toContain('CUOTA_AGOTADA');
+    expect(client.llamadas.find((c) => /INSERT INTO whatsapp_messages/.test(c.sql))).toBeFalsy();
+    expect(avisos.some((m) => /wa_rem_cuota/.test(m))).toBe(true);
+  });
+
+  test('error del medidor no bloquea el envío (se registra y sigue)', async () => {
+    const errores = [];
+    const client = clienteEncolar();
+    const log = { ...loggerSilencioso, error: (m) => errores.push(m) };
+    const cuota = { consumeUsage: jest.fn().mockRejectedValue(new Error('db caida')) };
+    const res = await encolarRecordatorios({ client, ahora: new Date(), env: {}, logger: log, cuota });
+    expect(res.encolados).toBeGreaterThan(0);
+    expect(errores.some((m) => /wa_rem_cuota_error/.test(m))).toBe(true);
   });
 });
