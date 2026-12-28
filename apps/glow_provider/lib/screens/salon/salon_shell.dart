@@ -85,14 +85,14 @@ class _SalonShellState extends State<SalonShell> {
 
   /// Construcción perezosa y recordada: no se instancia una pestaña hasta que
   /// se visita, y una vez construida conserva su estado (no hay `IndexedStack`
-  /// global porque eso construiría las cinco —y sus peticiones— de golpe).
-  final List<Widget?> _construidas = List<Widget?>.filled(5, null);
+  /// global porque eso construiría todas —y sus peticiones— de golpe).
+  /// 4 destinos: Agenda, Caja, Equipo y Más (Servicios pasó a Administración).
+  final List<Widget?> _construidas = List<Widget?>.filled(4, null);
 
   static const _destinos = <_Destino>[
     _Destino('Agenda', Icons.calendar_month_outlined, Icons.calendar_month),
     _Destino('Caja', Icons.point_of_sale_outlined, Icons.point_of_sale),
     _Destino('Equipo', Icons.groups_outlined, Icons.groups),
-    _Destino('Servicios', Icons.content_cut_outlined, Icons.content_cut),
     _Destino('Más', Icons.more_horiz, Icons.more_horiz),
   ];
 
@@ -377,12 +377,8 @@ class _SalonShellState extends State<SalonShell> {
         // Un solo flujo canónico para que el tab Equipo permita invitar,
         // administrar roles y revisar invitaciones desde la app del salón.
         return const TeamManagementScreen();
-      case 3:
-        return _cargarDatos
-            ? const ProviderServicesScreen()
-            : const _ServiciosPlaceholder();
       default:
-        return _MasTab(salonId: _salonId);
+        return _MasTab(salonId: _salonId, cargarDatos: _cargarDatos);
     }
   }
 
@@ -1783,7 +1779,8 @@ class _ServiciosPlaceholder extends StatelessWidget {
 
 class _MasTab extends StatelessWidget {
   final int? salonId;
-  const _MasTab({required this.salonId});
+  final bool cargarDatos;
+  const _MasTab({required this.salonId, this.cargarDatos = true});
 
   @override
   Widget build(BuildContext context) {
@@ -1897,11 +1894,14 @@ class _MasTab extends StatelessWidget {
       children: [
         accion(
           'Administración del salón',
-          'Resumen, perfil, plan, facturación y API keys',
+          'Resumen, perfil, servicios, plan y facturación',
           () => Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (_) => const _AdministracionSalonScreen(),
+              builder: (_) => _AdministracionSalonScreen(
+                salonId: salonId,
+                cargarDatos: cargarDatos,
+              ),
             ),
           ),
         ),
@@ -1926,21 +1926,6 @@ class _MasTab extends StatelessWidget {
               builder: (_) => _HerramientasSalonScreen(salonId: salonId),
             ),
           ),
-        ),
-        accion(
-          'Servicios por profesional',
-          salonId == null
-              ? 'Abre primero un salón activo'
-              : 'Define qué servicios presta cada profesional (el cliente elige entre ellos)',
-          salonId == null
-              ? null
-              : () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          SalonServiceProfessionalsScreen(salonId: salonId!),
-                    ),
-                  ),
         ),
         accion(
           'Recordatorios por WhatsApp',
@@ -2155,9 +2140,12 @@ Widget _scaffoldGrupo(
   );
 }
 
-/// Grupo «Administración del salón»: resumen, perfil, plan, facturación y API keys.
+/// Grupo «Administración del salón»: resumen, perfil, servicios, plan,
+/// facturación, uso y (si se reactiva el flag) claves de integración.
 class _AdministracionSalonScreen extends StatelessWidget {
-  const _AdministracionSalonScreen();
+  final int? salonId;
+  final bool cargarDatos;
+  const _AdministracionSalonScreen({this.salonId, this.cargarDatos = true});
 
   @override
   Widget build(BuildContext context) {
@@ -2176,6 +2164,37 @@ class _AdministracionSalonScreen extends StatelessWidget {
         'Perfil del salón',
         '/salon/profile',
         detalle: 'Datos, ubicación y horario comercial',
+      ),
+      // Servicios: antes pestaña propia en la barra inferior; ahora se entra
+      // desde Administración del salón.
+      _filaAccion(
+        t,
+        'Servicios',
+        'Catálogo de servicios que ofrece el salón',
+        () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => cargarDatos
+                ? const ProviderServicesScreen()
+                : const Scaffold(body: _ServiciosPlaceholder()),
+          ),
+        ),
+      ),
+      _filaAccion(
+        t,
+        'Servicios por profesional',
+        salonId == null
+            ? 'Abre primero un salón activo'
+            : 'Define qué servicios presta cada profesional (el cliente elige entre ellos)',
+        salonId == null
+            ? null
+            : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        SalonServiceProfessionalsScreen(salonId: salonId!),
+                  ),
+                ),
       ),
       _filaEnlaceRuta(context, t, 'Facturación del plan', '/saas/billing'),
       _filaEnlaceRuta(context, t, 'Uso del plan', '/saas/usage'),
