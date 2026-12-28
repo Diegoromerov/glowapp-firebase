@@ -56,7 +56,26 @@ async function getConfig(req, res) {
            FROM whatsapp_accounts WHERE salon_id = $1`,
         [salonId]
       );
-      return { settings: s.rows[0] || null, cuenta: a.rows[0] || null };
+      const uso = await client.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE status IN ('SENT', 'DELIVERED', 'READ'))::int AS enviados
+           FROM whatsapp_messages
+          WHERE salon_id = $1 AND direction = 'OUT'
+            AND creado_en >= date_trunc('month', NOW())`,
+        [salonId]
+      );
+      const optins = await client.query(
+        `SELECT COUNT(*)::int AS total FROM whatsapp_optins
+          WHERE salon_id = $1 AND revoked_at IS NULL`,
+        [salonId]
+      );
+      return {
+        settings: s.rows[0] || null,
+        cuenta: a.rows[0] || null,
+        mensajes_mes: (uso.rows[0] && uso.rows[0].total) || 0,
+        mensajes_enviados_mes: (uso.rows[0] && uso.rows[0].enviados) || 0,
+        optins_activos: (optins.rows[0] && optins.rows[0].total) || 0,
+      };
     });
 
     const settings = r.settings || {
@@ -85,6 +104,9 @@ async function getConfig(req, res) {
         recordatorio_2h: settings.recordatorio_2h !== false,
         ia_activa: settings.ia_activa === true,
       },
+      mensajes_mes: r.mensajes_mes || 0,
+      mensajes_enviados_mes: r.mensajes_enviados_mes || 0,
+      optins_activos: r.optins_activos || 0,
     });
   } catch (e) {
     console.error(JSON.stringify({ evento: 'wa_config_error', detalle: String(e.message || e).slice(0, 160) }));

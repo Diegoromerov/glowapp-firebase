@@ -54,12 +54,21 @@ async function processOutbox({ client, waClient, limit = 20, ahora = new Date(),
           phoneNumberId: payload.phone_number_id,
         });
       }
+      const wamid = res && res.wamid ? res.wamid : null;
       await client.query(
         `UPDATE whatsapp_messages
             SET status = 'SENT', wamid = $2, error_code = NULL, actualizado_en = NOW()
           WHERE id = $1 AND status = 'SENDING'`,
-        [fila.id, res && res.wamid ? res.wamid : null]
+        [fila.id, wamid]
       );
+      if (payload.delivery_id) {
+        await client.query(
+          `UPDATE booking_reminder_deliveries
+              SET status = 'SENT', provider_message_id = $2, error_code = NULL
+            WHERE id = $1 AND status IN ('PENDING', 'FAILED')`,
+          [payload.delivery_id, wamid]
+        );
+      }
       resultado.enviados += 1;
     } catch (e) {
       const status = e && e.status;
@@ -74,6 +83,14 @@ async function processOutbox({ client, waClient, limit = 20, ahora = new Date(),
             WHERE id = $1 AND status = 'SENDING'`,
           [fila.id, codigo]
         );
+        if (payload.delivery_id) {
+          await client.query(
+            `UPDATE booking_reminder_deliveries
+                SET status = 'FAILED', error_code = $2
+              WHERE id = $1 AND status = 'PENDING'`,
+            [payload.delivery_id, codigo]
+          );
+        }
         resultado.fallidos += 1;
       } else {
         const minutos = BACKOFF_MIN[Math.min(attempts - 1, BACKOFF_MIN.length - 1)];

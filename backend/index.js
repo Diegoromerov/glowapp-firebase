@@ -534,6 +534,7 @@ app.use('/api', disputeRoutes);
 app.use('/api', eventRegistrationRoutes);
 app.use('/api/salon', salonRoutes);
 app.use('/api/salon', require('./src/routes/whatsappRoutes'));
+app.use('/api/whatsapp', require('./src/routes/whatsappOptinRoutes'));
 app.use('/api/users', userPreferencesRoutes);
 app.use('/api/users', userDeliveryAddressRoutes);
 app.use('/api/designs', designsRoutes);
@@ -2071,6 +2072,8 @@ if (process.env.NODE_ENV !== 'test') {
         iniciarRecordatoriosReservasCron();
         const { iniciarWhatsappOutboxCron } = require('./src/crons/whatsappOutboxCron');
         iniciarWhatsappOutboxCron();
+        const { iniciarWhatsappRemindersCron } = require('./src/crons/whatsappRemindersCron');
+        iniciarWhatsappRemindersCron();
         // (WORKERS DESHABILITADOS)
     // Inicializar servidor WebSocket compartiendo puerto HTTP
     initWebSocketServer(server);

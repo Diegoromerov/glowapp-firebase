@@ -190,6 +190,7 @@ const MIGRACIONES_BASE_NUEVA = [
   '226_salon_aura_actions_ttl.sql',
   '231_salon_aura_queries_idx.sql',
   '232_whatsapp_foundation.sql',
+  '233_whatsapp_reminders.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -381,6 +382,7 @@ const MIGRACIONES_ARRANQUE = [
   '226_salon_aura_actions_ttl.sql',
   '231_salon_aura_queries_idx.sql',
   '232_whatsapp_foundation.sql',
+  '233_whatsapp_reminders.sql',
 ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {

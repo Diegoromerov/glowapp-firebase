@@ -45,6 +45,7 @@ function parseWebhook(body) {
           texto: m.text && typeof m.text.body === 'string' ? m.text.body : null,
           boton: m.button ? String(m.button.text || '') : reply ? String(reply.title || '') : null,
           botonId: reply ? String(reply.id || '') : null,
+          botonPayload: m.button && m.button.payload ? String(m.button.payload) : reply ? String(reply.id || '') : null,
           timestamp: m.timestamp ? new Date(Number(m.timestamp) * 1000) : null,
         });
       }
@@ -164,6 +165,7 @@ async function procesarConCliente(body, client, logger) {
             texto: msg.texto,
             boton: msg.boton,
             boton_id: msg.botonId,
+            boton_payload: msg.botonPayload,
             phone_number_id: msg.phoneNumberId,
           }),
         ]
@@ -173,6 +175,22 @@ async function procesarConCliente(body, client, logger) {
       } else {
         resumen.inbound += 1;
         if (!destino.salonId) resumen.sinSalon += 1;
+        if (destino.salonId && msg.botonPayload) {
+          const { procesarRespuestaBoton } = require('./whatsappReminderService');
+          await procesarRespuestaBoton({
+            client,
+            payloadBoton: msg.botonPayload,
+            salonId: destino.salonId,
+            tenantId: destino.tenantId,
+            threadId,
+            from: msg.from,
+            logger,
+          }).catch((e) =>
+            logger.error(
+              JSON.stringify({ evento: 'wa_boton_error', motivo: String(e.message || e).slice(0, 160) })
+            )
+          );
+        }
       }
       logger.log(
         JSON.stringify({
