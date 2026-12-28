@@ -206,15 +206,32 @@ class _InventarioScreenState extends State<InventarioScreen> {
     }
   }
 
+  // La receta se guarda en la ruta del salón (`/services/:id/inventory`), no
+  // bajo `/inventario/...`: era un 404 que dejaba la pantalla con errores no
+  // capturados al configurar el consumo por servicio.
+  String _recipePath(Object serviceId) =>
+      '/api/salon/${widget.salonId}/services/$serviceId/inventory';
+
   Future<void> _configureRecipe() async {
-    final serviceResponse = await ApiService.get('/api/services/provider');
-    final services = serviceResponse is Map
-        ? (serviceResponse['data'] as List? ?? const [])
-            .whereType<Map>()
-            .map((s) => Map<String, dynamic>.from(s))
-            .where((s) => s['salon_id'] == widget.salonId)
-            .toList()
-        : <Map<String, dynamic>>[];
+    Map<String, dynamic> serviceResponse;
+    try {
+      final raw = await ApiService.get('/api/services/provider');
+      if (raw is! Map) throw StateError('Respuesta inválida');
+      serviceResponse = Map<String, dynamic>.from(raw);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudieron cargar los servicios del salón.'),
+        ),
+      );
+      return;
+    }
+    final services = (serviceResponse['data'] as List? ?? const [])
+        .whereType<Map>()
+        .map((s) => Map<String, dynamic>.from(s))
+        .where((s) => s['salon_id'] == widget.salonId)
+        .toList();
     if (!mounted) return;
     if (services.isEmpty || _items.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -228,9 +245,19 @@ class _InventarioScreenState extends State<InventarioScreen> {
     }
 
     String serviceId = services.first['id'].toString();
-    final initialRecipe = await ApiService.get(
-      '$_base/services/$serviceId/inventory',
-    );
+    Map? initialRecipe;
+    try {
+      final r = await ApiService.get(_recipePath(serviceId));
+      if (r is Map) initialRecipe = r;
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudo cargar el consumo del servicio.'),
+        ),
+      );
+      return;
+    }
     if (!mounted) return;
     final List<Map> initialRows = initialRecipe is Map
         ? (initialRecipe['items'] as List? ?? const [])
@@ -275,14 +302,32 @@ class _InventarioScreenState extends State<InventarioScreen> {
                         selected = {};
                         loadingRecipe = true;
                       });
-                      final response = await ApiService.get(
-                        '$_base/services/$value/inventory',
-                      );
-                      final List<Map> list = response is Map
-                          ? (response['items'] as List? ?? const [])
+                      Map<String, dynamic> response = const {};
+                      try {
+                        final raw = await ApiService.get(_recipePath(value));
+                        if (raw is Map) {
+                          response = Map<String, dynamic>.from(raw);
+                        }
+                      } catch (_) {
+                        if (ctx.mounted) {
+                          update(() {
+                            selected = {};
+                            loadingRecipe = false;
+                          });
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'No se pudo cargar el consumo de este servicio.',
+                              ),
+                            ),
+                          );
+                        }
+                        return;
+                      }
+                      final List<Map> list =
+                          (response['items'] as List? ?? const [])
                               .whereType<Map>()
-                              .toList()
-                          : <Map>[];
+                              .toList();
                       if (!ctx.mounted) return;
                       update(() {
                         selected = {
@@ -358,19 +403,32 @@ class _InventarioScreenState extends State<InventarioScreen> {
                 onPressed: loadingRecipe
                     ? null
                     : () async {
-                        final response = await ApiService.put(
-                          '$_base/services/$serviceId/inventory',
-                          {
-                            'items': selected.entries
-                                .map(
-                                  (e) => {
-                                    'item_id': e.key,
-                                    'cantidad': e.value,
-                                  },
-                                )
-                                .toList(),
-                          },
-                        );
+                        dynamic response;
+                        try {
+                          response = await ApiService.put(
+                            _recipePath(serviceId),
+                            {
+                              'items': selected.entries
+                                  .map(
+                                    (e) => {
+                                      'item_id': e.key,
+                                      'cantidad': e.value,
+                                    },
+                                  )
+                                  .toList(),
+                            },
+                          );
+                        } catch (_) {
+                          if (!mounted || !ctx.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'No se pudo guardar el consumo del servicio.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
                         if (!mounted || !ctx.mounted) return;
                         if (response is Map && response['success'] == true) {
                           Navigator.pop(ctx);
