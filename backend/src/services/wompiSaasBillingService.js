@@ -303,6 +303,12 @@ async function processWebhook(client, event, checksum) {
       attempt.consent_version, sourceCiphertext, sourceCiphertext ? 'CARD' : null, cardBrand || null, cardLastFour]);
   const subscription = subRows[0];
   await client.query(`UPDATE business_profiles SET saas_plan=$1,updated_at=NOW() WHERE id=$2`, [attempt.plan, attempt.tenant_id]);
+  // salones.plan_saas se lee en varias pantallas/legados del salón; mantenerlo
+  // alineado con business_profiles.saas_plan (el cron de vencimiento sí lo hace).
+  await client.query(
+    `UPDATE salones SET plan_saas=$1, updated_at=NOW() WHERE business_profile_id=$2`,
+    [attempt.plan, attempt.tenant_id]
+  );
   await invoiceService.createInvoiceFromSubscription(client, subscription, {
     id: authoritative.id, amount_in_cents: authoritative.amountInCents,
     currency: 'COP', status: 'APPROVED',
