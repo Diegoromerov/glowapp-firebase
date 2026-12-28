@@ -110,16 +110,17 @@ const PLAN_CATALOG = Object.freeze({
     },
   },
   BASIC: {
-    id: 'BASIC', name: 'Básico', priceCop: 99000, proposedAnnualPriceCop: 79200, priceUsd: null,
+    id: 'BASIC', name: 'Básico', priceCop: 79000, proposedAnnualPriceCop: 63200, priceUsd: null,
     interval: 'month', trialDays: 0,
-    description: 'Agenda, caja, inventario y recursos para un salón de hasta 5 personas, con reservas ilimitadas.', popular: false,
+    description: 'Agenda, caja, inventario, recursos y recordatorios por WhatsApp para un salón de hasta 5 personas, con reservas ilimitadas.',
+    popular: false,
     // El complemento de facturación aún no se puede contratar ni emitir.
-    capabilities: [...COMMON_PAID],
+    capabilities: [...COMMON_PAID, 'AURA_BUSINESS', 'WHATSAPP_INTEGRATION'],
     quotas: {
       MAP_VISIBILITY: 1, ONLINE_BOOKING: null, DIRECT_BOOKINGS: null, TEAM_SEATS: 5,
-      INVOICING_DOCUMENTS: 0, INVOICING_TAX_IDS: 0, RESOURCES: 5, AURA_QUERIES: 0,
-      WHATSAPP_MESSAGES: 0, SITES: 1, API_CALLS: 0, ADVANCED_ANALYTICS: 0,
-      CUSTOM_BRANDING: 0, WHATSAPP_INTEGRATION: 0, POS_INTEGRATION: 1,
+      INVOICING_DOCUMENTS: 0, INVOICING_TAX_IDS: 0, RESOURCES: 5, AURA_QUERIES: 50,
+      WHATSAPP_MESSAGES: 500, SITES: 1, API_CALLS: 0, ADVANCED_ANALYTICS: 0,
+      CUSTOM_BRANDING: 0, WHATSAPP_INTEGRATION: 500, POS_INTEGRATION: 1,
     },
   },
   GROWTH: {

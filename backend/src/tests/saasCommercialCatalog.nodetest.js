@@ -7,7 +7,12 @@ const { PLAN_CATALOG, PLAN_IDS, ADD_ONS, publicCatalog, hasCapability } = requir
 test('availability in the catalog matches offers that are active in production', () => {
   const available = PLAN_IDS.filter((id) => PLAN_CATALOG[id].commerciallyAvailable !== false);
   assert.deepEqual(available, ['FREE_TRIAL', 'FREEMIUM', 'BASIC']);
-  assert.equal(PLAN_CATALOG.BASIC.priceCop, 99000);
+  assert.equal(PLAN_CATALOG.BASIC.priceCop, 79000);
+  // Básico $79.000 incluye Aura (50 consultas/mes) y 500 mensajes WhatsApp/mes.
+  assert.ok(hasCapability('BASIC', 'AURA_BUSINESS'));
+  assert.ok(hasCapability('BASIC', 'WHATSAPP_INTEGRATION'));
+  assert.equal(PLAN_CATALOG.BASIC.quotas.AURA_QUERIES, 50);
+  assert.equal(PLAN_CATALOG.BASIC.quotas.WHATSAPP_MESSAGES, 500);
   for (const id of ['GROWTH', 'PRO', 'ENTERPRISE']) {
     assert.equal(PLAN_CATALOG[id].commerciallyAvailable, false);
   }

@@ -255,7 +255,7 @@ class SaasApiService {
       case SaasPlanTier.freemium:
         return 'Administra tu salón gratis de forma permanente con 1 persona y 30 reservas al mes.';
       case SaasPlanTier.basic:
-        return 'Agenda, caja, inventario y recursos para un salón de hasta 5 personas, con reservas ilimitadas.';
+        return 'Agenda, caja, inventario, recursos y recordatorios por WhatsApp para un salón de hasta 5 personas, con reservas ilimitadas.';
       case SaasPlanTier.growth:
         return 'Para salones en crecimiento que necesitan marca, fidelización y más recursos';
       case SaasPlanTier.pro:
@@ -334,6 +334,8 @@ class SaasApiService {
           'Reportes básicos',
           'Checklists de cumplimiento',
           '5 recursos',
+          '50 consultas',
+          '500 mensajes',
         ];
       case SaasPlanTier.growth:
       case SaasPlanTier.pro:

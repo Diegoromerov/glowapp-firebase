@@ -44,7 +44,7 @@ enum SaasPlanTier {
   freeTrialLegacy('FREE_TRIAL_LEGACY', 'Prueba Gratis', 0, Color(0xFF6B7280)),
   freeTrial('FREE_TRIAL', 'Prueba Gratis', 0, Color(0xFF6B7280)),
   freemium('FREEMIUM', 'Freemium', 0, Color(0xFF9CA3AF)),
-  basic('BASIC', 'Básico', 9900000, Color(0xFF3B82F6)), // $99.000 COP
+  basic('BASIC', 'Básico', 7900000, Color(0xFF3B82F6)), // $79.000 COP
   growth('GROWTH', 'Crecimiento', 16900000, Color(0xFF10B981)), // $169.000 COP
   pro('PRO', 'Profesional', 24900000, Color(0xFF8B5CF6)), // $249.000 COP
   enterprise('ENTERPRISE', 'Empresarial', 59900000,
@@ -152,7 +152,7 @@ enum SaasPlanTier {
           'API_CALLS': 0,
           'ADVANCED_ANALYTICS': 0,
           'CUSTOM_BRANDING': 0,
-          'WHATSAPP_INTEGRATION': 0,
+          'WHATSAPP_INTEGRATION': 500,
           'POS_INTEGRATION': 1,
           'INVENTORY': 1,
           'BASIC_REPORTS': 1,
@@ -160,8 +160,8 @@ enum SaasPlanTier {
           'COMPLIANCE': 1,
           'INVOICING_DOCUMENTS': 0,
           'INVOICING_TAX_IDS': 0,
-          'AURA_QUERIES': 0,
-          'WHATSAPP_MESSAGES': 0,
+          'AURA_QUERIES': 50,
+          'WHATSAPP_MESSAGES': 500,
           'SITES': 1,
         };
       case SaasPlanTier.growth:
