@@ -321,7 +321,7 @@ class SaasApiService {
         return const [
           'Presencia en el mapa',
           'Reservas en línea',
-          'Caja manual con constancias internas',
+          'Caja manual del salón',
           'Reportes básicos',
         ];
       case SaasPlanTier.basic:

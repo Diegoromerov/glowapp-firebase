@@ -25,7 +25,7 @@ const CAPABILITIES = Object.freeze({
   API_KEYS: { label: 'API abierta', kind: 'quota', metric: 'API_CALLS' },
   WHATSAPP_INTEGRATION: { label: 'WhatsApp', kind: 'quota', metric: 'WHATSAPP_MESSAGES' },
   POS_INTEGRATION: { label: 'Caja manual del salón', kind: 'boolean' },
-  POS_RECEIPTS_ONLY: { label: 'Caja manual con constancias internas', kind: 'boolean' },
+  POS_RECEIPTS_ONLY: { label: 'Caja manual del salón', kind: 'boolean' },
   INVENTORY: { label: 'Inventario', kind: 'boolean' },
   RESOURCES: { label: 'Gestión de recursos', kind: 'quota', metric: 'RESOURCES' },
   COMPLIANCE: { label: 'Checklists de cumplimiento', kind: 'boolean' },
