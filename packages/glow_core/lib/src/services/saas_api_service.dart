@@ -115,7 +115,12 @@ class SaasApiService {
         await ApiService.patch('/api/salon/$salonId/profile', updates);
     if (response is Map<String, dynamic> &&
         response['salon'] is Map<String, dynamic>) {
-      return Map<String, dynamic>.from(response['salon'] as Map);
+      final salon = Map<String, dynamic>.from(response['salon'] as Map);
+      // Metadatos del cambio de nombre (aprobado / pendiente / sin cambio).
+      for (final clave in const ['name_status', 'name_message', 'name_change']) {
+        if (response[clave] != null) salon[clave] = response[clave];
+      }
+      return salon;
     }
     throw StateError('No pudimos guardar los datos del salón.');
   }

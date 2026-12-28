@@ -193,6 +193,7 @@ const MIGRACIONES_BASE_NUEVA = [
   '233_whatsapp_reminders.sql',
   '234_invoices_amount_cents_nullable.sql',
   '235_saas_billing_rls_business_profile.sql',
+  '236_salon_name_history.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -387,6 +388,7 @@ const MIGRACIONES_ARRANQUE = [
   '233_whatsapp_reminders.sql',
   '234_invoices_amount_cents_nullable.sql',
   '235_saas_billing_rls_business_profile.sql',
+  '236_salon_name_history.sql',
 ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {

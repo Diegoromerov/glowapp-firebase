@@ -6,6 +6,8 @@ const { authMiddleware } = require('../middleware/auth');
 const subscriptionService = require('../services/subscriptionService');
 const invoiceService = require('../services/invoiceService');
 const usageMeteringService = require('../services/usageMeteringService');
+const tenantRouting = require('../config/tenantRouting');
+const salonNameService = require('../services/salonNameService');
 
 const router = express.Router();
 
@@ -662,6 +664,102 @@ router.get('/audit-logs', async (req, res) => {
   } catch (error) {
     console.error('[superAdminRoutes] Error audit logs:', error.message);
     res.status(500).json({ error: 'Error obteniendo logs de auditoría' });
+  }
+});
+
+// ── Cola de revisión de cambios de nombre comercial de salones ──────────────
+// Los nombres sospechosos (marcas notorias, "oficial", mayúsculas sostenidas…)
+// quedan en salon_name_history con estado 'pendiente' y el salón conserva el
+// nombre anterior hasta que soporte apruebe o rechace aquí.
+router.get('/salon-name-requests', async (req, res) => {
+  try {
+    const estado = ['pendiente', 'aprobado', 'rechazado'].includes(req.query.estado)
+      ? req.query.estado
+      : 'pendiente';
+    const result = await tenantRouting.runAsSystem({ pool }, (client) => client.query(
+      `SELECT h.id, h.salon_id, s.nombre_salon AS salon_nombre_actual, h.nombre_anterior,
+              h.nombre_nuevo, h.estado, h.motivo_revision, h.origen, h.creado_en,
+              h.revisado_por, h.revisado_en
+         FROM salon_name_history h
+         LEFT JOIN salones s ON s.id = h.salon_id
+        WHERE h.estado = $1
+        ORDER BY h.creado_en ASC
+        LIMIT 200`,
+      [estado]
+    ));
+    res.json({ success: true, request: result.rows });
+  } catch (error) {
+    console.error('[superAdminRoutes] Error salon-name-requests:', error.message);
+    res.status(500).json({ error: 'Error obteniendo solicitudes de nombre.' });
+  }
+});
+
+router.patch('/salon-name-requests/:id', async (req, res) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      return res.status(400).json({ error: 'id inválido.' });
+    }
+    const aprobar = req.body?.aprobar === true;
+    const motivo = req.body?.motivo ? String(req.body.motivo).trim().slice(0, 300) : null;
+
+    const outcome = await tenantRouting.runAsSystem({ pool }, async (client) => {
+      const hRes = await client.query(
+        'SELECT * FROM salon_name_history WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      const solicitud = hRes.rows[0];
+      if (!solicitud) return { status: 404, body: { error: 'Solicitud no encontrada.' } };
+      if (solicitud.estado !== 'pendiente') {
+        return { status: 409, body: { error: `La solicitud ya está ${solicitud.estado}.` } };
+      }
+      if (!aprobar) {
+        await client.query(
+          `UPDATE salon_name_history
+              SET estado = 'rechazado',
+                  motivo_revision = COALESCE($2, motivo_revision),
+                  revisado_por = $3, revisado_en = NOW()
+            WHERE id = $1`,
+          [id, motivo, req.user?.id ?? null]
+        );
+        return { status: 200, body: { success: true, estado: 'rechazado' } };
+      }
+
+      const forma = salonNameService.validateDisplayName(solicitud.nombre_nuevo);
+      if (!forma.ok) return { status: 400, body: { error: forma.error } };
+      const nombre = forma.value;
+      const tomado = await salonNameService.isNameTakenByOtherSalon(client, solicitud.salon_id, nombre);
+      if (tomado) {
+        return { status: 409, body: { error: 'Otro salón ya usa ese nombre; rechaza o pide otro nombre.' } };
+      }
+      const salonRes = await client.query(
+        'SELECT id, business_profile_id, nombre_salon FROM salones WHERE id = $1 FOR UPDATE',
+        [solicitud.salon_id]
+      );
+      const salon = salonRes.rows[0];
+      if (!salon) return { status: 404, body: { error: 'El salón ya no existe.' } };
+      await client.query(
+        'UPDATE salones SET nombre_salon = $2, updated_at = NOW() WHERE id = $1',
+        [salon.id, nombre]
+      );
+      if (salon.business_profile_id) {
+        await client.query(
+          'UPDATE business_profiles SET name = $2, updated_at = NOW() WHERE id = $1',
+          [salon.business_profile_id, nombre]
+        );
+      }
+      await client.query(
+        `UPDATE salon_name_history
+            SET estado = 'aprobado', revisado_por = $2, revisado_en = NOW()
+          WHERE id = $1`,
+        [id, req.user?.id ?? null]
+      );
+      return { status: 200, body: { success: true, estado: 'aprobado', nombre_aplicado: nombre } };
+    });
+    return res.status(outcome.status).json(outcome.body);
+  } catch (error) {
+    console.error('[superAdminRoutes] Error editando salon-name-request:', error.message);
+    res.status(500).json({ error: 'Error procesando la solicitud de nombre.' });
   }
 });
 

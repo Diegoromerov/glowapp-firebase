@@ -29,6 +29,7 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
 
   int? _salonId;
   Map<String, dynamic>? _hours;
+  Map<String, dynamic>? _nameChange;
   bool _loading = true;
   bool _saving = false;
   bool _locationConfirmed = false;
@@ -91,6 +92,10 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
       _locationChanged = false;
       final rawHours = salon['horario_atencion'];
       _hours = rawHours is Map ? Map<String, dynamic>.from(rawHours) : null;
+      final rawNameChange = salon['name_change'];
+      _nameChange = rawNameChange is Map
+          ? Map<String, dynamic>.from(rawNameChange)
+          : null;
     } catch (error) {
       _error = error.toString().replaceFirst('Exception: ', '');
     } finally {
@@ -266,9 +271,24 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
       if (_locationConfirmed) _salonLocation = LatLng(savedLat!, savedLon!);
       _locationPublic = saved['location_public'] == true && _locationConfirmed;
       _locationChanged = false;
+      final rawNameChange = saved['name_change'];
+      if (rawNameChange is Map) {
+        _nameChange = Map<String, dynamic>.from(rawNameChange);
+      }
+      final nameStatus = (saved['name_status'] ?? '').toString();
+      _name.text = (saved['nombre_salon'] ?? _name.text).toString();
       if (!mounted) return;
+      final nameMessage = (saved['name_message'] ?? '').toString();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Perfil del salón actualizado.')),
+        SnackBar(
+          content: Text(
+            nameStatus == 'pendiente' && nameMessage.isNotEmpty
+                ? nameMessage
+                : (nameStatus == 'aprobado' && nameMessage.isNotEmpty
+                    ? nameMessage
+                    : 'Perfil del salón actualizado.'),
+          ),
+        ),
       );
     } catch (error) {
       if (mounted) {
@@ -352,7 +372,14 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
                     key: _formKey,
                     child: Column(
                       children: [
-                        _field(_name, 'Nombre del salón', required: true),
+                        _field(
+                          _name,
+                          'Nombre del salón',
+                          required: true,
+                          maxLength: 60,
+                          enabled: _nombreEditable,
+                          helperText: _nombreAyuda,
+                        ),
                         _field(_nit, 'NIT o documento tributario'),
                         _field(_city, 'Ciudad o municipio'),
                         _addressField(),
@@ -533,20 +560,57 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
         ),
       );
 
+  bool get _nombreEditable {
+    final nc = _nameChange;
+    if (nc == null) return true;
+    if (nc['solicitud_pendiente'] is Map) return false;
+    final rest = nc['cambios_restantes'];
+    return rest is! num || rest > 0;
+  }
+
+  String get _nombreAyuda {
+    final nc = _nameChange;
+    if (nc == null) {
+      return 'Máximo 60 caracteres. Hasta 2 cambios al año; no puede repetirse el nombre de otro salón.';
+    }
+    final pend = nc['solicitud_pendiente'];
+    if (pend is Map) {
+      final pedido = (pend['nombre_nuevo'] ?? '').toString();
+      return 'Tu cambio${pedido.isNotEmpty ? ' a "$pedido"' : ''} está en revisión; se muestra el nombre actual.';
+    }
+    final rest = nc['cambios_restantes'];
+    if (rest is num && rest <= 0) {
+      final prox = (nc['proximo_cambio_permitido'] ?? '').toString();
+      final fecha = prox.length >= 10 ? prox.substring(0, 10) : '';
+      return 'Ya usaste los cambios permitidos. Podrás cambiar el nombre'
+          '${fecha.isNotEmpty ? ' el $fecha' : ' más adelante'}.';
+    }
+    final max = nc['max_cambios_por_anio'] ?? 2;
+    return 'Cambios disponibles este año: ${rest ?? max} de $max · máximo 60 caracteres · no puede repetirse el nombre de otro salón.';
+  }
+
   Widget _field(
     TextEditingController controller,
     String label, {
     bool required = false,
     TextInputType? keyboardType,
+    int? maxLength,
+    bool enabled = true,
+    String? helperText,
   }) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: TextFormField(
           controller: controller,
           keyboardType: keyboardType,
+          enabled: enabled,
+          maxLength: maxLength,
           textCapitalization: TextCapitalization.sentences,
           decoration: InputDecoration(
             labelText: label,
+            helperText: helperText,
+            helperMaxLines: 3,
+            counterText: '',
             border: const OutlineInputBorder(),
           ),
           validator: required

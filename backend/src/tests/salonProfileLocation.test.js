@@ -32,10 +32,22 @@ describe('perfil de salón: ubicación del mapa', () => {
   });
 
   it('guarda coordenadas confirmadas, punto PostGIS y visibilidad elegida', async () => {
-    client.query.mockResolvedValue({ rows: [{
-      id: 17, business_profile_id: null, latitude: 4.65, longitude: -74.1,
-      location_enabled: true, location_public: true,
-    }] });
+    const llamadas = [];
+    client.query.mockImplementation(async (sql, params = []) => {
+      llamadas.push({ sql: String(sql).replace(/\s+/g, ' ').trim(), params });
+      if (/pg_advisory_xact_lock/.test(sql)) return { rows: [] };
+      if (/FOR UPDATE/.test(sql)) {
+        return { rows: [{ id: 17, business_profile_id: null, nombre_salon: 'Salón', ciudad: 'Bogotá', latitude: null, longitude: null }] };
+      }
+      if (/UPDATE salones/.test(sql)) {
+        return { rows: [{ id: 17, business_profile_id: null, nombre_salon: 'Salón', latitude: 4.65, longitude: -74.1, location_enabled: true, location_public: true }] };
+      }
+      if (/FROM salones WHERE id = \$1/.test(sql)) {
+        return { rows: [{ id: 17, business_profile_id: null, nombre_salon: 'Salón', latitude: 4.65, longitude: -74.1, location_enabled: true, location_public: true }] };
+      }
+      if (/salon_name_history/.test(sql)) return { rows: [] };
+      return { rows: [] };
+    });
     const res = response();
 
     await updateSalonProfile({
@@ -44,9 +56,11 @@ describe('perfil de salón: ubicación del mapa', () => {
     }, res);
 
     expect(res.statusCode).toBe(200);
-    expect(client.query.mock.calls[0][0]).toMatch(/ST_SetSRID\(ST_MakePoint/);
-    expect(client.query.mock.calls[0][0]).toMatch(/location_enabled =/);
-    expect(client.query.mock.calls[0][1]).toEqual([17, 4.65, -74.1, true]);
+    const update = llamadas.find((l) => /^UPDATE salones/.test(l.sql));
+    expect(update).toBeTruthy();
+    expect(update.sql).toMatch(/ST_SetSRID\(ST_MakePoint/);
+    expect(update.sql).toMatch(/location_enabled =/);
+    expect(update.params).toEqual([17, 4.65, -74.1, true]);
   });
 
   it('rechaza coordenadas fuera de rango sin escribir', async () => {
@@ -62,14 +76,24 @@ describe('perfil de salón: ubicación del mapa', () => {
   });
 
   it('no permite publicar una sede sin coordenadas existentes o nuevas', async () => {
-    client.query.mockResolvedValue({ rows: [] });
+    const llamadas = [];
+    client.query.mockImplementation(async (sql) => {
+      llamadas.push(String(sql).replace(/\s+/g, ' ').trim());
+      if (/pg_advisory_xact_lock/.test(sql)) return { rows: [] };
+      if (/FOR UPDATE/.test(sql)) {
+        return { rows: [{ id: 17, business_profile_id: null, nombre_salon: 'Salón', ciudad: null, latitude: null, longitude: null }] };
+      }
+      // El UPDATE condicionado por latitude IS NOT NULL no toca filas.
+      return { rows: [] };
+    });
     const res = response();
 
     await updateSalonProfile({ salonId: 17, body: { location_public: true } }, res);
 
     expect(res.statusCode).toBe(400);
     expect(res.body.error).toMatch(/Confirma una ubicación/);
-    expect(client.query.mock.calls[0][0]).toMatch(/latitude IS NOT NULL AND longitude IS NOT NULL/);
+    const update = llamadas.find((sql) => /^UPDATE salones/.test(sql));
+    expect(update).toMatch(/latitude IS NOT NULL AND longitude IS NOT NULL/);
   });
 
   it('requiere que latitud y longitud se envíen juntas', async () => {
