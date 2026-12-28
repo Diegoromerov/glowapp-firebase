@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:glow_core/shared/theme.dart' hide AppTheme;
 import 'package:glow_core/services/api_service.dart';
+import 'package:glow_core/services/auth_service.dart';
 import 'package:glow_core/services/analytics_service.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:glow_core/widgets/store_product_card.dart';
@@ -268,16 +269,29 @@ class _StoreScreenState extends State<StoreScreen> {
           }
         }
       } catch (_) {}
-      finally {
-        if (mounted) {
-          final updateCheckout = checkoutStateUpdater;
-          if (updateCheckout != null) {
-            updateCheckout(() => loadingAddress = false);
-          } else {
-            setState(() => loadingAddress = false);
-          }
-          if (addressCtrl.text.trim().isNotEmpty) autoQuotePending = true;
+
+      // 2b. Si el usuario del salón no tiene dirección de entrega guardada,
+      // usar por defecto la dirección del Perfil del salón (salones.direccion).
+      if (addressCtrl.text.trim().isEmpty) {
+        try {
+          final res = await AuthService.getMySalon();
+          final salon = res?['salon'];
+          final direccion = (salon is Map ? salon['direccion'] : null)
+                  ?.toString()
+                  .trim() ??
+              '';
+          if (direccion.isNotEmpty) addressCtrl.text = direccion;
+        } catch (_) {}
+      }
+
+      if (mounted) {
+        final updateCheckout = checkoutStateUpdater;
+        if (updateCheckout != null) {
+          updateCheckout(() => loadingAddress = false);
+        } else {
+          setState(() => loadingAddress = false);
         }
+        if (addressCtrl.text.trim().isNotEmpty) autoQuotePending = true;
       }
     }
 
