@@ -243,21 +243,23 @@ class _CajaScreenState extends State<CajaScreen> {
                   _Kpi(
                     titulo: 'Ingresos',
                     valor: formatearCop(ingresos),
-                    color: const Color(0xFF2E7D32),
+                    color: t.status['success'] ?? t.textPrimary,
                     icono: 'arrow_up',
                   ),
                   const SizedBox(width: Spacing.sm),
                   _Kpi(
                     titulo: 'Gastos',
                     valor: formatearCop(gastos),
-                    color: const Color(0xFFC62828),
+                    color: t.status['error'] ?? t.textPrimary,
                     icono: 'arrow_down',
                   ),
                   const SizedBox(width: Spacing.sm),
                   _Kpi(
                     titulo: 'Neto',
                     valor: formatearCop(neto),
-                    color: neto < 0 ? const Color(0xFFC62828) : t.textPrimary,
+                    color: neto < 0
+                        ? (t.status['error'] ?? t.textPrimary)
+                        : t.textPrimary,
                     icono: 'wallet',
                   ),
                 ],
@@ -418,6 +420,7 @@ class _Kpi extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                   color: color,
                   fontSize: 14,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -454,9 +457,9 @@ class _MovimientoTile extends StatelessWidget {
             padding: const EdgeInsets.all(7),
             decoration: BoxDecoration(
               color: (esIngreso
-                      ? const Color(0xFF2E7D32)
-                      : const Color(0xFFC62828))
-                  .withOpacity(0.10),
+                      ? (t.status['success'] ?? t.textPrimary)
+                      : (t.status['error'] ?? t.textPrimary))
+                  .withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(Radii.round),
             ),
             child: Icon(
@@ -464,8 +467,9 @@ class _MovimientoTile extends StatelessWidget {
                   ? Icons.arrow_downward_rounded
                   : Icons.arrow_upward_rounded,
               size: 15,
-              color:
-                  esIngreso ? const Color(0xFF2E7D32) : const Color(0xFFC62828),
+              color: esIngreso
+                  ? (t.status['success'] ?? t.textPrimary)
+                  : (t.status['error'] ?? t.textPrimary),
             ),
           ),
           const SizedBox(width: Spacing.sm),
@@ -499,8 +503,10 @@ class _MovimientoTile extends StatelessWidget {
             formatearCop(esIngreso ? monto : -monto, conSigno: true),
             style: TypographyTokens.bodySmall(t).copyWith(
               fontWeight: FontWeight.w700,
-              color:
-                  esIngreso ? const Color(0xFF2E7D32) : const Color(0xFFC62828),
+              color: esIngreso
+                  ? (t.status['success'] ?? t.textPrimary)
+                  : (t.status['error'] ?? t.textPrimary),
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ],
@@ -677,7 +683,7 @@ class _FormularioMovimientoState extends State<_FormularioMovimiento> {
               Text(
                 _error!,
                 style: TypographyTokens.bodySmall(t)
-                    .copyWith(color: const Color(0xFFC62828)),
+                    .copyWith(color: t.status['error'] ?? t.textPrimary),
               ),
             ],
             const SizedBox(height: Spacing.lg),

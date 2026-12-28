@@ -132,7 +132,7 @@ class _SalonShellState extends State<SalonShell> {
       final salonId = (salon['id'] as num?)?.toInt();
       if (salonId == null || salonId <= 0) {
         throw StateError(
-            'No encontramos una sede válida para tu espacio SaaS.');
+            'No encontramos una sede válida para tu salón.');
       }
       // Las acciones de la agenda (iniciar/completar) construyen sus headers
       // desde ActiveSalonService. Fijamos la misma sede que cargó este shell
@@ -267,8 +267,8 @@ class _SalonShellState extends State<SalonShell> {
                     const SizedBox(height: Spacing.lg),
                     Text(
                       _tenantLoading
-                          ? 'Preparando tu espacio SaaS'
-                          : 'No pudimos abrir tu espacio SaaS',
+                          ? 'Preparando tu salón…'
+                          : 'No pudimos abrir tu salón',
                       textAlign: TextAlign.center,
                       style: TypographyTokens.h3(t),
                     ),
@@ -1623,7 +1623,7 @@ class _GuiaPrimeraOperacion extends StatelessWidget {
           const Padding(
             padding: EdgeInsets.only(top: Spacing.sm),
             child: Text(
-              'No se identificó un salón activo. Reintenta la carga del espacio SaaS para continuar.',
+              'No se identificó un salón activo. Reintenta la carga de tu salón para continuar.',
             ),
           ),
       ],
@@ -2062,7 +2062,7 @@ class _AdministracionSalonScreen extends StatelessWidget {
       ),
       _filaEnlaceRuta(context, t, 'Facturación del plan', '/saas/billing'),
       _filaEnlaceRuta(context, t, 'Uso del plan', '/saas/usage'),
-      _filaEnlaceRuta(context, t, 'API keys', '/saas/api-keys'),
+      _filaEnlaceRuta(context, t, 'Claves de integración', '/saas/api-keys'),
     ]);
   }
 }

@@ -8,8 +8,13 @@ class SalonHubScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = Token.of(context);
+    final warningColor = t.status['warning'] ?? t.brandPrimary;
+    final successColor = t.status['success'] ?? t.brandPrimary;
+    final infoColor = t.status['info'] ?? t.brandPrimary;
+
     return Scaffold(
-      backgroundColor: obsidianBg,
+      backgroundColor: t.surfaceLevel0,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 22.0, vertical: 24.0),
@@ -25,21 +30,23 @@ class SalonHubScreen extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: gold871.withOpacity(0.15),
+                          color: t.brandPrimary.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: gold871.withOpacity(0.4)),
+                          border: Border.all(
+                            color: t.brandPrimary.withValues(alpha: 0.4),
+                          ),
                         ),
-                        child: const Icon(Icons.spa, color: gold871, size: 24),
+                        child: Icon(Icons.spa, color: t.brandPrimary, size: 24),
                       ),
                       const SizedBox(width: 12),
-                      const Text(
+                      Text(
                         'GLOWAPP BUSINESS',
                         style: TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 2.0,
-                          color: gold871,
+                          color: t.textAccent,
                         ),
                       ),
                     ],
@@ -49,10 +56,14 @@ class SalonHubScreen extends StatelessWidget {
                       HapticFeedback.lightImpact();
                       Navigator.pushReplacementNamed(context, '/salon');
                     },
-                    icon: const Icon(Icons.arrow_forward, size: 16, color: Colors.white70),
-                    label: const Text(
-                      'Ir a SaaS',
-                      style: TextStyle(color: Colors.white70, fontSize: 13),
+                    icon: Icon(
+                      Icons.arrow_forward,
+                      size: 16,
+                      color: t.textSecondary,
+                    ),
+                    label: Text(
+                      'Ir al Panel',
+                      style: TextStyle(color: t.textSecondary, fontSize: 13),
                     ),
                   ),
                 ],
@@ -60,22 +71,22 @@ class SalonHubScreen extends StatelessWidget {
               const SizedBox(height: 28),
 
               // Titulo y Subtitulo
-              const Text(
+              Text(
                 'Bienvenido, Líder.',
                 style: TextStyle(
                   fontFamily: 'CormorantGaramond',
                   fontSize: 32,
                   fontWeight: FontWeight.bold,
-                  color: Colors.white,
+                  color: t.textPrimary,
                   letterSpacing: 0.5,
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Selecciona el momento actual de tu negocio para activar las herramientas adecuadas a tu etapa.',
                 style: TextStyle(
                   fontSize: 15,
-                  color: Colors.white70,
+                  color: t.textSecondary,
                   height: 1.4,
                 ),
               ),
@@ -85,7 +96,7 @@ class SalonHubScreen extends StatelessWidget {
               _buildOptionCard(
                 context: context,
                 badgeText: 'FASE DE INCUBACION',
-                badgeColor: const Color(0xFFF59E0B),
+                badgeColor: warningColor,
                 icon: Icons.rocket_launch_rounded,
                 title: 'Construir mi Salón desde Cero',
                 subtitle:
@@ -107,7 +118,7 @@ class SalonHubScreen extends StatelessWidget {
               _buildOptionCard(
                 context: context,
                 badgeText: 'AUDITORIA & BLINDAJE',
-                badgeColor: const Color(0xFF10B981),
+                badgeColor: successColor,
                 icon: Icons.verified_user_rounded,
                 title: 'Tengo Salón: Auditar y Blindar',
                 subtitle:
@@ -125,13 +136,13 @@ class SalonHubScreen extends StatelessWidget {
               ),
               const SizedBox(height: 18),
 
-              // Opcion 3: Operacion Directa con SaaS
+              // Opcion 3: Operacion Directa
               _buildOptionCard(
                 context: context,
                 badgeText: 'CONTROL INMEDIATO',
-                badgeColor: const Color(0xFF38BDF8),
+                badgeColor: infoColor,
                 icon: Icons.dashboard_customize_rounded,
-                title: 'Entrar Directo al SaaS del Salón',
+                title: 'Abrir Panel de tu Salón',
                 subtitle:
                     'Accede al centro de operaciones: agenda de citas, gestión de colaboradores, cálculo de comisiones y visibilidad en el mapa.',
                 highlightActionText: 'Abrir Tablero Operativo ➔',
@@ -147,20 +158,20 @@ class SalonHubScreen extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.04),
+                  color: t.surfaceLevel1,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white.withOpacity(0.08)),
+                  border: Border.all(color: t.borderSubtle),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.sync_alt_rounded, color: gold871, size: 24),
-                    SizedBox(width: 14),
+                    Icon(Icons.sync_alt_rounded, color: t.brandPrimary, size: 24),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: Text(
-                        'Todos los caminos integran automáticamente tu operación en el SaaS de GlowApp.',
+                        'Todos los caminos integran automáticamente la operación de tu salón en GlowApp.',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.white60,
+                          color: t.textMuted,
                           height: 1.35,
                         ),
                       ),
@@ -186,6 +197,9 @@ class SalonHubScreen extends StatelessWidget {
     required VoidCallback onTap,
     bool isPrimaryGold = false,
   }) {
+    final t = Token.of(context);
+    final infoColor = t.status['info'] ?? t.brandPrimary;
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -194,20 +208,16 @@ class SalonHubScreen extends StatelessWidget {
         child: Ink(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: isPrimaryGold
-                ? const Color(0xFF262018)
-                : const Color(0xFF1E1E24),
+            color: isPrimaryGold ? t.surfaceSelected : t.surfaceLevel1,
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: isPrimaryGold
-                  ? gold871
-                  : Colors.white.withOpacity(0.12),
+              color: isPrimaryGold ? t.brandPrimary : t.borderDefault,
               width: isPrimaryGold ? 1.5 : 1.0,
             ),
             boxShadow: isPrimaryGold
                 ? [
                     BoxShadow(
-                      color: gold871.withOpacity(0.18),
+                      color: t.shadowGoldGlow,
                       blurRadius: 18,
                       offset: const Offset(0, 4),
                     ),
@@ -223,9 +233,9 @@ class SalonHubScreen extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: badgeColor.withOpacity(0.15),
+                      color: badgeColor.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: badgeColor.withOpacity(0.4)),
+                      border: Border.all(color: badgeColor.withValues(alpha: 0.4)),
                     ),
                     child: Text(
                       badgeText,
@@ -237,25 +247,29 @@ class SalonHubScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Icon(icon, color: isPrimaryGold ? gold871 : Colors.white70, size: 26),
+                  Icon(
+                    icon,
+                    color: isPrimaryGold ? t.brandPrimary : t.textSecondary,
+                    size: 26,
+                  ),
                 ],
               ),
               const SizedBox(height: 14),
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  color: Colors.white,
+                  color: t.textPrimary,
                   letterSpacing: 0.2,
                 ),
               ),
               const SizedBox(height: 8),
               Text(
                 subtitle,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
-                  color: Colors.white70,
+                  color: t.textSecondary,
                   height: 1.4,
                 ),
               ),
@@ -267,7 +281,7 @@ class SalonHubScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
-                      color: isPrimaryGold ? gold871 : const Color(0xFF60A5FA),
+                      color: isPrimaryGold ? t.textAccent : infoColor,
                     ),
                   ),
                 ],

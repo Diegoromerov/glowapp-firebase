@@ -4,6 +4,7 @@ import 'package:glow_core/glow_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../salon/salon_ui_components.dart';
 
 /// API Keys del tenant: listar, crear (la key se muestra una sola vez) y revocar.
 /// Requiere rol ADMIN/OWNER y la capacidad explícita API_KEYS (Profesional o superior).
@@ -15,11 +16,12 @@ class ApiKeysScreen extends ConsumerStatefulWidget {
 }
 
 class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
-  static const _bg = Color(0xFFFAF8F5);
-  static const _ink = Color(0xFF1F1A15);
-  static const _muted = Color(0xFF8C7E74);
-  static const _gold = Color(0xFFC5A052);
-  static const _line = Color(0xFFEFE8DE);
+  Token get _t => Token.of(context);
+  Color get _bg => _t.surfaceLevel0;
+  Color get _ink => _t.textPrimary;
+  Color get _muted => _t.textMuted;
+  Color get _gold => _t.brandPrimary;
+  Color get _line => _t.borderSubtle;
 
   bool _busy = false;
 
@@ -54,18 +56,19 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
       return Scaffold(
         backgroundColor: _bg,
         appBar: AppBar(
-            title: const Text('API Keys'),
+            title: const Text('Claves de integración'),
             backgroundColor: _bg,
             foregroundColor: _ink),
         body: profileState.isLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const SalonSkeletonList()
             : const Center(
-                child: Padding(
+                child: SingleChildScrollView(
                   padding: EdgeInsets.all(24),
-                  child: Text(
-                    'Activa tu cuenta SaaS desde Facturación para crear API Keys.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: _muted, height: 1.5),
+                  child: SalonEmptyStateCard(
+                    icon: Icons.vpn_key_rounded,
+                    title: 'Activa la gestión de tu salón',
+                    subtitle:
+                        'Activa tu salón desde Facturación para crear claves de integración.',
                   ),
                 ),
               ),
@@ -75,22 +78,22 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
     return Scaffold(
       backgroundColor: _bg,
       appBar: AppBar(
-        title: const Text('API Keys'),
+        title: const Text('Claves de integración'),
         backgroundColor: _bg,
         foregroundColor: _ink,
         elevation: 0,
         actions: [
           if (canCreateApiKeys)
             IconButton(
-              tooltip: 'Crear API Key',
-              icon: const Icon(Icons.add_rounded, color: _gold),
+              tooltip: 'Crear clave de integración',
+              icon: Icon(Icons.add_rounded, color: _gold),
               onPressed:
                   _busy ? null : () => _showCreateDialog(businessProfileId),
             ),
         ],
       ),
       body: state.isLoading && state.keys.isEmpty
-          ? const Center(child: CircularProgressIndicator())
+          ? const SalonSkeletonList()
           : RefreshIndicator(
               onRefresh: () =>
                   ref.read(apiKeysProvider.notifier).load(businessProfileId),
@@ -121,7 +124,7 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: const Color(0xFFE8D4A5)),
         ),
-        child: const Text(
+        child: Text(
           'La creación de integraciones está incluida en Profesional y Empresarial. Puedes cambiar tu plan desde Facturación.',
           style: TextStyle(fontSize: 13, color: _ink, height: 1.4),
         ),
@@ -137,13 +140,13 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: const [
+        children: [
           Row(
             children: [
               Icon(Icons.info_outline_rounded,
                   color: Color(0xFF0284C7), size: 18),
-              SizedBox(width: 8),
-              Text('Sobre las API Keys',
+              const SizedBox(width: 8),
+              Text('Sobre las claves de integración',
                   style: TextStyle(
                       fontSize: 13, fontWeight: FontWeight.bold, color: _ink)),
             ],
@@ -172,47 +175,22 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.red.withOpacity(0.3)),
       ),
-      child: Text('No se pudieron cargar las API Keys: ${mensajeHumano(error)}',
+      child: Text('No se pudieron cargar las claves de integración: ${mensajeHumano(error)}',
           style: const TextStyle(fontSize: 12, color: Colors.red)),
     );
   }
 
   Widget _emptyState(String businessProfileId) {
-    return Card(
-      elevation: 0,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: _line),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          children: [
-            const Icon(Icons.vpn_key_rounded, size: 42, color: _gold),
-            const SizedBox(height: 12),
-            const Text('Sin API Keys',
-                style: TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.bold, color: _ink)),
-            const SizedBox(height: 6),
-            const Text(
-              'Crea tu primera key para integrar GlowApp con tus sistemas '
-              '(CRM, punto de venta, automatizaciones).',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: _muted, height: 1.5),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                  backgroundColor: _gold, foregroundColor: _ink),
-              onPressed:
-                  _busy ? null : () => _showCreateDialog(businessProfileId),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Crear API Key'),
-            ),
-          ],
-        ),
-      ),
+    return SalonEmptyStateCard(
+      icon: Icons.vpn_key_rounded,
+      title: 'Sin claves de integración',
+      subtitle:
+          'Crea tu primera clave para integrar GlowApp con tus sistemas '
+          '(CRM, punto de venta, automatizaciones).',
+      ctaLabel: 'Crear clave',
+      ctaIcon: Icons.add_rounded,
+      onCtaPressed: () => _showCreateDialog(businessProfileId),
+      busy: _busy,
     );
   }
 
@@ -224,7 +202,7 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _t.surfaceLevel1,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: _line),
       ),
@@ -240,7 +218,7 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(key.name,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
                             color: _ink)),
@@ -249,7 +227,7 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
                       key.keyPrefix.isEmpty
                           ? key.displayKey
                           : '${key.keyPrefix}…',
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 11, color: _muted, fontFamily: 'monospace'),
                     ),
                   ],
@@ -286,7 +264,7 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
                           s.code == 'read'
                               ? 'read · habilitado'
                               : '${s.code} · no habilitado',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 10,
                               color: _gold,
                               fontFamily: 'monospace')),
@@ -330,9 +308,9 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('$label: ', style: const TextStyle(fontSize: 10, color: _muted)),
+        Text('$label: ', style: TextStyle(fontSize: 10, color: _muted)),
         Text(value,
-            style: const TextStyle(
+            style: TextStyle(
                 fontSize: 10, color: _ink, fontWeight: FontWeight.w500)),
       ],
     );
@@ -351,7 +329,7 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Crear API Key'),
+          title: const Text('Crear clave de integración'),
           content: SizedBox(
             width: 420,
             child: SingleChildScrollView(
@@ -368,13 +346,13 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  const Text('Permisos (scopes)',
+                  Text('Permisos (scopes)',
                       style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
                           color: _ink)),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                       'Por ahora solo está habilitada la consulta de servicios del salón. Los permisos de escritura, webhooks y administración aún no están disponibles.',
                       style: TextStyle(fontSize: 10, color: _muted)),
                   ...[ApiKeyScope.read].map(
@@ -391,13 +369,13 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
                         }
                       }),
                       title: Text('${scope.label} (${scope.code})',
-                          style: const TextStyle(fontSize: 12, color: _ink)),
+                          style: TextStyle(fontSize: 12, color: _ink)),
                       subtitle: Text(scope.description,
-                          style: const TextStyle(fontSize: 10, color: _muted)),
+                          style: TextStyle(fontSize: 10, color: _muted)),
                     ),
                   ),
                   const SizedBox(height: 8),
-                  const Text('Vigencia',
+                  Text('Vigencia',
                       style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -496,7 +474,7 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
           children: [
             Icon(Icons.check_circle_rounded, color: _greenSafe, size: 24),
             SizedBox(width: 8),
-            Text('API Key creada'),
+            Text('Clave de integración creada'),
           ],
         ),
         content: SizedBox(
@@ -561,7 +539,7 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Revocar API Key'),
+        title: const Text('Revocar clave de integración'),
         content: Text(
           '¿Revocar "${key.name}"? Las integraciones que la usen dejarán de funcionar de inmediato. '
           'Esta acción no se puede deshacer.',
@@ -587,7 +565,7 @@ class _ApiKeysScreenState extends ConsumerState<ApiKeysScreen> {
           .read(apiKeysProvider.notifier)
           .revoke(businessProfileId, key.id);
       if (!mounted) return;
-      _toast('API Key revocada');
+      _toast('Clave de integración revocada');
     } catch (e) {
       if (!mounted) return;
       _toast('No se pudo revocar: ${mensajeHumano(e)}', error: true);

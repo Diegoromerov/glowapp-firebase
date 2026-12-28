@@ -4,6 +4,7 @@ import 'package:glow_core/glow_core.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../salon/salon_ui_components.dart';
 
 /// Uso y métricas: consumo real del período por feature,
 /// límites del plan y alertas de uso.
@@ -15,12 +16,13 @@ class UsageScreen extends ConsumerStatefulWidget {
 }
 
 class _UsageScreenState extends ConsumerState<UsageScreen> {
-  static const _bg = Color(0xFFFAF8F5);
-  static const _ink = Color(0xFF1F1A15);
-  static const _muted = Color(0xFF8C7E74);
-  static const _line = Color(0xFFEFE8DE);
-  static const _blue = Color(0xFF3B82F6);
-  static const _green = Color(0xFF10B981);
+  Token get _t => Token.of(context);
+  Color get _bg => _t.surfaceLevel0;
+  Color get _ink => _t.textPrimary;
+  Color get _muted => _t.textMuted;
+  Color get _line => _t.borderSubtle;
+  Color get _blue => _t.status['info'] ?? const Color(0xFF3B82F6);
+  Color get _green => _t.status['success'] ?? const Color(0xFF10B981);
 
   @override
   void initState() {
@@ -56,14 +58,15 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
             backgroundColor: _bg,
             foregroundColor: _ink),
         body: profileState.isLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const SalonSkeletonList()
             : const Center(
-                child: Padding(
+                child: SingleChildScrollView(
                   padding: EdgeInsets.all(24),
-                  child: Text(
-                    'Activa tu cuenta SaaS desde Facturación para ver el consumo.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: _muted, height: 1.5),
+                  child: SalonEmptyStateCard(
+                    icon: Icons.analytics_outlined,
+                    title: 'Activa la gestión de tu salón',
+                    subtitle:
+                        'Activa tu salón desde Facturación para ver el consumo y los límites de tu plan.',
                   ),
                 ),
               ),
@@ -84,14 +87,14 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
         actions: [
           IconButton(
             tooltip: 'Actualizar',
-            icon: const Icon(Icons.refresh_rounded, color: Color(0xFFC5A052)),
+            icon: Icon(Icons.refresh_rounded, color: _t.brandPrimary),
             onPressed: () =>
                 ref.read(usageProvider.notifier).load(businessProfileId),
           ),
         ],
       ),
       body: usage.isLoading && summary == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const SalonSkeletonList()
           : RefreshIndicator(
               onRefresh: () async {
                 await ref.read(usageProvider.notifier).load(businessProfileId);
@@ -123,7 +126,7 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
                   _limitsTable(summary, tier),
                   if (summary != null && summary.metrics.isEmpty) ...[
                     const SizedBox(height: 16),
-                    const Text(
+                    Text(
                       'El período aún no registra consumo. Las métricas aparecen en cuanto '
                       'la plataforma registre reservas o solicitudes de integración.',
                       style:
@@ -177,7 +180,7 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
             start != null && end != null
                 ? 'Período ${_formatDate(start)} – ${_formatDate(end)}'
                 : 'Período actual',
-            style: const TextStyle(fontSize: 12, color: _muted),
+            style: TextStyle(fontSize: 12, color: _muted),
           ),
         ),
       ],
@@ -238,10 +241,10 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
 
     return Card(
       elevation: 0,
-      color: Colors.white,
+      color: _t.surfaceLevel1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: _line),
+        side: BorderSide(color: _line),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -269,7 +272,7 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
             ),
             const Spacer(),
             Text(_formatNumber(used),
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 22, fontWeight: FontWeight.bold, color: _ink)),
             Text(
               notIncluded
@@ -279,7 +282,7 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
                       : metric == null
                           ? 'Sin datos'
                           : 'de ${_formatNumber(limit)}',
-              style: const TextStyle(fontSize: 11, color: _muted),
+              style: TextStyle(fontSize: 11, color: _muted),
             ),
             const SizedBox(height: 8),
             ClipRRect(
@@ -292,7 +295,7 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
               ),
             ),
             const SizedBox(height: 6),
-            Text(title, style: const TextStyle(fontSize: 11, color: _muted)),
+            Text(title, style: TextStyle(fontSize: 11, color: _muted)),
           ],
         ),
       ),
@@ -302,12 +305,12 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
   Widget _integrationQuotaNote() => Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: _t.surfaceLevel1,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: _line),
         ),
-        child: const Text(
-          'Cuenta cada solicitud externa autenticada con una llave API de GlowApp. '
+        child: Text(
+          'Cuenta cada solicitud externa autenticada con una clave de integración de GlowApp. '
           'Las acciones realizadas normalmente dentro de la aplicación no consumen esta cuota.',
           style: TextStyle(fontSize: 11, color: _muted, height: 1.4),
         ),
@@ -322,10 +325,10 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
 
     return Card(
       elevation: 0,
-      color: Colors.white,
+      color: _t.surfaceLevel1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: _line),
+        side: BorderSide(color: _line),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -351,10 +354,10 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
             ),
             const Spacer(),
             Text('${alerts.length}',
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 22, fontWeight: FontWeight.bold, color: _ink)),
             Text(alerts.isEmpty ? 'Sin alertas' : 'alertas de uso',
-                style: const TextStyle(fontSize: 11, color: _muted)),
+                style: TextStyle(fontSize: 11, color: _muted)),
             const SizedBox(height: 6),
             Text(
               alerts.isEmpty
@@ -409,7 +412,7 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
                           ? '${_formatNumber(a.currentValue)} de ${_formatNumber(a.limitValue)} '
                               '(${a.percentageUsed.toStringAsFixed(0)}%)'
                           : '${_formatNumber(a.currentValue)} consumidos',
-                      style: const TextStyle(fontSize: 11, color: _muted),
+                      style: TextStyle(fontSize: 11, color: _muted),
                     ),
                   ],
                 ),
@@ -485,7 +488,7 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
                 show: true,
                 drawVerticalLine: false,
                 getDrawingHorizontalLine: (_) =>
-                    const FlLine(color: _line, strokeWidth: 1),
+                    FlLine(color: _line, strokeWidth: 1),
               ),
               borderData: FlBorderData(show: false),
               titlesData: FlTitlesData(
@@ -499,7 +502,7 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
                     reservedSize: 40,
                     getTitlesWidget: (value, meta) => Text(
                       _formatNumber(value.round()),
-                      style: const TextStyle(fontSize: 9, color: _muted),
+                      style: TextStyle(fontSize: 9, color: _muted),
                     ),
                   ),
                 ),
@@ -518,7 +521,7 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
                           label.length > 12
                               ? '${label.substring(0, 11)}…'
                               : label,
-                          style: const TextStyle(fontSize: 9, color: _muted),
+                          style: TextStyle(fontSize: 9, color: _muted),
                           textAlign: TextAlign.center,
                         ),
                       );
@@ -643,7 +646,7 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
             children: [
               Expanded(
                 child: Text(label,
-                    style: const TextStyle(fontSize: 12, color: _ink)),
+                    style: TextStyle(fontSize: 12, color: _ink)),
               ),
               Text(value,
                   style: TextStyle(
@@ -676,10 +679,10 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
   }) {
     return Card(
       elevation: 0,
-      color: Colors.white,
+      color: _t.surfaceLevel1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: _line),
+        side: BorderSide(color: _line),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -687,12 +690,12 @@ class _UsageScreenState extends ConsumerState<UsageScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 15, fontWeight: FontWeight.bold, color: _ink)),
             const SizedBox(height: 4),
             Text(subtitle,
                 style:
-                    const TextStyle(fontSize: 11, color: _muted, height: 1.4)),
+                    TextStyle(fontSize: 11, color: _muted, height: 1.4)),
             if (children.isNotEmpty) const SizedBox(height: 14),
             ...children,
           ],

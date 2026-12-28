@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../salon/salon_ui_components.dart';
 
 /// Facturación: plan actual, cambio de plan (checkout / change-plan),
 /// historial de facturas y métodos de pago.
@@ -15,11 +16,12 @@ class BillingScreen extends ConsumerStatefulWidget {
 }
 
 class _BillingScreenState extends ConsumerState<BillingScreen> {
-  static const _bg = Color(0xFFFAF8F5);
-  static const _ink = Color(0xFF1F1A15);
-  static const _muted = Color(0xFF8C7E74);
-  static const _gold = Color(0xFFC5A052);
-  static const _line = Color(0xFFEFE8DE);
+  Token get _t => Token.of(context);
+  Color get _bg => _t.surfaceLevel0;
+  Color get _ink => _t.textPrimary;
+  Color get _muted => _t.textMuted;
+  Color get _gold => _t.brandPrimary;
+  Color get _line => _t.borderSubtle;
 
   bool _busy = false;
 
@@ -58,7 +60,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       await ref.read(billingProvider.notifier).load(id);
       await ref.read(plansProvider.notifier).load();
       if (!mounted) return;
-      _toast('Cuenta SaaS activada');
+      _toast('Tu salón quedó activado');
     } catch (e) {
       if (mounted) {
         _toast('No se pudo activar la cuenta: ${mensajeHumano(e)}',
@@ -84,7 +86,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
             backgroundColor: _bg,
             foregroundColor: _ink),
         body: profileState.isLoading
-            ? const Center(child: CircularProgressIndicator())
+            ? const SalonSkeletonList()
             : _notProvisioned(),
       );
     }
@@ -103,14 +105,14 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
             ? [
                 IconButton(
                   tooltip: 'Portal de pagos',
-                  icon: const Icon(Icons.credit_card_rounded, color: _gold),
+                  icon: Icon(Icons.credit_card_rounded, color: _gold),
                   onPressed: _busy ? null : _openPortal,
                 ),
               ]
             : const [],
       ),
       body: billing.isLoading && subscription == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const SalonSkeletonList()
           : RefreshIndicator(
               onRefresh: () async {
                 await ref
@@ -153,32 +155,18 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
 
   Widget _notProvisioned() {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.storefront_rounded, size: 48, color: _gold),
-            const SizedBox(height: 12),
-            const Text('Cuenta SaaS no activada',
-                style: TextStyle(
-                    fontSize: 16, fontWeight: FontWeight.bold, color: _ink)),
-            const SizedBox(height: 8),
-            const Text(
-              'Tu salón existe, pero aún no tiene perfil SaaS con plan y facturación. '
-              'Actívalo para gestionar equipo, uso y pagos.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: _muted, height: 1.5),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                  backgroundColor: _gold, foregroundColor: _ink),
-              onPressed: _busy ? null : _provision,
-              icon: const Icon(Icons.rocket_launch_rounded, size: 18),
-              label: const Text('Activar cuenta SaaS'),
-            ),
-          ],
+        child: SalonEmptyStateCard(
+          icon: Icons.storefront_rounded,
+          title: 'Activa la gestión de tu salón',
+          subtitle:
+              'Tu salón existe, pero aún no tiene perfil con plan y facturación. '
+              'Actívalo para gestionar equipo, consumo y pagos.',
+          ctaLabel: 'Activar mi salón',
+          ctaIcon: Icons.rocket_launch_rounded,
+          onCtaPressed: _provision,
+          busy: _busy,
         ),
       ),
     );
@@ -267,7 +255,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(tier.formattedPrice,
-                          style: const TextStyle(fontSize: 13, color: _muted)),
+                          style: TextStyle(fontSize: 13, color: _muted)),
                     ],
                   ),
                 ),
@@ -396,12 +384,12 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                         TextStyle(color: color, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
                 Text(detail,
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: _ink, fontSize: 12, height: 1.4)),
                 const SizedBox(height: 5),
                 Text(
                   '${amount == null ? '' : '${_formatCop(amount, attempt['currency']?.toString())} · '}Ref. $reference',
-                  style: const TextStyle(color: _muted, fontSize: 11),
+                  style: TextStyle(color: _muted, fontSize: 11),
                 ),
               ],
             ),
@@ -441,7 +429,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
           : 'El checkout se habilitará cuando la cuenta de pagos esté lista.',
       children: candidates.isEmpty
           ? [
-              const Text('No hay otros planes disponibles.',
+              Text('No hay otros planes disponibles.',
                   style: TextStyle(color: _muted, fontSize: 13))
             ]
           : [
@@ -459,7 +447,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                       ? 'El plan solo se activará después de confirmar el pago. El precio mensual se muestra antes de autorizar el cobro.'
                       : 'La facturación SaaS sigue desactivada en esta cuenta. No se iniciarán cobros desde esta pantalla.',
                   style:
-                      const TextStyle(fontSize: 12, color: _ink, height: 1.4),
+                      TextStyle(fontSize: 12, color: _ink, height: 1.4),
                 ),
               ),
               ...candidates.map((p) => _planRow(p, checkoutAvailable)),
@@ -501,7 +489,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                               color: _gold.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(6),
                             ),
-                            child: const Text('Recomendado',
+                            child: Text('Recomendado',
                                 style: TextStyle(
                                     fontSize: 9,
                                     fontWeight: FontWeight.bold,
@@ -512,10 +500,10 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(plan.formattedPrice,
-                        style: const TextStyle(fontSize: 12, color: _muted)),
+                        style: TextStyle(fontSize: 12, color: _muted)),
                     const SizedBox(height: 4),
                     Text(plan.description,
-                        style: const TextStyle(fontSize: 11, color: _muted)),
+                        style: TextStyle(fontSize: 11, color: _muted)),
                   ],
                 ),
               ),
@@ -616,18 +604,18 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
               children: [
                 Text(
                   'Comprobante ${invoice.number.isEmpty ? invoice.id : invoice.number}',
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w600, color: _ink),
                 ),
                 Text(
                   '${_formatDate(invoice.issuedAt)} · ${invoice.status.label}',
-                  style: const TextStyle(fontSize: 11, color: _muted),
+                  style: TextStyle(fontSize: 11, color: _muted),
                 ),
               ],
             ),
           ),
           Text(invoice.formattedAmount,
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 13, fontWeight: FontWeight.bold, color: _ink)),
           IconButton(
             tooltip: 'Ver factura',
@@ -700,12 +688,12 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.credit_card_rounded,
+                      Icon(Icons.credit_card_rounded,
                           size: 20, color: _ink),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text('${brand.toUpperCase()} •••• $last4',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w500,
                                 color: _ink)),
@@ -713,7 +701,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                       if (exp.isNotEmpty)
                         Text('Vence $exp',
                             style:
-                                const TextStyle(fontSize: 11, color: _muted)),
+                                TextStyle(fontSize: 11, color: _muted)),
                     ],
                   ),
                 );
@@ -727,7 +715,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
                   label: const Text('Gestionar en el portal de pagos'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: _ink,
-                    side: const BorderSide(color: _line),
+                    side: BorderSide(color: _line),
                   ),
                 ),
               ),
@@ -826,10 +814,10 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   }) {
     return Card(
       elevation: 0,
-      color: Colors.white,
+      color: _t.surfaceLevel1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: _line),
+        side: BorderSide(color: _line),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -837,12 +825,12 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(title,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 15, fontWeight: FontWeight.bold, color: _ink)),
             const SizedBox(height: 4),
             Text(subtitle,
                 style:
-                    const TextStyle(fontSize: 11, color: _muted, height: 1.4)),
+                    TextStyle(fontSize: 11, color: _muted, height: 1.4)),
             if (children.isNotEmpty) const SizedBox(height: 14),
             ...children,
           ],
