@@ -669,6 +669,21 @@ function crearSalonBookingController(deps = {}) {
       const cobrarAhora = body.cobrar_ahora !== false;
       const walkInName = String(body.client_name || '').trim().slice(0, 150) || null;
       const walkInPhone = String(body.client_phone || '').trim().slice(0, 30) || null;
+      // Fecha y hora de la cita: ahora por defecto (compatibilidad con Aura y
+      // llamadas que no la envían) o la que elija recepción (ISO 8601).
+      let scheduledStart = new Date();
+      const rawScheduled = body.scheduled_at ?? body.fecha_hora ?? body.datetime;
+      if (rawScheduled !== undefined && rawScheduled !== null && String(rawScheduled).trim() !== '') {
+        const parsed = new Date(String(rawScheduled));
+        if (Number.isNaN(parsed.getTime())) {
+          return res.status(400).json({
+            success: false,
+            code: 'BOOKING_DATETIME_INVALID',
+            error: 'La fecha y hora no son válidas.',
+          });
+        }
+        scheduledStart = parsed;
+      }
 
       const result = await conSistema(async (client) => {
         // 1. Profesional elegible.
@@ -781,11 +796,27 @@ function crearSalonBookingController(deps = {}) {
           return { status: 500, body: { success: false, error: 'No se pudo preparar el cliente de mostrador.' } };
         }
 
-        // 7. Horario: walk-in empieza ahora; solo se valida que el profesional no
-        //    esté ocupado en ese momento (no se exige dentro de su horario).
-        const newStart = new Date();
+        // 7. Fecha y hora: la cita puede ser ahora o programada (el cliente en
+        //    el punto no siempre se atiende de inmediato). Se valida contra la
+        //    base de datos que el profesional tenga libre TODO el bloque
+        //    (inicio → fin con la duración completa de los servicios), para que
+        //    no se solape ni quede truncada por otra cita.
         const totalDurationMinutes = orderedServices.reduce((sum, s) => sum + parseInt(s.duration_minutes, 10), 0);
+        const newStart = scheduledStart;
+        if (newStart.getTime() < Date.now() - 2 * 60 * 1000) {
+          return {
+            status: 400,
+            body: { success: false, code: 'BOOKING_DATETIME_PAST', error: 'La fecha y hora ya pasaron. Elige una hora actual o futura.' },
+          };
+        }
         const newEnd = new Date(newStart.getTime() + totalDurationMinutes * 60 * 1000);
+        // Serializa por profesional y día civil de Colombia (UTC-5): dos walk-in
+        // simultáneos no pueden leer la misma agenda vacía y solaparse.
+        const diaColombia = new Date(newStart.getTime() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+        await client.query(
+          'SELECT pg_advisory_xact_lock($1, hashtext($2))',
+          [providerId, diaColombia]
+        );
         const existentes = await client.query(
           `SELECT b.scheduled_at, COALESCE(s.duration_minutes, 60) AS duration_minutes
              FROM bookings b
@@ -794,7 +825,7 @@ function crearSalonBookingController(deps = {}) {
               AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
               AND b.scheduled_at >= $2
               AND b.scheduled_at < $3`,
-          [providerId, new Date(newStart.getTime() - 6 * 3600 * 1000), newEnd]
+          [providerId, new Date(newStart.getTime() - 24 * 3600 * 1000), newEnd]
         );
         const solapa = (existentes.rows || []).some((booking) => {
           const inicio = new Date(booking.scheduled_at);
@@ -804,7 +835,11 @@ function crearSalonBookingController(deps = {}) {
         if (solapa) {
           return {
             status: 409,
-            body: { success: false, code: 'BOOKING_SLOT_TAKEN', error: 'El profesional está ocupado en este momento. Libera su agenda o elige otro profesional.' },
+            body: {
+              success: false,
+              code: 'BOOKING_SLOT_TAKEN',
+              error: 'El profesional ya tiene una cita que se cruza con ese horario (o no alcanza a terminar antes de la siguiente). Elige otra hora o profesional.',
+            },
           };
         }
 
@@ -905,6 +940,8 @@ function crearSalonBookingController(deps = {}) {
               ? 'Servicio registrado y cobrado en el salón.'
               : 'Servicio registrado. Queda pendiente de cobro en el salón.',
             booking_id: generatedIds[0],
+            scheduled_at: newStart.toISOString(),
+            scheduled_end: newEnd.toISOString(),
             bookings: createdBookings,
             cobrado: cobrarAhora,
             movimientos,

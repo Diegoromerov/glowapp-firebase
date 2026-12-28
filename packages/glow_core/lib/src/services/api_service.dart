@@ -1470,6 +1470,7 @@ class ApiService {
     String? clientPhone,
     String? notes,
     bool cobrarAhora = true,
+    DateTime? scheduledAt,
   }) async {
     final body = <String, dynamic>{
       'provider_id': professionalId,
@@ -1477,6 +1478,9 @@ class ApiService {
       'metodo_pago': metodoPago,
       'cobrar_ahora': cobrarAhora,
     };
+    if (scheduledAt != null) {
+      body['scheduled_at'] = scheduledAt.toUtc().toIso8601String();
+    }
     if (clientName != null && clientName.trim().isNotEmpty) {
       body['client_name'] = clientName.trim();
     }

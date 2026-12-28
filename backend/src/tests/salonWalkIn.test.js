@@ -230,3 +230,108 @@ describe('POST /api/salon/:salonId/walk-in-bookings', () => {
     expect(res.body.code).toBe('BOOKING_SERVICE_NOT_FOR_PROFESSIONAL');
   });
 });
+
+describe('walk-in con fecha y hora (scheduled_at)', () => {
+  const enHoras = (h) => new Date(Date.now() + h * 3600 * 1000).toISOString();
+
+  test('respeta la fecha y hora elegidas y consulta la agenda en la ventana correcta', async () => {
+    const inicio = enHoras(3);
+    const client = clienteFalso(reglasWalkIn());
+    const res = resMock();
+    await controlador(client).createWalkInBooking(
+      reqMock({ body: { ...bodyBase(), scheduled_at: inicio } }),
+      res
+    );
+
+    expect(res.statusCode).toBe(201);
+    const insert = client.llamadas.find((c) => c.sql.startsWith('INSERT INTO bookings'));
+    expect(new Date(insert.params[6]).getTime()).toBe(new Date(inicio).getTime());
+    expect(res.body.scheduled_at).toBe(new Date(inicio).toISOString());
+    expect(res.body.scheduled_end).toBe(new Date(new Date(inicio).getTime() + 60 * 60000).toISOString());
+
+    const agenda = client.llamadas.find((c) => c.sql.startsWith('SELECT b.scheduled_at'));
+    // params: [providerId, inicio-24h, fin]
+    expect(agenda.params[0]).toBe(ANA_ID);
+    expect(new Date(agenda.params[1]).getTime()).toBe(new Date(inicio).getTime() - 24 * 3600 * 1000);
+    expect(new Date(agenda.params[2]).getTime()).toBe(new Date(inicio).getTime() + 60 * 60000);
+    // Serializa por profesional + día de Colombia antes de buscar solapes.
+    const lock = client.llamadas.find((c) => c.sql.startsWith('SELECT pg_advisory_xact_lock'));
+    expect(lock).toBeTruthy();
+    expect(lock.params[0]).toBe(ANA_ID);
+    expect(lock.params[1]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  test('rechaza fecha y hora inválidas o pasadas', async () => {
+    const c1 = clienteFalso(reglasWalkIn());
+    const r1 = resMock();
+    await controlador(c1).createWalkInBooking(
+      reqMock({ body: { ...bodyBase(), scheduled_at: 'no-es-una-fecha' } }), r1
+    );
+    expect(r1.statusCode).toBe(400);
+    expect(r1.body.code).toBe('BOOKING_DATETIME_INVALID');
+
+    const c2 = clienteFalso(reglasWalkIn());
+    const r2 = resMock();
+    await controlador(c2).createWalkInBooking(
+      reqMock({ body: { ...bodyBase(), scheduled_at: '2020-01-01T15:00:00.000Z' } }), r2
+    );
+    expect(r2.statusCode).toBe(400);
+    expect(r2.body.code).toBe('BOOKING_DATETIME_PAST');
+    expect(c2.llamadas.some((c) => c.sql.startsWith('INSERT INTO bookings'))).toBe(false);
+  });
+
+  test('rechaza solape con una cita existente en la hora elegida', async () => {
+    const inicio = new Date(Date.now() + 2 * 3600 * 1000);
+    const existente = new Date(inicio.getTime() + 30 * 60000);
+    const client = clienteFalso(reglasWalkIn({
+      existentes: [{ scheduled_at: existente.toISOString(), duration_minutes: 60 }],
+    }));
+    const res = resMock();
+    await controlador(client).createWalkInBooking(
+      reqMock({ body: { ...bodyBase(), scheduled_at: inicio.toISOString() } }), res
+    );
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('BOOKING_SLOT_TAKEN');
+    expect(client.llamadas.some((c) => c.sql.startsWith('INSERT INTO bookings'))).toBe(false);
+  });
+
+  test('valida la duración completa de todos los servicios (no trunca la cita)', async () => {
+    const inicio = new Date(Date.now() + 2 * 3600 * 1000);
+    // corte 60 + peinado 30 = 90 min. La cita existente empieza a los 70 min:
+    // solo el primer servicio cabría; el bloque completo se cruza → 409.
+    const existente = new Date(inicio.getTime() + 70 * 60000);
+    const client = clienteFalso(reglasWalkIn({
+      services: [
+        servicioCorte,
+        { ...servicioCorte, id: SERVICE_ID_2, name: 'Peinado', price: '30000.00', duration_minutes: 30 },
+      ],
+      existentes: [{ scheduled_at: existente.toISOString(), duration_minutes: 30 }],
+    }));
+    const res = resMock();
+    await controlador(client).createWalkInBooking(
+      reqMock({
+        body: {
+          provider_id: ANA_ID,
+          service_ids: [SERVICE_ID, SERVICE_ID_2],
+          scheduled_at: inicio.toISOString(),
+        },
+      }),
+      res
+    );
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('BOOKING_SLOT_TAKEN');
+  });
+
+  test('permite si la cita anterior termina justo cuando empieza la nueva', async () => {
+    const inicio = new Date(Date.now() + 3 * 3600 * 1000);
+    const existente = new Date(inicio.getTime() - 60 * 60000);
+    const client = clienteFalso(reglasWalkIn({
+      existentes: [{ scheduled_at: existente.toISOString(), duration_minutes: 60 }],
+    }));
+    const res = resMock();
+    await controlador(client).createWalkInBooking(
+      reqMock({ body: { ...bodyBase(), scheduled_at: inicio.toISOString() } }), res
+    );
+    expect(res.statusCode).toBe(201);
+  });
+});

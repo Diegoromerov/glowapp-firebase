@@ -1149,6 +1149,9 @@ class _WalkInBookingDialogState extends State<_WalkInBookingDialog> {
   bool _cargando = true;
   bool _guardando = false;
   String? _error;
+  /// Inicio de la atención en UTC. La UI lo muestra/edita en hora civil de
+  /// Colombia (UTC-5); la API lo recibe en ISO UTC.
+  late DateTime _inicioUtc;
   List<Map<String, dynamic>> _profesionales = const [];
   List<Map<String, dynamic>> _servicios = const [];
   int? _profId;
@@ -1169,6 +1172,13 @@ class _WalkInBookingDialogState extends State<_WalkInBookingDialog> {
   @override
   void initState() {
     super.initState();
+    // Por defecto: el siguiente múltiplo de 5 minutos (hora actual), pero la
+    // recepción puede elegir otra fecha/hora: el cliente en el punto no
+    // siempre se atiende de inmediato.
+    final ahora = DateTime.now().toUtc().add(const Duration(minutes: 4));
+    _inicioUtc = DateTime.utc(
+      ahora.year, ahora.month, ahora.day, ahora.hour, (ahora.minute ~/ 5) * 5,
+    );
     _cargar();
   }
 
@@ -1231,11 +1241,65 @@ class _WalkInBookingDialogState extends State<_WalkInBookingDialog> {
     return total;
   }
 
+  DateTime get _inicioColombia =>
+      horaColombiaDe(_inicioUtc.toIso8601String()) ?? DateTime.now();
+
+  String get _fechaTexto {
+    final co = _inicioColombia;
+    return '${_dosDigitos(co.day)}/${_dosDigitos(co.month)}/${co.year}';
+  }
+
+  String get _horaTexto {
+    final co = _inicioColombia;
+    return '${_dosDigitos(co.hour)}:${_dosDigitos(co.minute)}';
+  }
+
+  void _fijarInicioColombia(int y, int m, int d, int h, int min) {
+    setState(() {
+      // Hora civil de Colombia (UTC-5) → instante UTC.
+      _inicioUtc = DateTime.utc(y, m, d, h, min).add(const Duration(hours: 5));
+    });
+  }
+
+  Future<void> _elegirFecha() async {
+    final co = _inicioColombia;
+    final ahoraCo = DateTime.now().toUtc().subtract(const Duration(hours: 5));
+    final hoyCivil = DateTime(ahoraCo.year, ahoraCo.month, ahoraCo.day);
+    final elegida = await showDatePicker(
+      context: context,
+      initialDate: DateTime(co.year, co.month, co.day),
+      firstDate: hoyCivil,
+      lastDate: hoyCivil.add(const Duration(days: 365)),
+    );
+    if (elegida == null || !mounted) return;
+    _fijarInicioColombia(
+        elegida.year, elegida.month, elegida.day, co.hour, co.minute);
+  }
+
+  Future<void> _elegirHora() async {
+    final co = _inicioColombia;
+    final elegida = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: co.hour, minute: co.minute),
+    );
+    if (elegida == null || !mounted) return;
+    _fijarInicioColombia(
+        co.year, co.month, co.day, elegida.hour, elegida.minute);
+  }
+
   Future<void> _guardar() async {
     if (_profId == null || _serviciosSel.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Selecciona un profesional y al menos un servicio.'),
+        ),
+      );
+      return;
+    }
+    if (_inicioUtc.isBefore(DateTime.now().toUtc().subtract(const Duration(minutes: 1)))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Elige una fecha y hora actual o futura.'),
         ),
       );
       return;
@@ -1250,6 +1314,7 @@ class _WalkInBookingDialogState extends State<_WalkInBookingDialog> {
         clientName: _nombreCtrl.text,
         clientPhone: _telefonoCtrl.text,
         cobrarAhora: _cobrarAhora,
+        scheduledAt: _inicioUtc,
       );
       if (!mounted) return;
       Navigator.pop(context, res);
@@ -1303,6 +1368,57 @@ class _WalkInBookingDialogState extends State<_WalkInBookingDialog> {
                                 .toSet();
                             _serviciosSel.removeWhere((id) => !validos.contains(id));
                           }),
+                        ),
+                        const SizedBox(height: 12),
+                        const Text('Fecha y hora de la cita', style: labelStyle),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8),
+                                  minimumSize: const Size(0, 40),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed:
+                                    _guardando ? null : _elegirFecha,
+                                icon: const Icon(Icons.calendar_today_outlined,
+                                    size: 16),
+                                label: Text(
+                                  _fechaTexto,
+                                  style: const TextStyle(fontSize: 12),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8),
+                                  minimumSize: const Size(0, 40),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: _guardando ? null : _elegirHora,
+                                icon: const Icon(Icons.schedule_outlined,
+                                    size: 16),
+                                label: Text(
+                                  _horaTexto,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.only(top: 4),
+                          child: Text(
+                            'El cliente puede esperar: elige cuándo empieza la atención.',
+                            style: TextStyle(fontSize: 11),
+                          ),
                         ),
                         const SizedBox(height: 12),
                         if (_serviciosDelProf.isEmpty)
