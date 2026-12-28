@@ -64,7 +64,10 @@ const authMiddleware = async (req, res, next) => {
     // disponible, se falla CERRADO (503) en vez de degradar a una lectura rota.
     let userRes;
     try {
-      userRes = await pool.query('SELECT rol, tenant_id FROM app_usuario_identidad($1::integer)', [verified.id]);
+      userRes = await pool.query(
+        'SELECT rol, tenant_id, app_usuario_email_verificado($1::integer) AS email_verificado FROM app_usuario_identidad($1::integer)',
+        [verified.id]
+      );
     } catch (sqlErr) {
       console.error('❌ app_usuario_identidad no disponible — no se puede resolver la identidad:', sqlErr.message);
       return res.status(503).json({
@@ -111,7 +114,13 @@ const authMiddleware = async (req, res, next) => {
       rol: dbRole,
       tenant_id: dbTenantId,
       businessProfileId: sanitizedBpId,
-      email_verificado: verified.email_verificado === true,
+      // El estado de verificación se lee de la base (no del claim viejo del
+      // JWT): así verificar el correo surte efecto en la siguiente petición
+      // sin obligar a cerrar sesión. Si la consulta no trae la columna (dobles
+      // de test antiguos), se cae al claim.
+      email_verificado: userRes.rows[0].email_verificado === undefined
+        ? verified.email_verificado === true
+        : userRes.rows[0].email_verificado === true,
       token
     };
 

@@ -5,6 +5,7 @@ const { pool } = require('../config/db');
 const { register, login, logout, forgotPassword, resetPassword, oauth, onboarding, acceptBiometricsConsent, saveFcmToken, getReferralInfo, deleteAccount, changePassword, selectRole, switchContext } = require('../controllers/authController');
 const { googleSignIn, facebookSignIn } = require('../controllers/oauthController');
 const { exchangeFirebase, registerFirebaseClient } = require('../controllers/firebaseAuthController');
+const { solicitarCodigo, confirmarCodigo } = require('../controllers/emailVerificationController');
 const { authMiddleware } = require('../middleware/auth');
 const { authLimiter, passwordResetLimiter } = require('../middleware/rateLimiter');
 
@@ -35,6 +36,8 @@ router.post('/context/switch', authMiddleware, switchContext);
 router.patch('/onboarding', authMiddleware, onboarding);
 router.patch('/biometrics/consent', authMiddleware, acceptBiometricsConsent);
 router.post('/fcm-token', authMiddleware, saveFcmToken);
+router.post('/email-verification/request', authMiddleware, solicitarCodigo);
+router.post('/email-verification/confirm', authMiddleware, confirmarCodigo);
 router.get('/referral-info', authMiddleware, getReferralInfo);
 router.delete('/delete-account', authMiddleware, deleteAccount);
 router.patch('/change-password', authMiddleware, changePassword);

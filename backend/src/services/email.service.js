@@ -161,8 +161,46 @@ class EmailService {
   }
 
   /**
-   * Envía confirmación de reserva de cita
+   * Envía un código OTP para verificar el correo de la cuenta (registro LOCAL)
    */
+  async sendEmailVerificationOtp({ to, otp, userName }) {
+    const name = userName || 'Usuario de GlowApp';
+    const subject = 'Verifica tu correo - GlowApp';
+    const plainText = `Hola ${name},\n\nTu código para verificar tu correo en GlowApp es: ${otp}\n\nEste código vencerá en 10 minutos.\nSi no creaste esta cuenta, ignora este correo.`;
+    const htmlText = `
+      <div style="font-family: Arial, sans-serif; padding: 20px; color: #333; max-width: 600px; margin: 0 auto; border: 1px solid #eee; border-radius: 8px;">
+        <h2 style="color: #C89D93; text-align: center;">🌸 GlowApp</h2>
+        <h3 style="text-align: center;">Verifica tu correo</h3>
+        <p>Hola <strong>${name}</strong>,</p>
+        <p>Para comprar en GlowShop y agendar citas en GlowApp necesitamos confirmar tu correo. Escribe este código de 6 dígitos:</p>
+        <div style="background-color: #F8F4F0; padding: 16px; text-align: center; border-radius: 6px; margin: 20px 0;">
+          <span style="font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #C89D93;">${otp}</span>
+        </div>
+        <p style="font-size: 13px; color: #777;">Este código expirará en <strong>10 minutos</strong>. Si no creaste esta cuenta, puedes ignorar este mensaje de forma segura.</p>
+        <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
+        <p style="font-size: 11px; color: #aaa; text-align: center;">© 2026 GlowApp. Todos los derechos reservados.</p>
+      </div>
+    `;
+
+    const hasBrevo = this.brevoApiKey && !this.brevoApiKey.includes('tu_key');
+    const hasResend = this.resendApiKey && !this.resendApiKey.includes('tu_key');
+    const hasSendGrid = this.sendgridApiKey && !this.sendgridApiKey.includes('tu_key');
+    const requireDelivery = process.env.NODE_ENV === 'production' ||
+      process.env.NODE_ENV === 'staging' ||
+      Boolean(process.env.RAILWAY_ENVIRONMENT) ||
+      Boolean(process.env.RAILWAY_SERVICE_NAME) ||
+      Boolean(process.env.RAILWAY_PROJECT_ID);
+    if (requireDelivery && !hasBrevo && !hasResend && !hasSendGrid) {
+      throw new Error('No hay proveedor de correo transaccional configurado');
+    }
+
+    const result = await this.sendEmail({ to, subject, htmlText, plainText });
+    if (!result?.success || (result.provider === 'simulation' && requireDelivery)) {
+      throw new Error('El correo de verificación no fue entregado por un proveedor transaccional');
+    }
+    return result;
+  }
+
   async sendBookingConfirmationEmail({ to, userName, providerName, serviceName, scheduledAt, totalAmount }) {
     const name = userName || 'Cliente';
     const subject = '✨ Confirmación de Reserva de Cita - GlowApp';

@@ -97,6 +97,7 @@ export 'src/widgets/aura_3d_emblem.dart';
 // Motion widgets
 export 'widgets/motion/glow_logo_animation.dart';
 export 'src/widgets/error_fallback.dart';
+export 'src/widgets/email_verification_dialog.dart';
 export 'src/widgets/forced_update_dialog.dart';
 export 'src/widgets/franja_conexion.dart';
 export 'src/widgets/estado_resiliente.dart';

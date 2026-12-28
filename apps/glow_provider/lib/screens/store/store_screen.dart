@@ -824,10 +824,32 @@ class _StoreScreenState extends State<StoreScreen> {
                                     throw Exception(orderResponse?['error'] ?? 'Error creando pedido');
                                   }
                                 } catch (e) {
+                                  final mensaje = e.toString();
+                                  if (mensaje.contains('EMAIL_NOT_VERIFIED')) {
+                                    setCheckoutState(() {
+                                      processing = false;
+                                    });
+                                    if (!context.mounted) return;
+                                    final verificado = await showEmailVerificationDialog(context);
+                                    if (verificado && context.mounted) {
+                                      messenger.showSnackBar(
+                                        const SnackBar(
+                                          content: Text('¡Correo verificado! Toca de nuevo "Proceder al Pago" para confirmar tu pedido.'),
+                                        ),
+                                      );
+                                    } else if (!verificado && context.mounted) {
+                                      messenger.showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Debes verificar tu correo para comprar en GlowShop.'),
+                                        ),
+                                      );
+                                    }
+                                    return;
+                                  }
                                   setCheckoutState(() {
                                     processing = false;
                                   });
-                                  ScaffoldMessenger.of(context).showSnackBar(
+                                  messenger.showSnackBar(
                                     SnackBar(content: Text('Error creando pedido: ${mensajeHumano(e)}')),
                                   );
                                   return;
