@@ -8,6 +8,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../../config/feature_flags.dart';
 import '../../widgets/glass_surface.dart';
 import 'saas_quota_exceeded_dialog.dart';
 
@@ -140,10 +141,11 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
                 value: 'usage',
                 child: Row(children: [Icon(Icons.analytics_rounded, size: 18), SizedBox(width: 8), Text('Uso y Métricas')]),
               ),
-              const PopupMenuItem(
-                value: 'api_keys',
-                child: Row(children: [Icon(Icons.vpn_key_rounded, size: 18), SizedBox(width: 8), Text('API Keys')]),
-              ),
+              if (kMostrarClavesIntegracion)
+                const PopupMenuItem(
+                  value: 'api_keys',
+                  child: Row(children: [Icon(Icons.vpn_key_rounded, size: 18), SizedBox(width: 8), Text('API Keys')]),
+                ),
             ],
           ),
           IconButton(

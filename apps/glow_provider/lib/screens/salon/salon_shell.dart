@@ -28,6 +28,7 @@ import 'package:glow_core/services/saas_api_service.dart';
 import 'package:glow_core/widgets/provider_services_screen.dart';
 import 'package:glow_core/widgets/locked_feature_card.dart';
 
+import '../../config/feature_flags.dart';
 import '../../widgets/aura_bar.dart';
 import '../../widgets/glass_surface.dart';
 import 'caja_screen.dart';
@@ -2178,7 +2179,10 @@ class _AdministracionSalonScreen extends StatelessWidget {
       ),
       _filaEnlaceRuta(context, t, 'Facturación del plan', '/saas/billing'),
       _filaEnlaceRuta(context, t, 'Uso del plan', '/saas/usage'),
-      _filaEnlaceRuta(context, t, 'Claves de integración', '/saas/api-keys'),
+      // Suspendido temporalmente (no visible en el menú); la pantalla y la
+      // ruta /saas/api-keys siguen intactas. Reactivar: kMostrarClavesIntegracion.
+      if (kMostrarClavesIntegracion)
+        _filaEnlaceRuta(context, t, 'Claves de integración', '/saas/api-keys'),
     ]);
   }
 }
