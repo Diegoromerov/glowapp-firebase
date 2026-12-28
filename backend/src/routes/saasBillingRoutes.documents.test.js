@@ -12,6 +12,7 @@ jest.mock('../services/subscriptionService', () => ({ getActiveSubscription: jes
 jest.mock('../services/stripeService', () => ({ isConfigured: jest.fn() }));
 jest.mock('../services/wompiSaasBillingService', () => ({
   isCheckoutAvailable: jest.fn(() => false),
+  isCheckoutAvailableForTenant: jest.fn(() => false),
   cancelSubscription: jest.fn(),
 }));
 jest.mock('../services/invoiceService', () => ({

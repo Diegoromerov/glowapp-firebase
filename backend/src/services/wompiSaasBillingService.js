@@ -44,10 +44,34 @@ const isCheckoutAvailable = () => isEnabled() && isCofEnabled()
   && Boolean(String(process.env.WOMPI_SAAS_ENCRYPTION_KEY || '').trim())
   && (!liveBase() || (process.env.WOMPI_SAAS_LIVE_BILLING_ENABLED === 'true'
     && process.env.WOMPI_SAAS_LIVE_COF_CONFIRMED === 'true'));
+
+// Modo QA de sandbox EN PRODUCCIÓN (opt-in explícito, solo salones listados):
+// permite probar el checkout real contra sandbox.wompi.co con llaves de prueba
+// sin abrir el botón a todos los tenants ni tocar el camino live. Requiere:
+// WOMPI_SAAS_SANDBOX_QA=true, WOMPI_SAAS_BASE_URL=sandbox, llaves test_*,
+// BILLING/COF/ENCRYPTION_KEY y WOMPI_SAAS_SANDBOX_QA_TENANTS=<ids,coma>.
+const sandboxKeysValid = () => /^pub_test_/.test(wompiClient.publicKey || '')
+  && /^prv_test_/.test(wompiClient.privateKey || '')
+  && /^test_integrity_/.test(wompiClient.integritySecret || '')
+  && /^test_events_/.test(wompiClient.eventsSecret || '');
+const sandboxQaTenants = () => String(process.env.WOMPI_SAAS_SANDBOX_QA_TENANTS || '')
+  .split(',').map((t) => t.trim()).filter(Boolean);
+const isSandboxQaGatewayReady = () => process.env.WOMPI_SAAS_SANDBOX_QA === 'true'
+  && isSandboxBase() && wompiClient.isConfigured() && sandboxKeysValid()
+  && isEnabled() && isCofEnabled()
+  && Boolean(String(process.env.WOMPI_SAAS_ENCRYPTION_KEY || '').trim());
+const isSandboxQaAllowedForTenant = (tenantId) => process.env.NODE_ENV === 'production'
+  && isSandboxQaGatewayReady()
+  && Boolean(tenantId) && sandboxQaTenants().includes(String(tenantId));
+const isCheckoutAvailableForTenant = (tenantId) => isCheckoutAvailable()
+  || isSandboxQaAllowedForTenant(tenantId);
 const isRenewalWorkerEnabled = () => process.env.NODE_ENV === 'production'
   && liveBase() && isCheckoutAvailable();
 
-function assertBillingEnabled() {
+function assertBillingEnabled(tenantId = null) {
+  // El modo QA (sandbox en producción) solo aplica a los salones listados y
+  // nunca a los cobros recurrentes: isRenewalWorkerEnabled() exige gateway live.
+  if (!isCheckoutAvailable() && isSandboxQaAllowedForTenant(tenantId)) return;
   if (!isEnabled()) {
     const error = new Error('El checkout SaaS con Wompi está desactivado.');
     error.status = 503;
@@ -101,7 +125,7 @@ function getPlanPriceInCents(plan, { allowExistingPlan = false } = {}) {
 }
 
 async function startCheckout(client, { tenantId, userId, userEmail, plan, paymentToken, acceptRecurring, acceptTerms, acceptPersonalData, ip }) {
-  assertBillingEnabled();
+  assertBillingEnabled(tenantId);
   if (!acceptRecurring || !acceptTerms || !acceptPersonalData) {
     const error = new Error('Debes aceptar expresamente los términos, el tratamiento de datos y el cobro periódico.');
     error.status = 400;
@@ -198,10 +222,14 @@ async function processWebhook(client, event, checksum) {
   // Sandbox events must never mutate production subscriptions, even if someone
   // accidentally copied test secrets into the production environment. Also
   // fail closed before making an API request to an unexpected gateway host.
-  if (process.env.NODE_ENV === 'production' && !liveBase()) {
-    return { ignored: true, nonLiveGatewayDisabledInProduction: true };
+  // Excepción acotada: modo QA explícito (WOMPI_SAAS_SANDBOX_QA=true) y solo
+  // para intentos de los salones listados en WOMPI_SAAS_SANDBOX_QA_TENANTS.
+  const nonLiveInProduction = process.env.NODE_ENV === 'production' && !liveBase();
+  if (nonLiveInProduction) {
+    if (!isSandboxQaGatewayReady()) return { ignored: true, nonLiveGatewayDisabledInProduction: true };
+  } else if (!isGatewayConfigurationValid()) {
+    return { ignored: true, gatewayNotConfigured: true };
   }
-  if (!isGatewayConfigurationValid()) return { ignored: true, gatewayNotConfigured: true };
   const verified = wompiClient.verifyEventChecksum(event, checksum);
   if (!verified.valid) {
     const error = new Error(`Checksum Wompi inválido: ${verified.reason}`);
@@ -212,6 +240,9 @@ async function processWebhook(client, event, checksum) {
     `SELECT * FROM saas_billing_attempts WHERE reference=$1 FOR UPDATE`, [reference]);
   const attempt = rows[0];
   if (!attempt) return { ignored: true, missing: true };
+  if (nonLiveInProduction && !sandboxQaTenants().includes(String(attempt.tenant_id))) {
+    return { ignored: true, nonLiveGatewayDisabledInProduction: true };
+  }
   if (['APPROVED', 'DECLINED', 'ERROR'].includes(attempt.status)) return { duplicate: true };
 
   // The signed event locates the attempt; the authenticated Wompi API response
@@ -362,7 +393,8 @@ async function renewDueSubscriptions(client) {
 }
 
 module.exports = {
-  CONSENT_VERSION, isEnabled, isCheckoutAvailable, isCofEnabled, isRenewalWorkerEnabled,
+  CONSENT_VERSION, isEnabled, isCheckoutAvailable, isCheckoutAvailableForTenant,
+  isSandboxQaAllowedForTenant, isCofEnabled, isRenewalWorkerEnabled,
   getAcceptanceTokens: () => wompiClient.getAcceptanceTokens(), getPlanPriceInCents,
   startCheckout, processWebhook, cancelSubscription, renewDueSubscriptions,
 };

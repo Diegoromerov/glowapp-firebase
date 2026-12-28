@@ -59,7 +59,7 @@ router.get('/', requireOwner, async (req, res) => {
       tenantId,
       tenantName: req.saas.name,
       currentPlan: req.saas.plan,
-      checkoutAvailable: wompiSaasBilling.isCheckoutAvailable(),
+      checkoutAvailable: wompiSaasBilling.isCheckoutAvailableForTenant(tenantId),
       latestBillingAttempt: latestBillingAttempt ? {
         reference: latestBillingAttempt.reference,
         status: latestBillingAttempt.status,
@@ -248,7 +248,7 @@ router.post('/checkout', requireOwner, async (req, res) => {
     }
 
     if (currency === 'COP') {
-      if (!wompiSaasBilling.isCheckoutAvailable()) {
+      if (!wompiSaasBilling.isCheckoutAvailableForTenant(req.saas.tenantId)) {
         return res.status(503).json({ error: 'El checkout Wompi está deshabilitado para esta cuenta.' });
       }
       const result = await wompiSaasBilling.startCheckout(pool, {
@@ -348,9 +348,9 @@ router.post('/checkout', requireOwner, async (req, res) => {
   }
 });
 
-router.get('/wompi/acceptance', requireOwner, async (_req, res) => {
+router.get('/wompi/acceptance', requireOwner, async (req, res) => {
   try {
-    if (!wompiSaasBilling.isCheckoutAvailable()) return res.status(503).json({ error: 'El checkout Wompi no está habilitado.' });
+    if (!wompiSaasBilling.isCheckoutAvailableForTenant(req.saas && req.saas.tenantId)) return res.status(503).json({ error: 'El checkout Wompi no está habilitado.' });
     const tokens = await wompiSaasBilling.getAcceptanceTokens();
     return res.json({
       acceptanceToken: tokens.acceptanceToken,
