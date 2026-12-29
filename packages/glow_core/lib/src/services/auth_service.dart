@@ -904,14 +904,16 @@ class AuthService {
 
       if (authToken == null) return null;
 
-      final response = await http.post(
-        Uri.parse('$baseUrl/api/auth/context/switch'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $authToken',
-        },
-        body: json.encode({'business_profile_id': businessProfileId}),
-      );
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/context/switch'),
+            headers: {
+              ..._jsonHeaders,
+              'Authorization': 'Bearer $authToken',
+            },
+            body: json.encode({'business_profile_id': businessProfileId}),
+          )
+          .timeout(const Duration(seconds: 20));
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -953,14 +955,16 @@ class AuthService {
       final authToken = await SecureStorageService().read('token');
       if (authToken == null) return null;
 
-      final response = await http.post(
-        Uri.parse('$baseUrl/api/auth/context/personal'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $authToken',
-        },
-        body: json.encode({}),
-      );
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/auth/context/personal'),
+            headers: {
+              ..._jsonHeaders,
+              'Authorization': 'Bearer $authToken',
+            },
+            body: json.encode({}),
+          )
+          .timeout(const Duration(seconds: 20));
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
