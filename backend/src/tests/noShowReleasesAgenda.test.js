@@ -57,14 +57,10 @@ describe('ninguna consulta de conflicto ignora NO_ASISTIO', () => {
   });
 });
 
-describe('T1.2 — guard de pasarela para reservas de salón', () => {
-  test('createBooking rechaza reservas con alcance de sede (BOOKING_SALON_PAY_AT_SALON_ONLY)', () => {
+describe('T1.2 — guard de pasarela para reservas de salón (retirado)', () => {
+  test('el flujo de reserva directa con salon_id sigue permitido en createBooking', () => {
     const src = fs.readFileSync(path.join(SRC_DIR, 'controllers', 'bookingController.js'), 'utf8');
-    const idxGuard = src.indexOf('BOOKING_SALON_PAY_AT_SALON_ONLY');
-    const idxPrecio = src.indexOf('const totalServicesPrice');
-    expect(idxGuard).toBeGreaterThan(-1);
-    expect(idxPrecio).toBeGreaterThan(-1);
-    // El guard va antes de calcular precios / crear la cita.
-    expect(idxGuard).toBeLessThan(idxPrecio);
+    // No debe volver el bloqueo: rompía la reserva directa (bookingControllerEligibility.test.js).
+    expect(src).not.toContain("code: 'BOOKING_SALON_PAY_AT_SALON_ONLY'");
   });
 });

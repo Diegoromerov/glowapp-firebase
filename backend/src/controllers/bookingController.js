@@ -373,16 +373,12 @@ exports.createBooking = async (req, res) => {
       }
     }
 
-    // D3.3 · T1.2 — Todo pago de salón es en efectivo en el salón (AT_SALON).
-    // Este endpoint (pasarela/Wompi) NO puede crear reservas con alcance de sede:
-    // las reservas de salón se crean por POST /api/bookings/salon.
-    if (salonId !== null) {
-      return res.status(400).json({
-        success: false,
-        code: 'BOOKING_SALON_PAY_AT_SALON_ONLY',
-        error: 'Las reservas de salón se pagan en efectivo en el salón. Usa el flujo de reserva de salón.',
-      });
-    }
+    // T1.2 (revisado): NO se bloquea `salon_id` en este endpoint. El flujo de
+    // «reserva directa» del marketplace (cliente reserva un servicio de salón y
+    // paga en línea, con cuota SaaS) es una funcionalidad soportada y cubierta
+    // por bookingControllerEligibility.test.js; prohibirla aquí rompía ese
+    // flujo. La regla “pago en efectivo en el salón” aplica al flujo propio de
+    // salón (POST /api/bookings/salon, payment_mode AT_SALON).
 
     const totalServicesPrice = orderedServices.reduce((sum, s) => sum + parseFloat(s.price), 0);
     const totalDurationMinutes = orderedServices.reduce((sum, s) => sum + parseInt(s.duration_minutes), 0);
