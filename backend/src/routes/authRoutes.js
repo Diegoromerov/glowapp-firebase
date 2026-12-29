@@ -2,7 +2,7 @@ const { wrapRouterAsync } = require('../utils/expressAsync');
 const express = require('express');
 const router = express.Router();
 const { pool } = require('../config/db');
-const { register, login, logout, forgotPassword, resetPassword, oauth, onboarding, acceptBiometricsConsent, saveFcmToken, getReferralInfo, deleteAccount, changePassword, selectRole, switchContext } = require('../controllers/authController');
+const { register, login, logout, forgotPassword, resetPassword, oauth, onboarding, acceptBiometricsConsent, saveFcmToken, getReferralInfo, deleteAccount, changePassword, selectRole, switchContext, switchPersonalContext } = require('../controllers/authController');
 const { googleSignIn, facebookSignIn } = require('../controllers/oauthController');
 const { exchangeFirebase, registerFirebaseClient } = require('../controllers/firebaseAuthController');
 const { solicitarCodigo, confirmarCodigo } = require('../controllers/emailVerificationController');
@@ -33,6 +33,8 @@ router.post('/firebase/exchange', authLimiter, exchangeFirebase);
 router.post('/firebase/register', authLimiter, registerFirebaseClient);
 router.post('/select-role', authMiddleware, selectRole);
 router.post('/context/switch', authMiddleware, switchContext);
+// Fase 5 · D5.3: volver al contexto personal (independiente) desde la esfera "Salón".
+router.post('/context/personal', authMiddleware, switchPersonalContext);
 router.patch('/onboarding', authMiddleware, onboarding);
 router.patch('/biometrics/consent', authMiddleware, acceptBiometricsConsent);
 router.post('/fcm-token', authMiddleware, saveFcmToken);

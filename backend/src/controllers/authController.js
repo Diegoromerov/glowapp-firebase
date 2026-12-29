@@ -1221,6 +1221,36 @@ exports.selectRole = async (req, res) => {
 // ==========================================
 // 🔄 CAMBIO DE CONTEXTO SAAS (SWITCH CONTEXT)
 // ==========================================
+exports.switchPersonalContext = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const roleToAudience = {
+      'CLIENTE': 'client',
+      'PRESTADOR': 'provider',
+      'SALON': 'provider',
+      'ADMIN': 'admin'
+    };
+    const audience = roleToAudience[req.user.rol] || 'client';
+    // Token sin businessProfileId: contexto personal / independiente (D5.3).
+    const token = jwt.sign(
+      {
+        id: req.user.id,
+        email: req.user.email,
+        role: req.user.role,
+        rol: req.user.rol || req.user.role,
+        audience
+      },
+      getJwtSecret(),
+      { expiresIn: '7d', audience }
+    );
+    console.log(`🔄 [CONTEXT SWITCH] Usuario ID ${userId} volvió al contexto personal`);
+    res.json({ success: true, token, active_context: null, personal: true });
+  } catch (err) {
+    console.error('❌ Error en switchPersonalContext:', err.message);
+    res.status(500).json({ error: 'Error al volver al contexto personal' });
+  }
+};
+
 exports.switchContext = async (req, res) => {
   try {
     const data = validateBody(switchContextSchema, req.body, res);

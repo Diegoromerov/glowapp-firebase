@@ -2805,16 +2805,114 @@ class ApiService {
 
   // Vista del trabajador (solo lo propio)
   static Future<List<Map<String, dynamic>>> fetchMyAgenda(int salonId) async {
-    final response = await get('/salon/$salonId/me/agenda');
-    if (response != null && response['success'] == true && response['data'] is List) {
+    final response = await get('/api/salon/$salonId/me/agenda');
+    if (response is Map && response['success'] == true && response['data'] is List) {
       return List<Map<String, dynamic>>.from(response['data']);
     }
     return [];
   }
 
   static Future<Map<String, dynamic>> fetchMyEarnings(int salonId) async {
-    final response = await get('/salon/$salonId/me/earnings');
-    return response ?? {'success': false};
+    final response = await get('/api/salon/$salonId/me/earnings');
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
+  }
+
+  // ── Fase 5 · esfera "Salón" y pantalla "Mi salón" ──────────────────────────
+
+  /// Salones donde la persona es miembro activo sin ser dueño (esfera "Salón").
+  static Future<List<Map<String, dynamic>>> fetchMySalons() async {
+    try {
+      final response = await get('/api/salon/my-salons');
+      if (response is Map && response['success'] == true && response['salones'] is List) {
+        return List<Map<String, dynamic>>.from(response['salones']);
+      }
+    } catch (_) {
+      // Sin salones o sin red: la esfera simplemente no se muestra.
+    }
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> fetchMySalonSchedule(int salonId) async {
+    final response = await get('/api/salon/$salonId/me/schedule');
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
+  }
+
+  static Future<Map<String, dynamic>> saveMySalonSchedule(
+      int salonId, Map<String, dynamic> horario) async {
+    final response = await put('/api/salon/$salonId/me/schedule', {'horario': horario});
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
+  }
+
+  static Future<Map<String, dynamic>> fetchMyAdvanceRequests(int salonId) async {
+    final response = await get('/api/salon/$salonId/me/advance-requests');
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
+  }
+
+  static Future<Map<String, dynamic>> createMyAdvanceRequest(
+    int salonId, {
+    required double monto,
+    required String motivo,
+    required String idempotencyKey,
+  }) async {
+    final response = await post('/api/salon/$salonId/me/advance-requests', {
+      'monto': monto,
+      'motivo': motivo,
+      'idempotency_key': idempotencyKey,
+    });
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
+  }
+
+  static Future<Map<String, dynamic>> withdrawMyAdvanceRequest(
+      int salonId, int requestId) async {
+    final response = await patch(
+        '/api/salon/$salonId/me/advance-requests/$requestId/withdraw', {});
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
+  }
+
+  /// Dueño/admin: solicitudes de adelanto del salón.
+  static Future<Map<String, dynamic>> fetchSalonAdvanceRequests(
+      int salonId, {String? estado}) async {
+    final qs = (estado != null && estado.isNotEmpty) ? '?estado=$estado' : '';
+    final response = await get('/api/salon/$salonId/advance-requests$qs');
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
+  }
+
+  /// Dueño/admin: APROBAR o RECHAZAR una solicitud (solo el monto pedido).
+  static Future<Map<String, dynamic>> resolveSalonAdvanceRequest(
+    int salonId,
+    int requestId, {
+    required String decision,
+    String? nota,
+  }) async {
+    final body = <String, dynamic>{'decision': decision};
+    if (nota != null && nota.trim().isNotEmpty) body['nota'] = nota.trim();
+    final response =
+        await patch('/api/salon/$salonId/advance-requests/$requestId/resolve', body);
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
+  }
+
+  /// Trabajadora: cancelar su cita no cobrada.
+  static Future<Map<String, dynamic>> cancelMySalonBooking(
+      int salonId, String bookingId) async {
+    final response =
+        await patch('/api/salon/$salonId/bookings/$bookingId/cancel-mine', {});
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
+  }
+
+  /// Trabajadora: marcar su cita como "no asistió" (libera el tiempo).
+  static Future<Map<String, dynamic>> markMySalonBookingNoShow(
+      int salonId, String bookingId) async {
+    final response =
+        await patch('/api/salon/$salonId/bookings/$bookingId/no-show', {});
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
+  }
+
+  /// Dueño/admin/recepción: devolución 100% en caja de una cita cobrada.
+  static Future<Map<String, dynamic>> refundSalonBooking(
+      int salonId, String bookingId) async {
+    final response =
+        await post('/api/salon/$salonId/bookings/$bookingId/refund', {});
+    return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
   }
 }
 

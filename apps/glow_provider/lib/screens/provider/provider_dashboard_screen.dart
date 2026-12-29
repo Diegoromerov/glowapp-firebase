@@ -17,6 +17,8 @@ import '../academy/academy_screen.dart';
 import 'business/provider_business_analytics_screen.dart';
 import 'package:glow_core/services/api_service.dart';
 import 'package:glow_core/services/auth_service.dart';
+import 'package:glow_core/services/active_salon_service.dart';
+import '../salon/mi_salon_screen.dart';
 import 'package:glow_core/services/analytics_service.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'dart:convert';
@@ -75,6 +77,9 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
   String? _userRole;
   String? _perfilRole;
 
+  // Fase 5 · D5: esfera "Salón" — salones donde la persona es trabajadora.
+  List<Map<String, dynamic>> _mySalons = [];
+
   @override
   void initState() {
     super.initState();
@@ -82,8 +87,100 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
     _loadUserRole();
     _fetchBookings();
     _fetchProfile();
+    _cargarMisSalones();
     _initWebSocket();
     _initializeProviderGuide();
+  }
+
+  Future<void> _cargarMisSalones() async {
+    try {
+      final salones = await ApiService.fetchMySalons();
+      if (!mounted) return;
+      setState(() => _mySalons = salones);
+    } catch (_) {
+      // Sin red o sin salones: la esfera no se muestra.
+    }
+  }
+
+  Future<void> _abrirEsferaSalon() async {
+    if (_mySalons.isEmpty) return;
+    Map<String, dynamic>? elegido;
+    if (_mySalons.length == 1) {
+      elegido = _mySalons.first;
+    } else {
+      elegido = await showModalBottomSheet<Map<String, dynamic>>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('Elige el salón',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+              ..._mySalons.map((s) => ListTile(
+                    leading: const Icon(Icons.storefront),
+                    title: Text((s['nombre_salon'] ?? 'Salón').toString()),
+                    subtitle: Text((s['sub_rol'] ?? s['role'] ?? '').toString()),
+                    onTap: () => Navigator.pop(ctx, s),
+                  )),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      );
+    }
+    if (elegido == null || !mounted) return;
+    await _entrarMiSalon(elegido);
+  }
+
+  Future<void> _entrarMiSalon(Map<String, dynamic> salon) async {
+    final salonId = int.tryParse('${salon['salon_id'] ?? ''}') ?? 0;
+    if (salonId <= 0) return;
+    final bpId = (salon['business_profile_id'] ?? '').toString();
+    final nombre = (salon['nombre_salon'] ?? 'Mi salón').toString();
+    final subRol = (salon['sub_rol'] ?? salon['role'] ?? '').toString();
+    final esAdmin =
+        ['DUEÑO', 'ADMINISTRADOR', 'ADMIN'].contains(subRol.toUpperCase());
+
+    // Fijar el contexto del salón (token + sede activa) — D5.3.
+    if (bpId.isNotEmpty) {
+      final res = await AuthService.switchContext(bpId);
+      if (res == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('No se pudo activar el salón. Intenta de nuevo.'),
+            backgroundColor: Colors.red,
+          ));
+        }
+        return;
+      }
+    }
+    await ActiveSalonService.instance.setActiveSalon(salonId);
+    if (!mounted) return;
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MiSalonScreen(
+          salonId: salonId,
+          nombreSalon: nombre,
+          rol: subRol,
+          esAdmin: esAdmin,
+        ),
+      ),
+    );
+
+    // Al salir de "Mi salón": volver al contexto personal (independiente).
+    if (bpId.isNotEmpty) {
+      await AuthService.switchPersonalContext();
+    }
+    await ActiveSalonService.instance.clear();
+    if (mounted) {
+      _fetchBookings();
+      _fetchProfile();
+    }
   }
 
   void _initializeProviderGuide() {
@@ -4340,6 +4437,24 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
               child: const Icon(Icons.auto_awesome_rounded, size: 24, color: Color(0xFFC5A052)),
             ),
             const SizedBox(height: 12),
+            if (_mySalons.isNotEmpty) ...[
+              FloatingActionButton(
+                heroTag: 'salon_fab',
+                onPressed: _abrirEsferaSalon,
+                backgroundColor: const Color(0xFFFAF4EB),
+                foregroundColor: const Color(0xFF1F1A15),
+                elevation: 6,
+                shape: CircleBorder(
+                  side: BorderSide(
+                    color: Color(0xFFC5A052).withOpacity(0.8),
+                    width: 1.8,
+                  ),
+                ),
+                child: const Icon(Icons.storefront_rounded,
+                    size: 24, color: Color(0xFF1F1A15)),
+              ),
+              const SizedBox(height: 12),
+            ],
             FloatingActionButton(
               heroTag: 'sos_provider_fab',
               onPressed: _loadingSOS ? null : _showSOSConfirmationDialog,

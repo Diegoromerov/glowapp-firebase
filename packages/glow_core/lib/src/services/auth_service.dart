@@ -918,6 +918,41 @@ class AuthService {
       return null;
     }
   }
+
+  /// Fase 5 · D5.3: vuelve al contexto personal (independiente), sin
+  /// businessProfileId en el token. Se usa al salir de la esfera "Salón".
+  static Future<Map<String, dynamic>?> switchPersonalContext() async {
+    try {
+      final baseUrl = await getBaseUrl();
+      final authToken = await SecureStorageService().read('token');
+      if (authToken == null) return null;
+
+      final response = await http.post(
+        Uri.parse('$baseUrl/api/auth/context/personal'),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $authToken',
+        },
+        body: json.encode({}),
+      );
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final newToken = data['token'] as String?;
+        if (newToken != null) {
+          await SecureStorageService().write('token', newToken);
+          marcarSesion(true);
+        }
+        try {
+          await SecureStorageService().delete('activeBusinessProfileId');
+        } catch (_) {}
+        return data is Map<String, dynamic> ? data : null;
+      }
+      return null;
+    } catch (e) {
+      return null;
+    }
+  }
 }
 
 /// Código de invitación que trae la URL de arranque (`#/auth/register?ref=...`),

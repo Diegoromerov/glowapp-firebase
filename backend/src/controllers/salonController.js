@@ -85,6 +85,42 @@ exports.getMySalon = async (req, res) => {
 };
 
 // ==========================================
+// 🏢 MIS SALONES (esfera "Salón" de la app prestador — Fase 5 · D5)
+// Salones donde la persona es miembro activo sin ser el dueño (rol ≠ OWNER).
+// ==========================================
+exports.getMySalons = async (req, res) => {
+  try {
+    const userId = req.user && req.user.id;
+    if (!userId) return res.status(401).json({ success: false, error: 'No autenticado.' });
+    const result = await tenantRouting.runAsSystem({ pool }, (client) => client.query(
+      `SELECT s.id AS salon_id, s.nombre_salon, m.role, m.sub_rol, m.business_profile_id
+         FROM memberships m
+         JOIN business_profiles bp ON bp.id = m.business_profile_id
+         JOIN salones s ON s.business_profile_id = bp.id
+        WHERE m.user_id = $1
+          AND m.status = 'ACTIVE'
+          AND UPPER(COALESCE(m.role, '')) <> 'OWNER'
+          AND s.id_dueno IS DISTINCT FROM $1
+        ORDER BY s.nombre_salon ASC`,
+      [userId]
+    ));
+    res.json({
+      success: true,
+      salones: result.rows.map((row) => ({
+        salon_id: Number(row.salon_id),
+        nombre_salon: row.nombre_salon,
+        role: row.role,
+        sub_rol: row.sub_rol,
+        business_profile_id: row.business_profile_id,
+      })),
+    });
+  } catch (error) {
+    console.error('❌ ERROR GET MY SALONS:', error.message);
+    res.status(500).json({ success: false, error: 'Error al obtener tus salones' });
+  }
+};
+
+// ==========================================
 // 🏢 CREAR SALÓN DE BELLEZA (SaaS Owner Onboarding)
 // ==========================================
 exports.createSalon = async (req, res) => {
