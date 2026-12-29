@@ -1201,7 +1201,7 @@ function crearSalonBookingController(deps = {}) {
         }
         const upd = await client.query(
           `UPDATE bookings
-              SET estado = 'CANCELADA', cancelado_por = 'PRESTADOR', cancelado_at = NOW(), updated_at = NOW()
+              SET estado = 'CANCELADA', cancelado_por = 'PRESTADOR', cancelado_at = NOW()
             WHERE id = $1 AND salon_id = $2
               AND estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO', 'COMPLETADA', 'COMPLETED')
             RETURNING id, estado, cancelado_at`,
@@ -1269,7 +1269,7 @@ function crearSalonBookingController(deps = {}) {
         }
         const upd = await client.query(
           `UPDATE bookings
-              SET estado = 'NO_ASISTIO', updated_at = NOW()
+              SET estado = 'NO_ASISTIO'
             WHERE id = $1 AND salon_id = $2
               AND estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO', 'COMPLETADA', 'COMPLETED')
             RETURNING id, estado, payment_status`,
@@ -1379,8 +1379,7 @@ function crearSalonBookingController(deps = {}) {
             `UPDATE bookings
                 SET payment_status = 'refunded',
                     devuelto_en = COALESCE(devuelto_en, NOW()),
-                    devuelto_por = COALESCE(devuelto_por, $3),
-                    updated_at = NOW()
+                    devuelto_por = COALESCE(devuelto_por, $3)
               WHERE id = $1 AND salon_id = $2
               RETURNING id, payment_status, devuelto_en`,
             [bookingId, salonId, req.user.id]

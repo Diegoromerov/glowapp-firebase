@@ -99,8 +99,7 @@ async function repararCitasSinCaja(client, { dryRun = true, salonId = null } = {
     await client.query(
       `UPDATE bookings
           SET estado = 'COMPLETADA',
-              completed_at = COALESCE(completed_at, scheduled_at, NOW()),
-              updated_at = NOW()
+              completed_at = COALESCE(completed_at, scheduled_at, NOW())
         WHERE id = $1 AND salon_id = $2`,
       [bookingId, cita.salon_id]
     );
