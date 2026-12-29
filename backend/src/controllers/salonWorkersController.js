@@ -342,19 +342,26 @@ function crearSalonWorkersController(deps = {}) {
           // Si el periodo ya fue liquidado (pago PAGADA), devolver las cifras
           // reales de esa liquidación; si no, los movimientos quedan excluidos
           // del cálculo de "por liquidar" y todo saldría en 0.
+          // Liquidaciones del periodo: puede haber varias si hubo complementos
+          // (servicios cobrados después del cierre). Se suman todas.
           const liqRes = await client.query(
-            `SELECT p.id, p.monto_bruto, p.comision_porcentaje, p.monto_comision,
-                    p.monto_adelantos, p.monto_neto,
+            `SELECT COUNT(*)::int AS liquidaciones,
+                    COALESCE(SUM(p.monto_bruto), 0)::numeric AS monto_bruto,
+                    (ARRAY_AGG(p.comision_porcentaje ORDER BY p.pagado_en DESC, p.id DESC))[1] AS comision_porcentaje,
+                    COALESCE(SUM(p.monto_comision), 0)::numeric AS monto_comision,
+                    COALESCE(SUM(p.monto_adelantos), 0)::numeric AS monto_adelantos,
+                    COALESCE(SUM(p.monto_neto), 0)::numeric AS monto_neto,
                     (SELECT COUNT(*)::int FROM salon_worker_payout_items i
-                      WHERE i.payout_id = p.id) AS servicios
+                      WHERE i.payout_id IN (SELECT id FROM salon_worker_payouts
+                                             WHERE salon_id = $1 AND worker_id = $2 AND estado = 'PAGADA'
+                                               AND periodo_desde = $3::date AND periodo_hasta = $4::date)) AS servicios
                FROM salon_worker_payouts p
               WHERE p.salon_id = $1 AND p.worker_id = $2 AND p.estado = 'PAGADA'
-                AND p.periodo_desde = $3::date AND p.periodo_hasta = $4::date
-              ORDER BY p.pagado_en DESC
-              LIMIT 1`,
+                AND p.periodo_desde = $3::date AND p.periodo_hasta = $4::date`,
             [salonId, workerId, rango.desde, rango.hasta]
           );
-          const liq = liqRes.rows[0] || null;
+          const liqRow = liqRes.rows[0] || null;
+          const liq = liqRow && Number(liqRow.liquidaciones || 0) > 0 ? liqRow : null;
 
           const brutoRes = await client.query(SQL_BRUTO, [salonId, workerId, rango.inicio, rango.fin]);
           const advRes = await client.query(
@@ -371,6 +378,14 @@ function crearSalonWorkersController(deps = {}) {
           let servicios = Number(brutoRes.rows[0]?.n || 0);
           let bruto = money(brutoRes.rows[0]?.bruto);
           const adelantosPendientes = money(advRes.rows[0]?.total);
+          // Pendientes reales del periodo (servicios cobrados aún sin liquidar,
+          // incluso si el periodo ya tuvo una liquidación cerrada → complemento).
+          const pctPendiente = row.comision_porcentaje === null ? 100 : Number(row.comision_porcentaje);
+          const pendientesServicios = Number(brutoRes.rows[0]?.n || 0);
+          const pendientesBruto = money(brutoRes.rows[0]?.bruto);
+          const pendientesComision = money((pendientesBruto * pctPendiente) / 100);
+          const pendientesAdelantos = money(Math.min(adelantosPendientes, pendientesComision));
+          const pendientesNeto = money(pendientesComision - pendientesAdelantos);
           let comision = money((bruto * pct) / 100);
           let aplicables = money(Math.min(adelantosPendientes, comision));
           let neto = money(comision - aplicables);
@@ -390,6 +405,7 @@ function crearSalonWorkersController(deps = {}) {
           // pendientes o una liquidación del periodo). Así el dueño que también
           // presta servicios aparece aunque no haya activado 'recibe pagos'.
           const tieneActividad = yaLiquidado || bruto > 0 || servicios > 0
+            || pendientesServicios > 0
             || adelantosPendientes > 0 || aplicables > 0;
           if (!esTrabajadorEfectivo(row) && !tieneActividad) continue;
 
@@ -406,6 +422,14 @@ function crearSalonWorkersController(deps = {}) {
             adelantos_aplicables: aplicables,
             neto,
             ya_liquidado: yaLiquidado,
+            pendientes: {
+              servicios: pendientesServicios,
+              bruto: pendientesBruto,
+              comision: pendientesComision,
+              adelantos_aplicables: pendientesAdelantos,
+              neto: pendientesNeto,
+            },
+            tiene_pendientes: pendientesServicios > 0,
           });
         }
 
@@ -418,6 +442,15 @@ function crearSalonWorkersController(deps = {}) {
           }),
           { bruto: 0, comision: 0, adelantos: 0, neto: 0 }
         );
+        const totalesPendientes = workers.reduce(
+          (acc, w) => ({
+            servicios: acc.servicios + Number(w.pendientes?.servicios || 0),
+            bruto: money(acc.bruto + Number(w.pendientes?.bruto || 0)),
+            comision: money(acc.comision + Number(w.pendientes?.comision || 0)),
+            neto: money(acc.neto + Number(w.pendientes?.neto || 0)),
+          }),
+          { servicios: 0, bruto: 0, comision: 0, neto: 0 }
+        );
 
         return {
           status: 200,
@@ -426,6 +459,7 @@ function crearSalonWorkersController(deps = {}) {
             periodo: { tipo: rango.tipo, desde: rango.desde, hasta: rango.hasta },
             workers,
             totales,
+            totales_pendientes: totalesPendientes,
           },
         };
       });
@@ -474,15 +508,16 @@ function crearSalonWorkersController(deps = {}) {
           rango = { ...p, ...rangoTimestamps(p.desde, p.hasta) };
         }
 
-        const yaRes = await client.query(
-          `SELECT id FROM salon_worker_payouts
+        // El periodo puede liquidarse en varios pagos: si ya hubo cierre y
+        // después entraron servicios cobrados, se permite un complemento con
+        // los movimientos aún sin liquidar.
+        const prevRes = await client.query(
+          `SELECT COUNT(*)::int AS n FROM salon_worker_payouts
             WHERE salon_id = $1 AND worker_id = $2 AND estado = 'PAGADA'
-              AND periodo_desde = $3::date AND periodo_hasta = $4::date LIMIT 1`,
+              AND periodo_desde = $3::date AND periodo_hasta = $4::date`,
           [salonId, workerId, rango.desde, rango.hasta]
         );
-        if (yaRes.rows.length) {
-          return { status: 409, body: { success: false, code: 'ALREADY_SETTLED', error: 'Este periodo ya fue liquidado para el trabajador.' } };
-        }
+        const pagosPrevios = Number(prevRes.rows[0]?.n || 0);
 
         const movRes = await client.query(
           `SELECT m.id, m.monto
@@ -542,9 +577,32 @@ function crearSalonWorkersController(deps = {}) {
         const voucher = nuevoVoucher('LP', salonId);
         const idempotencyKey = body.idempotency_key
           ? String(body.idempotency_key).trim().slice(0, 100)
-          : `payout-${salonId}-${workerId}-${rango.desde}-${rango.hasta}`;
+          : (pagosPrevios === 0
+            ? `payout-${salonId}-${workerId}-${rango.desde}-${rango.hasta}`
+            : `payout-${salonId}-${workerId}-${rango.desde}-${rango.hasta}-m${movRes.rows[0].id}`);
+        const yaMismo = await client.query(
+          `SELECT id, voucher_ref, pagado_en FROM salon_worker_payouts
+            WHERE salon_id = $1 AND worker_id = $2 AND idempotency_key = $3 LIMIT 1`,
+          [salonId, workerId, idempotencyKey]
+        );
+        if (yaMismo.rows.length) {
+          return {
+            status: 200,
+            body: {
+              success: true,
+              idempotente: true,
+              payout: {
+                id: yaMismo.rows[0].id,
+                voucher_ref: yaMismo.rows[0].voucher_ref,
+                pagado_en: yaMismo.rows[0].pagado_en,
+              },
+            },
+          };
+        }
 
-        const descripcionCaja = `Pago a trabajador liquidación ${voucher} (${rango.desde} a ${rango.hasta})`;
+        const descripcionCaja = pagosPrevios > 0
+          ? `Complemento liquidación ${voucher} (${rango.desde} a ${rango.hasta})`
+          : `Pago a trabajador liquidación ${voucher} (${rango.desde} a ${rango.hasta})`;
 
         const payoutRes = await client.query(
           `INSERT INTO salon_worker_payouts
@@ -617,6 +675,7 @@ function crearSalonWorkersController(deps = {}) {
               monto_comision: comision,
               monto_adelantos: totalAdelantos,
               monto_neto: neto,
+              complemento: pagosPrevios > 0,
               concepto_caja: concepto,
               metodo_pago: metodoPago,
               servicios: movRes.rows.length,

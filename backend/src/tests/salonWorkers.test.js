@@ -57,9 +57,10 @@ function clientMock(opts = {}) {
       }
       if (/FROM salon_worker_payouts p WHERE p\.salon_id = \$1 AND p\.worker_id = \$2 AND p\.estado = 'PAGADA'/.test(limpio)) {
         return { rows: opts.liquidado ? [{
+          liquidaciones: 1,
           id: 99, monto_bruto: '560000.00', comision_porcentaje: '60.00',
           monto_comision: '336000.00', monto_adelantos: '0.00', monto_neto: '336000.00', servicios: 2,
-        }] : [] };
+        }] : [{ liquidaciones: 0, servicios: 0 }] };
       }
       if (/^SELECT COUNT\(\*\)::int AS n, COALESCE\(SUM\(m\.monto\), 0\)::numeric AS bruto/.test(limpio)) {
         return { rows: [{ n: opts.serviciosPeriodo ?? 2, bruto: opts.brutoPeriodo || '560000.00' }] };
@@ -68,8 +69,8 @@ function clientMock(opts = {}) {
         return { rows: [{ total: '0' }] };
       }
       if (/pg_advisory_xact_lock/.test(limpio)) return { rows: [] };
-      if (/FROM salon_worker_payouts WHERE salon_id = \$1 AND worker_id = \$2 AND estado = 'PAGADA'/.test(limpio)) {
-        return { rows: opts.yaLiquidado ? [{ id: 1 }] : [] };
+      if (/SELECT COUNT\(\*\)::int AS n FROM salon_worker_payouts\s+WHERE salon_id = \$1 AND worker_id = \$2 AND estado = 'PAGADA'/.test(limpio)) {
+        return { rows: [{ n: opts.yaLiquidado ? 1 : 0 }] };
       }
       if (/^SELECT m\.id, m\.monto FROM caja_movimientos m/.test(limpio)) {
         return { rows: opts.movimientos || [
@@ -192,13 +193,35 @@ describe('POST /api/salon/:id/workers/:workerId/payouts', () => {
     expect(insertCaja.params[4]).toBe(40000);
   });
 
-  test('rechaza si el periodo ya fue liquidado', async () => {
+  test('periodo ya liquidado con servicios nuevos → permite complemento por los pendientes (sin ALREADY_SETTLED)', async () => {
+    const client = clientMock({
+      yaLiquidado: true,
+      movimientos: [{ id: 'mov-9', monto: '36000.00' }],
+      adelantos: [],
+    });
     const res = resMock();
-    await ctl(clientMock({ yaLiquidado: true })).createPayout(
-      reqMock({ body: { periodo_desde: '2026-12-01', periodo_hasta: '2026-12-15' } }), res
+    await ctl(client).createPayout(
+      reqMock({ body: { periodo_desde: '2026-12-16', periodo_hasta: '2026-12-31' } }), res
+    );
+    expect(res.statusCode).toBe(201);
+    expect(res.body.payout).toMatchObject({
+      complemento: true,
+      monto_bruto: 36000,
+      monto_comision: 14400,
+      monto_neto: 14400,
+    });
+    const insertPayout = client.llamadas.find((c) => c.sql.startsWith('INSERT INTO salon_worker_payouts'));
+    expect(insertPayout.params[15]).toContain('Complemento');
+    expect(insertPayout.params[16]).toBe('payout-21-7-2026-12-16-2026-12-31-mmov-9');
+  });
+
+  test('rechaza si no hay servicios por liquidar (aunque el periodo ya esté liquidado)', async () => {
+    const res = resMock();
+    await ctl(clientMock({ yaLiquidado: true, movimientos: [] })).createPayout(
+      reqMock({ body: { periodo_desde: '2026-12-16', periodo_hasta: '2026-12-31' } }), res
     );
     expect(res.statusCode).toBe(409);
-    expect(res.body.code).toBe('ALREADY_SETTLED');
+    expect(res.body.code).toBe('NO_SERVICES');
   });
 
   test('rechaza si no hay servicios por liquidar', async () => {
@@ -327,5 +350,26 @@ describe('GET /api/salon/:id/workers/liquidaciones', () => {
     expect(res.body.workers[0]).toMatchObject({
       nombre: 'Adrian Romero', bruto: 560000, comision: 560000, neto: 560000, ya_liquidado: false,
     });
+  });
+
+  test('periodo YA liquidado pero con servicios cobrados después: muestra snapshot + pendientes', async () => {
+    const res = resMock();
+    await ctl(clientMock({
+      liquidado: true,
+      serviciosPeriodo: 7,
+      brutoPeriodo: '379000.00',
+      miembros: [
+        { user_id: 64, nombre: 'Sonia Herrera', role: 'MEMBER', sub_rol: 'EMPLEADO', comision_porcentaje: '60.00', recibe_pagos: true },
+      ],
+    })).getLiquidaciones(
+      reqMock({ query: { desde: '2026-12-16', hasta: '2026-12-31' } }), res
+    );
+    expect(res.statusCode).toBe(200);
+    expect(res.body.workers[0]).toMatchObject({
+      servicios: 2, bruto: 560000, comision: 336000, neto: 336000, ya_liquidado: true,
+      tiene_pendientes: true,
+      pendientes: { servicios: 7, bruto: 379000, comision: 227400, neto: 227400 },
+    });
+    expect(res.body.totales_pendientes).toMatchObject({ servicios: 7, bruto: 379000, comision: 227400, neto: 227400 });
   });
 });

@@ -559,6 +559,44 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
                 ),
               ),
             ],
+            // Servicios cobrados después del cierre del periodo: se muestran
+            // como pendientes y se liquidan con un complemento (D-liquidez).
+            if (worker.yaLiquidado && worker.tienePendientes && worker.pendientesServicios > 0) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF7E6),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFF1D9A6)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Pendiente por liquidar (servicios cobrados después del cierre)',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF8A6A2F))),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(child: _buildMiniStat('Servicios pend.', worker.pendientesServicios.toString())),
+                        Expanded(child: _buildMiniStat('Bruto pend.', '\$${worker.pendientesBruto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP')),
+                        Expanded(child: _buildMiniStat('Neto pend.', '\$${worker.pendientesNeto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP', isHighlight: true)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: isLoading ? null : () => _showPayoutDialog(context, ref, businessProfileId, worker, complemento: true),
+                        icon: const Icon(Icons.payments_rounded),
+                        label: const Text('Liquidar pendientes (complemento)'),
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC5A052), foregroundColor: const Color(0xFF1F1A15)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -683,7 +721,9 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
     );
   }
 
-  Future<void> _showPayoutDialog(BuildContext context, WidgetRef ref, String businessProfileId, SalonWorkerLiquidacion worker) async {
+  Future<void> _showPayoutDialog(BuildContext context, WidgetRef ref, String businessProfileId, SalonWorkerLiquidacion worker, {bool complemento = false}) async {
+    final netoMostrar = complemento ? worker.pendientesNeto : worker.neto;
+    final periodoActual = ref.read(salonLiquidacionesProvider).response?.periodo;
     final metodoCtrl = TextEditingController(text: 'EFECTIVO');
     final metodos = ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'NEQUI', 'DAVIPLATA', 'OTRO'];
     String selectedMetodo = 'EFECTIVO';
@@ -691,11 +731,15 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setState) => AlertDialog(
-        title: Text('Pagar liquidación a ${worker.nombre}'),
+        title: Text(complemento ? 'Pagar complemento a ${worker.nombre}' : 'Pagar liquidación a ${worker.nombre}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Neto a pagar: \$${worker.neto.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFC5A052))),
+            if (complemento) ...[
+              Text('Servicios cobrados después del cierre: ${worker.pendientesServicios}', style: const TextStyle(fontSize: 12.5, color: Color(0xFF8C7E74))),
+              const SizedBox(height: 8),
+            ],
+            Text('Neto a pagar: \$${netoMostrar.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} COP', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFC5A052))),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
               value: selectedMetodo,
@@ -715,8 +759,10 @@ class _TeamManagementScreenState extends ConsumerState<TeamManagementScreen>
                   salonId: businessProfileId,
                   workerId: worker.userId,
                   metodoPago: selectedMetodo,
+                  periodoDesde: periodoActual?.desde,
+                  periodoHasta: periodoActual?.hasta,
                 );
-                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Liquidación pagada a ${worker.nombre}')));
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(complemento ? 'Complemento pagado a ${worker.nombre}' : 'Liquidación pagada a ${worker.nombre}')));
               } catch (e) {
                 if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: ${mensajeHumano(e)}')));
               }

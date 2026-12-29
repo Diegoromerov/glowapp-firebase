@@ -1481,6 +1481,14 @@ class SalonWorkerLiquidacion {
   final double neto;
   final bool yaLiquidado;
 
+  // Pendientes reales del periodo (servicios cobrados aún sin liquidar, aunque
+  // el periodo ya tenga una liquidación cerrada → complemento).
+  final int pendientesServicios;
+  final double pendientesBruto;
+  final double pendientesComision;
+  final double pendientesNeto;
+  final bool tienePendientes;
+
   const SalonWorkerLiquidacion({
     required this.userId,
     required this.nombre,
@@ -1494,9 +1502,17 @@ class SalonWorkerLiquidacion {
     required this.adelantosAplicables,
     required this.neto,
     required this.yaLiquidado,
+    this.pendientesServicios = 0,
+    this.pendientesBruto = 0,
+    this.pendientesComision = 0,
+    this.pendientesNeto = 0,
+    this.tienePendientes = false,
   });
 
   factory SalonWorkerLiquidacion.fromJson(Map<String, dynamic> json) {
+    final pend = (json['pendientes'] is Map)
+        ? Map<String, dynamic>.from(json['pendientes'] as Map)
+        : const <String, dynamic>{};
     return SalonWorkerLiquidacion(
       userId: (json['user_id'] as num? ?? 0).toInt(),
       nombre: json['nombre'] as String? ?? 'Trabajador',
@@ -1510,6 +1526,11 @@ class SalonWorkerLiquidacion {
       adelantosAplicables: (json['adelantos_aplicables'] as num? ?? 0).toDouble(),
       neto: (json['neto'] as num? ?? 0).toDouble(),
       yaLiquidado: json['ya_liquidado'] as bool? ?? false,
+      pendientesServicios: (pend['servicios'] as num? ?? 0).toInt(),
+      pendientesBruto: (pend['bruto'] as num? ?? 0).toDouble(),
+      pendientesComision: (pend['comision'] as num? ?? 0).toDouble(),
+      pendientesNeto: (pend['neto'] as num? ?? 0).toDouble(),
+      tienePendientes: json['tiene_pendientes'] as bool? ?? false,
     );
   }
 }
