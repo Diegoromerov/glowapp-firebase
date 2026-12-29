@@ -202,6 +202,8 @@ const MIGRACIONES_BASE_NUEVA = [
   '240_salon_worker_horarios.sql',
   // Fase 3: solicitudes de adelanto con aprobación.
   '241_salon_worker_advance_requests.sql',
+  // Invitaciones a correos sin cuenta previa (user_id NULL + reclamo por correo).
+  '242_saas_invitation_by_email.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -405,6 +407,8 @@ const MIGRACIONES_ARRANQUE = [
   '240_salon_worker_horarios.sql',
   // Fase 3: solicitudes de adelanto con aprobación.
   '241_salon_worker_advance_requests.sql',
+  // Invitaciones a correos sin cuenta previa (user_id NULL + reclamo por correo).
+  '242_saas_invitation_by_email.sql',
 ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {

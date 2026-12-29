@@ -5,6 +5,8 @@ import 'package:glow_core/services/auth_service.dart';
 import 'package:glow_core/design/components/s4_text_field.dart';
 import 'package:glow_core/core/theme/tokens.dart';
 import 'package:glow_core/l10n/app_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'accept_invitation_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -24,6 +26,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _isLoading = false;
   bool _obscurePassword = true;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _prefillPendingInvitation();
+  }
+
+  /// Si viene de una invitación, deja el correo invitado listo en el campo.
+  Future<void> _prefillPendingInvitation() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final email = prefs.getString(pendingInvitationEmailKey) ?? '';
+      if (mounted && email.isNotEmpty && _emailCtrl.text.isEmpty) {
+        setState(() => _emailCtrl.text = email);
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -64,6 +83,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
         if (!mounted) return;
 
         if (loginResult != null) {
+          // Invitación pendiente: tras crear la cuenta, vuelve a aceptarla.
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            final pendingInvite = prefs.getString(pendingInvitationTokenKey);
+            if (pendingInvite != null &&
+                pendingInvite.isNotEmpty &&
+                mounted) {
+              navigator.pushReplacementNamed('/auth/accept-invitation',
+                  arguments: pendingInvite);
+              return;
+            }
+          } catch (_) {}
           final bool onboardingCompleto =
               loginResult['user']['onboarding_completo'] ?? false;
           final String? role = loginResult['user']['role'];

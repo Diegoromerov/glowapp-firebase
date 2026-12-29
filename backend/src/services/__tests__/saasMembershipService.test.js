@@ -395,4 +395,76 @@ describe('saasMembershipService invitation audit', () => {
     expect(client.release).toHaveBeenCalled();
   });
 
+  test('invita a un correo que aún no tiene cuenta (user_id NULL, sin bloquear al dueño)', async () => {
+    const calls = [];
+    const client = {
+      query: jest.fn(async (sql, params = []) => {
+        calls.push({ sql, params });
+        if (sql.includes('SELECT saas_plan FROM business_profiles')) return { rows: [{ saas_plan: 'BASIC' }] };
+        if (sql.includes('app_saas_find_user_by_email')) return { rows: [] };
+        if (sql.includes('SELECT * FROM memberships WHERE business_profile_id')) return { rows: [] };
+        if (sql.includes('COUNT(*)::int AS count')) return { rows: [{ count: 1 }] };
+        if (sql.includes('INSERT INTO memberships')) {
+          return { rows: [{ id: 'invite-nueva', business_profile_id: 'salon-1', user_id: null, role: 'MEMBER', status: 'PENDING', invite_expires_at: new Date(Date.now() + 86400000) }] };
+        }
+        return { rows: [] };
+      }),
+      release: jest.fn(),
+    };
+    pool.connect.mockResolvedValue(client);
+
+    const result = await saasMembershipService.invite({
+      tenantId: 'salon-1', tenantName: 'Salón de prueba', actorId: 7,
+      email: 'nueva.trabajadora@example.com', role: 'MEMBER',
+    });
+
+    expect(result).toMatchObject({ email: 'nueva.trabajadora@example.com', role: 'MEMBER' });
+    const insert = calls.find(({ sql }) => sql.includes('INSERT INTO memberships'));
+    expect(insert).toBeTruthy();
+    expect(insert.params[2]).toBeNull();
+    expect(insert.params[3]).toBe('nueva.trabajadora@example.com');
+    expect(client.query).toHaveBeenCalledWith('COMMIT');
+  });
+
+  test('acepta una invitación con user_id NULL reclamándola con el correo de la sesión', async () => {
+    const calls = [];
+    const token = 'c'.repeat(32);
+    const client = {
+      query: jest.fn(async (sql, params = []) => {
+        calls.push({ sql, params });
+        if (sql.includes('SELECT business_profile_id FROM memberships')) {
+          return { rows: [{ business_profile_id: 'salon-21' }] };
+        }
+        if (sql.includes('SELECT m.*, bp.saas_plan, bp.provider_id AS tenant_owner_id FROM memberships m')) {
+          return { rows: [{
+            id: 'invite-claim', business_profile_id: 'salon-21', user_id: null,
+            invite_email: 'nueva@example.com', role: 'MEMBER', sub_rol: 'EMPLEADO',
+            status: 'PENDING', saas_plan: 'FREE_TRIAL',
+            invite_expires_at: new Date(Date.now() + 86400000),
+          }] };
+        }
+        if (sql.includes('COUNT(*)::int AS count')) return { rows: [{ count: 0 }] };
+        if (sql.includes('UPDATE memberships SET user_id')) {
+          return { rows: [{ id: 'invite-claim', business_profile_id: 'salon-21', user_id: 201, status: 'ACTIVE', role: 'MEMBER', sub_rol: 'EMPLEADO' }] };
+        }
+        return { rows: [] };
+      }),
+      release: jest.fn(),
+    };
+    pool.connect.mockResolvedValue(client);
+
+    const accepted = await saasMembershipService.accept({
+      token,
+      user: { id: 201, email: 'Nueva@Example.com' },
+    });
+
+    expect(accepted).toMatchObject({ business_profile_id: 'salon-21', user_id: 201, status: 'ACTIVE' });
+    const lookup = calls.find(({ sql }) => sql.includes('SELECT business_profile_id FROM memberships'));
+    expect(lookup.sql).toContain('user_id IS NULL');
+    expect(lookup.params[3]).toBe('nueva@example.com');
+    const update = calls.find(({ sql }) => sql.includes('UPDATE memberships SET user_id'));
+    expect(update.params[0]).toBe(201);
+    expect(client.query).toHaveBeenCalledWith('COMMIT');
+  });
+
 });

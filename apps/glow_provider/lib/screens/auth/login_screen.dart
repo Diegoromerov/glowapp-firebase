@@ -11,6 +11,8 @@ import 'package:glow_core/design/components/s4_text_field.dart';
 import 'package:glow_core/core/theme/tokens.dart';
 import 'package:glow_core/widgets/invitation_code_entry.dart';
 import 'package:glow_core/glow_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'accept_invitation_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -48,6 +50,23 @@ class _LoginScreenState extends State<LoginScreen> {
         );
 
   @override
+  void initState() {
+    super.initState();
+    _prefillPendingInvitation();
+  }
+
+  /// Si viene de una invitación, deja el correo invitado listo en el campo.
+  Future<void> _prefillPendingInvitation() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final email = prefs.getString(pendingInvitationEmailKey) ?? '';
+      if (mounted && email.isNotEmpty && _emailCtrl.text.isEmpty) {
+        setState(() => _emailCtrl.text = email);
+      }
+    } catch (_) {}
+  }
+
+  @override
   void dispose() {
     _emailCtrl.dispose();
     _passCtrl.dispose();
@@ -66,6 +85,17 @@ class _LoginScreenState extends State<LoginScreen> {
       final result =
           await AuthService.login(_emailCtrl.text.trim(), _passCtrl.text);
       if (result != null && mounted) {
+        // Si había una invitación pendiente, vuelve a la pantalla de
+        // aceptación (token guardado por AcceptInvitationScreen).
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final pendingInvite = prefs.getString(pendingInvitationTokenKey);
+          if (pendingInvite != null && pendingInvite.isNotEmpty && mounted) {
+            Navigator.pushReplacementNamed(context, '/auth/accept-invitation',
+                arguments: pendingInvite);
+            return;
+          }
+        } catch (_) {}
         if (result['requires_context_selection'] == true && result['available_contexts'] != null) {
           Navigator.pushReplacementNamed(context, '/auth/context-selection',
             arguments: result['available_contexts'],

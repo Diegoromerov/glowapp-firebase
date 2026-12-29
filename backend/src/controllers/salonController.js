@@ -170,6 +170,27 @@ exports.getMyNotifications = async (req, res) => {
 };
 
 // ==========================================
+// 🪪 VISTA PÚBLICA DE INVITACIÓN (Fase 5 — sin sesión)
+// Con el token del enlace se muestra salón, rol y correo invitado antes de
+// pedir iniciar sesión o crear cuenta. No expone otros datos del salón.
+// ==========================================
+exports.getInvitationPreview = async (req, res) => {
+  try {
+    const token = req.params && req.params.token;
+    const preview = await saasMembershipService.previewInvitation(token);
+    res.json({ success: true, ...preview });
+  } catch (error) {
+    if (error && error.status && error.status < 500) {
+      return res.status(error.status).json({
+        success: false, valid: false, status: 'invalid', error: error.message,
+      });
+    }
+    console.error('❌ ERROR INVITATION PREVIEW:', error.message);
+    res.status(500).json({ success: false, error: 'No se pudo revisar la invitación' });
+  }
+};
+
+// ==========================================
 // 🏢 CREAR SALÓN DE BELLEZA (SaaS Owner Onboarding)
 // ==========================================
 exports.createSalon = async (req, res) => {
@@ -448,12 +469,16 @@ exports.acceptInvitation = async (req, res) => {
       const { withBusinessProfileContext } = require('../services/salonMembership');
       const salonRows = await withBusinessProfileContext(pool, accepted.business_profile_id, userId, async (client) => {
         const { rows } = await client.query(
-          'SELECT id FROM salones WHERE business_profile_id = $1 ORDER BY id LIMIT 1', [accepted.business_profile_id]
+          'SELECT id, nombre_salon FROM salones WHERE business_profile_id = $1 ORDER BY id LIMIT 1', [accepted.business_profile_id]
         );
         return rows;
       });
-      return res.json({ success: true, message: 'Invitación aceptada correctamente.',
-        salon_id: salonRows[0]?.id ?? null, sub_rol: accepted.sub_rol || accepted.role });
+      const subRolAceptado = accepted.sub_rol || accepted.role;
+      const subRolLabel = (typeof saasMembershipService.roleLabel === 'function'
+        && saasMembershipService.roleLabel(accepted.role, subRolAceptado)) || subRolAceptado;
+      return res.json({ success: true, message: `Te uniste como ${subRolLabel}.`,
+        salon_id: salonRows[0]?.id ?? null, salon_nombre: salonRows[0]?.nombre_salon ?? null,
+        sub_rol: subRolAceptado, sub_rol_label: subRolLabel });
     } catch (membershipError) {
       // Aún se aceptan invitaciones emitidas antes de la Fase 3, almacenadas en salon_invitaciones.
       if (membershipError.status !== 404) throw membershipError;

@@ -285,7 +285,10 @@ exports.login = async (req, res) => {
       }
     } else if (user.rol === 'PRESTADOR' && !user.onboarding_completo) {
       const providerCheck = await pool.query(
-        `SELECT id FROM perfiles_prestador WHERE id = $1`,
+        `SELECT 1 FROM perfiles_prestador WHERE id = $1
+         UNION ALL
+         SELECT 1 FROM memberships WHERE user_id = $1 AND status = 'ACTIVE'
+         LIMIT 1`,
         [user.id]
       );
       if (providerCheck.rows.length > 0) {

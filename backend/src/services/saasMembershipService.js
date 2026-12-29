@@ -27,6 +27,33 @@ function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+const ROLE_LABELS = Object.freeze({
+  OWNER: 'Dueño', ADMIN: 'Administrador', MANAGER: 'Recepción',
+  MEMBER: 'Empleado', VIEWER: 'Solo lectura',
+});
+const SUB_ROL_LABELS = Object.freeze({
+  'DUEÑO': 'Dueño', ADMINISTRADOR: 'Administrador', RECEPCIONISTA: 'Recepción',
+  EMPLEADO: 'Empleado', PRESTADOR_INDEPENDIENTE: 'Prestador independiente',
+});
+
+/** Nombre legible en español del rol/sub-rol (correos y respuestas de invitación). */
+function roleLabel(role, subRol) {
+  const s = String(subRol || '').trim().toUpperCase();
+  if (s && SUB_ROL_LABELS[s]) return SUB_ROL_LABELS[s];
+  const r = String(role || '').trim().toUpperCase();
+  return ROLE_LABELS[r] || 'Miembro del equipo';
+}
+
+function maskEmail(email) {
+  const raw = String(email || '').trim();
+  const at = raw.indexOf('@');
+  if (at <= 0) return raw;
+  const local = raw.slice(0, at);
+  const domain = raw.slice(at);
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}${'*'.repeat(Math.max(1, local.length - visible.length))}${domain}`;
+}
+
 async function setMembershipContext(client, tenantId, actorId) {
   await client.query("SELECT set_config('app.user_id', $1, true)", [String(actorId)]);
   if (tenantId !== null && tenantId !== undefined && tenantId !== '') {
@@ -96,11 +123,12 @@ async function sendInvitation({ email, token, tenantName, role }) {
   }
   const link = inviteUrl(token);
   const safeName = String(tenantName || 'tu salón').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const html = `<div style="font-family:Arial,sans-serif;color:#251f1a;max-width:560px;margin:auto"><h2>Invitación al equipo de GlowApp</h2><p>Te invitaron a unirte a <strong>${safeName}</strong> con el rol <strong>${role}</strong>.</p><p>La invitación vence en ${TOKEN_TTL_DAYS} días y solo puede aceptarse desde la cuenta asociada a este correo.</p><p><a href="${link}" style="display:inline-block;background:#c5a052;color:#201a15;padding:12px 20px;border-radius:8px;text-decoration:none">Revisar invitación</a></p><p>Si no esperabas este correo, puedes ignorarlo.</p></div>`;
+  const label = roleLabel(role);
+  const html = `<div style="font-family:Arial,sans-serif;color:#251f1a;max-width:560px;margin:auto"><h2>Invitación al equipo de GlowApp</h2><p>Te invitaron a unirte a <strong>${safeName}</strong> como <strong>${label}</strong>.</p><p>La invitación vence en ${TOKEN_TTL_DAYS} días. Para aceptarla entra con la cuenta de este correo; si aún no tienes cuenta GlowApp, créala con este mismo correo (botón «Crear cuenta» en el enlace).</p><p><a href="${link}" style="display:inline-block;background:#c5a052;color:#201a15;padding:12px 20px;border-radius:8px;text-decoration:none">Aceptar invitación</a></p><p>Si no esperabas este correo, puedes ignorarlo.</p></div>`;
   return emailService.sendEmail({
     to: email,
     subject: `Invitación para unirte a ${tenantName || 'un salón'} en GlowApp`,
-    data: { html, text: `Te invitaron a ${tenantName || 'un salón'} como ${role}. Acepta la invitación aquí: ${link}` }
+    data: { html, text: `Te invitaron a ${tenantName || 'un salón'} como ${label}. Acepta la invitación aquí: ${link}` }
   });
 }
 
@@ -153,12 +181,10 @@ async function invite({ tenantId, tenantName, actorId, email, role, subRole }) {
     requireTeamManagement(currentPlan, 'El plan actual no permite enviar invitaciones al equipo.');
     await expireInvitations(client, tenantId, actorId);
     const { rows: userRows } = await client.query('SELECT user_id AS id, email FROM app_saas_find_user_by_email($1)', [normalizedEmail]);
+    // La invitación también puede ir a un correo que aún no tiene cuenta
+    // GlowApp: la membresía queda PENDING con user_id NULL y se reclama al
+    // aceptarla con la sesión del correo invitado (migración 242).
     const userId = userRows[0]?.id || null;
-    if (!userId) {
-      const error = new Error('La persona debe crear su cuenta GlowApp antes de recibir una invitación.');
-      error.status = 404;
-      throw error;
-    }
     const { rows: existingRows } = await client.query(
       `SELECT * FROM memberships WHERE business_profile_id = $1 AND
         (($2::integer IS NOT NULL AND user_id = $2) OR lower(invite_email) = $3)
@@ -228,11 +254,12 @@ async function accept({ token, user }) {
   try {
     await client.query('BEGIN');
     await setMembershipContext(client, null, user.id);
+    const userEmail = String((user && user.email) || '').trim().toLowerCase();
     const { rows: lookupRows } = await client.query(
       `SELECT business_profile_id FROM memberships
         WHERE (invite_token_hash = $1 OR invite_token = $2) AND status IN ('PENDING','INVITED')
-          AND user_id = $3 LIMIT 1`,
-      [hashToken(token), token, user.id]
+          AND (user_id = $3 OR (user_id IS NULL AND lower(invite_email) = $4)) LIMIT 1`,
+      [hashToken(token), token, user.id, userEmail]
     );
     const tenantId = lookupRows[0]?.business_profile_id;
     if (!tenantId) { const error = new Error('La invitación no existe o ya fue aceptada'); error.status = 404; throw error; }
@@ -291,6 +318,11 @@ async function accept({ token, user }) {
            invite_token = NULL, invite_token_hash = NULL, invite_expires_at = NULL, updated_at = NOW()
         WHERE id = $3 RETURNING *`, [user.id, currentEmail, membership.id]
     );
+    if (!updated.rows.length) {
+      const error = new Error('No se pudo activar la invitación. Inicia sesión con el correo invitado e inténtalo de nuevo.');
+      error.status = 403;
+      throw error;
+    }
     await audit(client, { tenantId: membership.business_profile_id, membershipId: membership.id, actorId: user.id,
       event: 'INVITATION_ACCEPTED', previousRole: membership.role, newRole: membership.role,
       previousStatus: membership.status, newStatus: 'ACTIVE' });
@@ -569,4 +601,45 @@ async function resend({ tenantId, memberId, actorId, tenantName }) {
   catch (error) { console.error('[saasMembershipService] resend email failed:', error.message); return { emailSent: false }; }
 }
 
-module.exports = { VALID_ROLES, list, invite, accept, acceptLegacySalonInvitation, changeRole, setStatus, resend };
+/**
+ * Vista previa pública de una invitación (sin sesión): permite que la pantalla
+ * de aceptación muestre el salón, el rol y el correo invitado antes de pedir
+ * iniciar sesión o crear cuenta. Solo conoce el token (capacidad no adivinable).
+ */
+async function previewInvitation(rawToken) {
+  const token = String(rawToken || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(token)) {
+    const error = new Error('Código de invitación inválido'); error.status = 400; throw error;
+  }
+  const result = await tenantRouting.runAsSystem({ pool }, (client) => client.query(
+    `SELECT m.status, m.role, m.sub_rol, m.invite_email, m.invite_expires_at,
+            COALESCE(s.nombre_salon, bp.business_name, 'tu salón') AS salon_nombre
+       FROM memberships m
+       LEFT JOIN business_profiles bp ON bp.id = m.business_profile_id
+       LEFT JOIN LATERAL (
+         SELECT nombre_salon FROM salones
+          WHERE business_profile_id = m.business_profile_id ORDER BY id LIMIT 1
+       ) s ON TRUE
+      WHERE m.invite_token_hash = $1 AND m.status IN ('PENDING','INVITED')
+      LIMIT 1`,
+    [hashToken(token)]
+  ));
+  const row = result.rows[0];
+  if (!row) return { valid: false, status: 'not_found' };
+  if (row.invite_expires_at && new Date(row.invite_expires_at) <= new Date()) {
+    return { valid: false, status: 'expired' };
+  }
+  return {
+    valid: true,
+    status: 'pending',
+    salon_nombre: row.salon_nombre,
+    role: row.role,
+    sub_rol: row.sub_rol || null,
+    role_label: roleLabel(row.role, row.sub_rol),
+    invited_email: row.invite_email ? String(row.invite_email).trim().toLowerCase() : null,
+    invited_email_masked: maskEmail(row.invite_email),
+    expires_at: row.invite_expires_at,
+  };
+}
+
+module.exports = { VALID_ROLES, list, invite, accept, acceptLegacySalonInvitation, changeRole, setStatus, resend, previewInvitation, roleLabel };

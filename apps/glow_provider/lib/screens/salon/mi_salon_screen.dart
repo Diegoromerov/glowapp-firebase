@@ -44,6 +44,29 @@ String _errorLegible(Object e) {
   return t.startsWith('Exception: ') ? t.substring('Exception: '.length) : t;
 }
 
+String _rolLegible(String rol) {
+  switch (rol.trim().toUpperCase()) {
+    case 'EMPLEADO':
+    case 'MEMBER':
+      return 'Empleado';
+    case 'ADMINISTRADOR':
+    case 'ADMIN':
+      return 'Administrador';
+    case 'RECEPCIONISTA':
+    case 'MANAGER':
+      return 'Recepción';
+    case 'DUEÑO':
+    case 'OWNER':
+      return 'Dueño';
+    case 'VIEWER':
+      return 'Solo lectura';
+    case 'PRESTADOR_INDEPENDIENTE':
+      return 'Prestador independiente';
+    default:
+      return rol.trim().isEmpty ? 'Miembro del equipo' : rol;
+  }
+}
+
 class MiSalonScreen extends StatefulWidget {
   final int salonId;
   final String nombreSalon;
@@ -378,7 +401,7 @@ class _MiSalonScreenState extends State<MiSalonScreen> {
               children: [
                 Text(widget.nombreSalon,
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                Text('Tu rol: ${widget.rol}',
+                Text('Tu rol: ${_rolLegible(widget.rol)}',
                     style: const TextStyle(color: Color(0xFF7A6E67))),
               ],
             ),

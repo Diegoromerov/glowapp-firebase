@@ -815,11 +815,37 @@ class AuthService {
     return null;
   }
 
+  /// Vista previa pública de una invitación (sin sesión): salón, rol y correo
+  /// invitado. Devuelve `null` si no hay red; el backend responde 200 con
+  /// `valid:false` para invitaciones vencidas, usadas o inexistentes.
+  static Future<Map<String, dynamic>?> previewInvitation(String tokenParam) async {
+    try {
+      final baseUrl = await getBaseUrl();
+      final response = await http
+          .get(
+            Uri.parse('$baseUrl/api/salon/invitation/$tokenParam'),
+            headers: _jsonHeaders,
+          )
+          .timeout(const Duration(seconds: 20));
+      final body = json.decode(response.body);
+      if (body is Map<String, dynamic>) return body;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<Map<String, dynamic>?> acceptSalonInvitation(
       String tokenParam) async {
     final baseUrl = await getBaseUrl();
     final token = await getToken();
-    if (token == null) return null;
+    if (token == null || token.isEmpty) {
+      return {
+        'success': false,
+        'code': 'NO_SESSION',
+        'error': 'Inicia sesión con el correo invitado para aceptar la invitación.',
+      };
+    }
     final response = await http.post(
       Uri.parse('$baseUrl/api/salon/accept-invitation'),
       headers: {
