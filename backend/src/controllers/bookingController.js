@@ -39,6 +39,7 @@ const { reserveDirectBookingQuota } = require('../services/saasDirectBookingQuot
 const { getMonthPeriod } = require('../config/saasCatalog');
 const { getColombiaDayRange, getColombiaSchedule, intersectColombiaSchedules, isWithinColombiaSchedule } = require('../utils/bookingCalendar');
 const { diaScheduleDesdeHorario } = require('../utils/salonSchedule');
+const salonNotifications = require('../services/salonNotificationsService');
 const { getActiveBookingSalonId, canManageBooking } = require('../utils/bookingAccess');
 const { isSaasDirectBookingAudience, bookingOriginForAudience } = require('../utils/bookingOrigin');
 const { ACTIONS } = require('../services/authorizationService');
@@ -1567,6 +1568,37 @@ exports.cancelBooking = async (req, res) => {
     });
 
     console.log(`❌ Cita ${bookingId} cancelada por el cliente ${clientId}`);
+
+    // Fase 4 · D10.2: aviso de la cancelación iniciada por la clienta desde su
+    // app — a la prestadora, al dueño/admin del salón y constancia a la clienta.
+    // Best-effort: un fallo de aviso nunca cambia la respuesta de cancelación.
+    try {
+      let info = null;
+      try {
+        const infoRows = await sequelize.query(
+          `SELECT s.name AS service_name, uc.email AS client_email
+             FROM bookings b
+             LEFT JOIN services s ON s.id = b.service_id
+             LEFT JOIN usuarios uc ON uc.id = b.client_id
+            WHERE b.id = :bookingId
+            LIMIT 1`,
+          { replacements: { bookingId: booking.id }, type: sequelize.QueryTypes.SELECT }
+        );
+        info = (infoRows && infoRows[0]) || null;
+      } catch (_) { /* sin datos extra: se avisa igual */ }
+      await salonNotifications.notificarCancelacionCita({
+        salonId: booking.salon_id || null,
+        businessProfileId: booking.business_profile_id || null,
+        providerId: booking.provider_id,
+        clientId: booking.client_id,
+        clientEmail: info && info.client_email,
+        servicio: (info && info.service_name) || 'Servicio',
+        scheduledAt: booking.scheduled_at,
+        canceladaPor: 'la clienta',
+        actorId: null, // la clienta también recibe su constancia (D10.2)
+        bookingId: booking.id,
+      });
+    } catch (_) { /* aviso best-effort */ }
 
     res.json({
       success: true,

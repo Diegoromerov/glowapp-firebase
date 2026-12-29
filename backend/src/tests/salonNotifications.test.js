@@ -191,6 +191,48 @@ describe('notificarCancelacionCita', () => {
   });
 });
 
+describe('destinatariosAdministracion: dueño + OWNER/ADMIN activos', () => {
+  test('dueño y admins activos del negocio', async () => {
+    const client = clienteFalso({ admins: [{ uid: 10 }, { uid: 11 }] });
+    const { svc } = servicio({ client });
+    const admins = await svc.destinatariosAdministracion(client, { salonId: 21, businessProfileId: 'bp-1' });
+    expect(admins).toEqual([10, 11]);
+    const q = client.llamadas[0];
+    expect(q.sql).toContain("m.role IN ('OWNER', 'ADMIN')");
+    expect(q.params).toEqual([21, 'bp-1']);
+  });
+});
+
+describe('cableado en los controladores', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const leer = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+
+  test('cancelBooking (cancelación iniciada por la clienta) llama a notificarCancelacionCita antes de responder', () => {
+    const src = leer('controllers/bookingController.js');
+    const inicio = src.indexOf('exports.cancelBooking =');
+    expect(inicio).toBeGreaterThan(-1);
+    const fin = src.indexOf('message: isHomeDelivery', inicio);
+    const notif = src.indexOf('salonNotifications.notificarCancelacionCita', inicio);
+    expect(fin).toBeGreaterThan(inicio);
+    expect(notif).toBeGreaterThan(inicio);
+    expect(notif).toBeLessThan(fin);
+    expect(src).toContain("canceladaPor: 'la clienta'");
+  });
+
+  test('adelantos y horario disparan sus avisos', () => {
+    const adv = leer('controllers/salonAdvanceRequestsController.js');
+    expect(adv.match(/notificarAdelanto\(/g) || []).toHaveLength(3);
+    expect(adv).toContain("evento: 'solicitado'");
+    expect(adv).toContain("evento: 'retirado'");
+    expect(adv).toContain("evento: result.body.request.estado === 'APROBADO' ? 'aprobado' : 'rechazado'");
+    const sched = leer('controllers/salonScheduleController.js');
+    expect(sched).toContain('notificarHorarioCambiado(');
+    const bookings = leer('controllers/salonBookingController.js');
+    expect(bookings).toContain('notificarCancelacionCita(');
+  });
+});
+
 describe('canales y preferencias (best-effort)', () => {
   test('sin proveedor de correo configurado: no envía email y lo marca skipped; el push sí sale', async () => {
     const { svc, sendEmail, sendPush } = servicio({ env: {} });
