@@ -613,9 +613,8 @@ async function previewInvitation(rawToken) {
   }
   const result = await tenantRouting.runAsSystem({ pool }, (client) => client.query(
     `SELECT m.status, m.role, m.sub_rol, m.invite_email, m.invite_expires_at,
-            COALESCE(s.nombre_salon, bp.business_name, 'tu salón') AS salon_nombre
+            COALESCE(s.nombre_salon, 'tu salón') AS salon_nombre
        FROM memberships m
-       LEFT JOIN business_profiles bp ON bp.id = m.business_profile_id
        LEFT JOIN LATERAL (
          SELECT nombre_salon FROM salones
           WHERE business_profile_id = m.business_profile_id ORDER BY id LIMIT 1

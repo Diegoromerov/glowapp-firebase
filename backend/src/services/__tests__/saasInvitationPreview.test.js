@@ -38,6 +38,9 @@ describe('previewInvitation', () => {
     });
     expect(seen[0].params[0]).toHaveLength(64); // sha256 del token
     expect(seen[0].sql).toContain("status IN ('PENDING','INVITED')");
+    // business_profiles no tiene columna business_name (producción): la vista
+    // previa no debe volver a referenciarla (provocaba 500).
+    expect(seen[0].sql).not.toContain('business_name');
   });
 
   test('invitación vencida → valid false, status expired', async () => {
