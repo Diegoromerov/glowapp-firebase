@@ -195,6 +195,11 @@ const MIGRACIONES_BASE_NUEVA = [
   '235_saas_billing_rls_business_profile.sql',
   '236_salon_name_history.sql',
   '237_app_usuario_email_verificado.sql',
+  // Contextos de salón (Fase 1 y 2): devolución en caja, horario_atencion
+  // obligatorio y horario por salón de la trabajadora.
+  '238_salon_booking_cash_rules.sql',
+  '239_salon_horario_atencion_obligatorio.sql',
+  '240_salon_worker_horarios.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -391,6 +396,11 @@ const MIGRACIONES_ARRANQUE = [
   '235_saas_billing_rls_business_profile.sql',
   '236_salon_name_history.sql',
   '237_app_usuario_email_verificado.sql',
+  // Contextos de salón (Fase 1 y 2): devolución en caja, horario_atencion
+  // obligatorio y horario por salón de la trabajadora.
+  '238_salon_booking_cash_rules.sql',
+  '239_salon_horario_atencion_obligatorio.sql',
+  '240_salon_worker_horarios.sql',
 ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {
