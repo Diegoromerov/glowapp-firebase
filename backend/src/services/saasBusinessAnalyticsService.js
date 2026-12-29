@@ -83,7 +83,7 @@ async function getBusinessAnalytics({ tenantId, salonId = null, query = {}, now 
                 COUNT(*) FILTER (WHERE status IN ('CANCELADA', 'CANCELLED'))::int AS cancelled
            FROM primary_bookings`, params),
       client.query(
-        `SELECT COALESCE(SUM(CASE WHEN b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+        `SELECT COALESCE(SUM(CASE WHEN b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO')
                                   THEN COALESCE(s.duration_minutes, 60) ELSE 0 END), 0)::numeric AS reserved_minutes
            FROM bookings b
            LEFT JOIN services s ON s.id = b.service_id

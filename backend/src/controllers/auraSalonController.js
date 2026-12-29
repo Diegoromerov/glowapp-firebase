@@ -799,7 +799,7 @@ async function responderClientes(client, salonId) {
        JOIN usuarios uc ON uc.id = b.client_id
       WHERE b.salon_id = $1
         AND b.scheduled_at >= NOW() - INTERVAL '180 days'
-        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO')
         AND COALESCE(uc.email, '') NOT LIKE 'mostrador+salon%@glowapp.local'
       GROUP BY uc.id, uc.nombre
       ORDER BY citas DESC, ultima DESC`,
@@ -1024,7 +1024,7 @@ function crearAuraSalonController(deps = {}) {
          LEFT JOIN usuarios up ON up.id = b.provider_id
         WHERE b.salon_id = $1
           AND b.scheduled_at >= $2 AND b.scheduled_at <= $3
-          AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+          AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO')
           ${filtroProfesional}
         ORDER BY b.scheduled_at ASC`,
       params

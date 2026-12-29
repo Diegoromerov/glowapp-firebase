@@ -285,7 +285,7 @@ exports.getProviders = async (req, res) => {
                FROM bookings b
                LEFT JOIN services s ON s.id = b.service_id
               WHERE b.provider_id = ANY($1::int[])
-                AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+                AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO')
                 AND b.scheduled_at >= $2 AND b.scheduled_at < $3`,
             [idsIndividuales, rangoDiaBogota.start, rangoDiaBogota.endExclusive]
           ),
@@ -725,7 +725,7 @@ exports.getProviderSlots = async (req, res) => {
       WHERE b.provider_id = $1 
         AND b.scheduled_at >= $2
         AND b.scheduled_at < $3
-        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED');
+        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO');
     `;
     const bookingsRes = await runAsSystem({ pool }, (client) => client.query(bookingsQuery, [providerId, bookingDay.start, bookingDay.endExclusive]));
     const activeBookings = bookingsRes.rows.map(row => {

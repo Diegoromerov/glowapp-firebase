@@ -281,7 +281,7 @@ async function procesarRespuestaBoton({
   const cita = b && b.rows && b.rows[0];
   const vigente =
     cita &&
-    !['CANCELADA', 'CANCELLED', 'COMPLETADA', 'NO_SHOW'].includes(cita.estado) &&
+    !['CANCELADA', 'CANCELLED', 'COMPLETADA', 'NO_SHOW', 'NO_ASISTIO'].includes(cita.estado) &&
     new Date(cita.scheduled_at).getTime() > Date.now();
 
   let resultado = { accion, aplicada: false, bookingId };
@@ -295,7 +295,7 @@ async function procesarRespuestaBoton({
       `UPDATE bookings
           SET estado = 'CONFIRMADA', updated_at = NOW()
         WHERE id = $1 AND salon_id = $2
-          AND estado::text NOT IN ('CANCELADA', 'CANCELLED', 'COMPLETADA', 'NO_SHOW')
+          AND estado::text NOT IN ('CANCELADA', 'CANCELLED', 'COMPLETADA', 'NO_SHOW', 'NO_ASISTIO')
         RETURNING id`,
       [bookingId, salonId]
     );
@@ -308,7 +308,7 @@ async function procesarRespuestaBoton({
       `UPDATE bookings
           SET estado = 'CANCELADA', cancelado_por = 'CLIENTE', cancelado_at = NOW(), updated_at = NOW()
         WHERE id = $1 AND salon_id = $2
-          AND estado::text NOT IN ('CANCELADA', 'CANCELLED', 'COMPLETADA', 'NO_SHOW')
+          AND estado::text NOT IN ('CANCELADA', 'CANCELLED', 'COMPLETADA', 'NO_SHOW', 'NO_ASISTIO')
         RETURNING id`,
       [bookingId, salonId]
     );

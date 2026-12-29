@@ -373,6 +373,17 @@ exports.createBooking = async (req, res) => {
       }
     }
 
+    // D3.3 · T1.2 — Todo pago de salón es en efectivo en el salón (AT_SALON).
+    // Este endpoint (pasarela/Wompi) NO puede crear reservas con alcance de sede:
+    // las reservas de salón se crean por POST /api/bookings/salon.
+    if (salonId !== null) {
+      return res.status(400).json({
+        success: false,
+        code: 'BOOKING_SALON_PAY_AT_SALON_ONLY',
+        error: 'Las reservas de salón se pagan en efectivo en el salón. Usa el flujo de reserva de salón.',
+      });
+    }
+
     const totalServicesPrice = orderedServices.reduce((sum, s) => sum + parseFloat(s.price), 0);
     const totalDurationMinutes = orderedServices.reduce((sum, s) => sum + parseInt(s.duration_minutes), 0);
 
@@ -610,7 +621,7 @@ exports.createBooking = async (req, res) => {
           FROM bookings b
           LEFT JOIN services s ON s.id = b.service_id
          WHERE b.provider_id = :providerId
-           AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+           AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO')
            AND b.scheduled_at >= :dayStart
            AND b.scheduled_at < :dayEnd
       `, {
@@ -1365,8 +1376,11 @@ exports.cancelBooking = async (req, res) => {
     }
     const bookingIds = [...new Set([String(booking.id), ...rawLinkedIds])];
 
-    if (booking.estado === 'CANCELADA') {
+    if (booking.estado === 'CANCELADA' || booking.estado === 'CANCELLED') {
       return res.status(400).json({ error: 'La cita ya está cancelada' });
+    }
+    if (booking.estado === 'NO_ASISTIO') {
+      return res.status(400).json({ error: 'La cita está marcada como no asistió' });
     }
     if (booking.estado === 'COMPLETADA') {
       return res.status(400).json({ error: 'No se puede cancelar una cita que ya ha sido completada' });
@@ -1429,7 +1443,7 @@ exports.cancelBooking = async (req, res) => {
         String(row.salon_id || '') !== String(booking.salon_id || ''))) {
         throw Object.assign(new Error('La reserva tiene servicios vinculados inconsistentes.'), { code: 'BOOKING_GROUP_INVALID' });
       }
-      if (groupRows.some((row) => ['CANCELADA', 'COMPLETADA'].includes(row.estado))) {
+      if (groupRows.some((row) => ['CANCELADA', 'CANCELLED', 'NO_ASISTIO', 'COMPLETADA'].includes(row.estado))) {
         throw Object.assign(new Error('Uno de los servicios vinculados ya no se puede cancelar.'), { code: 'BOOKING_GROUP_STATE_CONFLICT' });
       }
       const wasPaid = booking.payment_status === 'paid';
@@ -1740,7 +1754,7 @@ exports.rescheduleBooking = async (req, res) => {
         `SELECT b.id, b.scheduled_at, COALESCE(s.duration_minutes, 60) AS duration_minutes
            FROM bookings b LEFT JOIN services s ON s.id = b.service_id
           WHERE b.provider_id = :providerId AND b.id <> ALL(ARRAY[:bookingIds]::uuid[])
-            AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+            AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO')
             AND b.scheduled_at >= :dayStart AND b.scheduled_at < :dayEnd`,
         { replacements: { providerId, bookingIds, dayStart: newBookingDay.start, dayEnd: newBookingDay.endExclusive }, type: sequelize.QueryTypes.SELECT, transaction }
       );
@@ -1867,7 +1881,7 @@ exports.cancelBookingByProvider = async (req, res) => {
       await client.query('ROLLBACK');
       return res.status(409).json({ code: 'BOOKING_GROUP_INVALID', error: 'No pudimos validar todos los servicios vinculados a esta reserva.' });
     }
-    const invalidGroupState = group.rows.find((row) => ['CANCELADA', 'COMPLETADA'].includes(row.estado));
+    const invalidGroupState = group.rows.find((row) => ['CANCELADA', 'CANCELLED', 'NO_ASISTIO', 'COMPLETADA'].includes(row.estado));
     if (invalidGroupState) {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: invalidGroupState.estado === 'CANCELADA' ? 'La cita ya está cancelada' : 'No se puede cancelar una cita completada' });
@@ -1877,7 +1891,7 @@ exports.cancelBookingByProvider = async (req, res) => {
       await client.query('ROLLBACK');
       return res.status(409).json({ code: 'BOOKING_GROUP_INVALID', error: 'No pudimos validar el servicio principal de esta reserva.' });
     }
-    const invalidState = group.rows.find((row) => ['CANCELADA', 'COMPLETADA'].includes(row.estado));
+    const invalidState = group.rows.find((row) => ['CANCELADA', 'CANCELLED', 'NO_ASISTIO', 'COMPLETADA'].includes(row.estado));
     if (invalidState) {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: invalidState.estado === 'CANCELADA' ? 'La cita ya está cancelada' : 'No se puede cancelar una cita completada' });
@@ -2547,6 +2561,9 @@ exports.createReview = async (req, res) => {
     const estadoActual = String(booking.estado || '').toUpperCase();
     if (estadoActual === 'CANCELADA' || estadoActual === 'CANCELLED') {
       return res.status(400).json({ error: 'Una cita cancelada no se puede calificar' });
+    }
+    if (estadoActual === 'NO_ASISTIO') {
+      return res.status(400).json({ error: 'Una cita marcada como no asistió no se puede calificar' });
     }
 
     const fechaCita = booking.scheduled_at ? new Date(booking.scheduled_at) : null;

@@ -159,7 +159,7 @@ async function contarCitas(client, salonId, rango, providerId = null) {
        FROM bookings b
       WHERE b.salon_id = $1
         AND b.scheduled_at >= $2 AND b.scheduled_at <= $3
-        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO')
         ${filtro}`,
     params
   );
@@ -361,7 +361,7 @@ async function obtenerAgenda(client, ctx, periodo = 'hoy', opts = {}) {
        LEFT JOIN usuarios up ON up.id = b.provider_id
       WHERE b.salon_id = $1
         AND b.scheduled_at >= $2 AND b.scheduled_at <= $3
-        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO')
         ${filtro}
       ORDER BY b.scheduled_at ASC
       LIMIT 100`,
@@ -417,7 +417,7 @@ async function obtenerClientes(client, ctx) {
        JOIN usuarios uc ON uc.id = b.client_id
       WHERE b.salon_id = $1
         AND b.scheduled_at >= NOW() - INTERVAL '180 days'
-        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+        AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO')
         AND COALESCE(uc.email, '') NOT LIKE 'mostrador+salon%@glowapp.local'
       GROUP BY uc.id, uc.nombre, uc.email
       ORDER BY citas DESC, ultima DESC`,

@@ -34,6 +34,25 @@ const { discriminarIva } = require('../utils/iva');
 const { bookingOriginForAudience } = require('../utils/bookingOrigin');
 const { nuevaConstancia } = require('./cajaController');
 
+// Estados que no bloquean la agenda (D11.2): CANCELADA, CANCELLED y NO_ASISTIO.
+const NO_BLOQUEAN_SQL = `'CANCELADA', 'CANCELLED', 'NO_ASISTIO'`;
+// Sub-roles que trabajan en el salón (no administran): solo operan sus citas.
+const SUB_ROLES_TRABAJADORA = ['EMPLEADO', 'PRESTADOR_INDEPENDIENTE'];
+// Sub-roles con administración/operación total del salón.
+const SUB_ROLES_ADMIN = ['DUEÑO', 'ADMINISTRADOR', 'RECEPCIONISTA'];
+
+function subRolDe(req) {
+  return String((req.salonMembership && req.salonMembership.sub_rol) || '').trim().toUpperCase();
+}
+
+function esTrabajadora(req) {
+  return SUB_ROLES_TRABAJADORA.includes(subRolDe(req));
+}
+
+function esAdminDeSalon(req) {
+  return SUB_ROLES_ADMIN.includes(subRolDe(req));
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const METODOS_CAJA = new Set(['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'NEQUI', 'DAVIPLATA', 'OTRO']);
 
@@ -384,6 +403,7 @@ function crearSalonBookingController(deps = {}) {
               AND b.scheduled_at = $4
               AND b.payment_mode = 'AT_SALON'
               AND b.estado <> 'CANCELADA'
+              AND b.estado <> 'NO_ASISTIO'
               AND COALESCE(b.productos_adicionales->>'is_primary', 'true') = 'true'
               AND b.created_at > now() - interval '2 minutes'
             LIMIT 1`,
@@ -399,7 +419,7 @@ function crearSalonBookingController(deps = {}) {
              FROM bookings b
              LEFT JOIN services s ON s.id = b.service_id
             WHERE b.provider_id = $1
-              AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+              AND b.estado::text NOT IN (${NO_BLOQUEAN_SQL})
               AND b.scheduled_at >= $2
               AND b.scheduled_at < $3`,
           [providerId, bookingDay.start, bookingDay.endExclusive]
@@ -538,14 +558,24 @@ function crearSalonBookingController(deps = {}) {
         if (!booking) {
           return { status: 404, body: { success: false, code: 'BOOKING_NOT_FOUND', error: 'Cita no encontrada en este salón.' } };
         }
+        // D7: una trabajadora (empleada/prestadora del salón) solo cobra sus propias citas.
+        if (esTrabajadora(req) && String(booking.provider_id) !== String(req.user.id)) {
+          return {
+            status: 403,
+            body: { success: false, code: 'BOOKING_NOT_OWN', error: 'Solo puedes cobrar las citas asignadas a ti.' },
+          };
+        }
         if (String(booking.payment_mode || 'GATEWAY') !== 'AT_SALON') {
           return {
             status: 409,
             body: { success: false, code: 'BOOKING_NOT_AT_SALON', error: 'Esta cita no se cobra en el salón.' },
           };
         }
-        if (booking.estado === 'CANCELADA') {
+        if (booking.estado === 'CANCELADA' || booking.estado === 'CANCELLED') {
           return { status: 409, body: { success: false, code: 'BOOKING_CANCELLED', error: 'La cita está cancelada.' } };
+        }
+        if (booking.estado === 'NO_ASISTIO') {
+          return { status: 409, body: { success: false, code: 'BOOKING_NO_SHOW', error: 'La cita está marcada como no asistió.' } };
         }
         if (booking.payment_status === 'paid') {
           return {
@@ -583,9 +613,11 @@ function crearSalonBookingController(deps = {}) {
 
         const upd = await client.query(
           `UPDATE bookings
-              SET payment_status = 'paid'
+              SET payment_status = 'paid',
+                  estado = 'COMPLETADA',
+                  completed_at = COALESCE(completed_at, NOW())
             WHERE id = $1 AND salon_id = $2 AND payment_status IS DISTINCT FROM 'paid'
-            RETURNING id`,
+            RETURNING id, estado, payment_status, completed_at`,
           [bookingId, salonId]
         );
         if (!upd.rows.length) {
@@ -626,6 +658,8 @@ function crearSalonBookingController(deps = {}) {
             success: true,
             booking_id: bookingId,
             payment_status: 'paid',
+            estado: 'COMPLETADA',
+            completed_at: upd.rows[0] ? upd.rows[0].completed_at : null,
             movimiento,
           },
         };
@@ -654,6 +688,14 @@ function crearSalonBookingController(deps = {}) {
       }
       if (!providerId) {
         return res.status(400).json({ success: false, code: 'BOOKING_PROVIDER_INVALID', error: 'provider_id inválido' });
+      }
+      // D7: una trabajadora solo registra citas en sitio para ella misma.
+      if (esTrabajadora(req) && String(providerId) !== String(req.user.id)) {
+        return res.status(403).json({
+          success: false,
+          code: 'BOOKING_WALKIN_SELF_ONLY',
+          error: 'Solo puedes registrar citas en sitio para ti.',
+        });
       }
       const rawIds = Array.isArray(body.service_ids)
         ? body.service_ids
@@ -822,7 +864,7 @@ function crearSalonBookingController(deps = {}) {
              FROM bookings b
              LEFT JOIN services s ON s.id = b.service_id
             WHERE b.provider_id = $1
-              AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED')
+              AND b.estado::text NOT IN (${NO_BLOQUEAN_SQL})
               AND b.scheduled_at >= $2
               AND b.scheduled_at < $3`,
           [providerId, new Date(newStart.getTime() - 24 * 3600 * 1000), newEnd]
@@ -902,10 +944,14 @@ function crearSalonBookingController(deps = {}) {
             const monto = Number(booking.valor_bruto);
             await client.query(
               `UPDATE bookings
-                  SET payment_status = 'paid'
+                  SET payment_status = 'paid',
+                      estado = 'COMPLETADA',
+                      completed_at = COALESCE(completed_at, NOW())
                 WHERE id = $1 AND salon_id = $2 AND payment_status IS DISTINCT FROM 'paid'`,
               [bookingId, salonId]
             );
+            booking.estado = 'COMPLETADA';
+            booking.payment_status = 'paid';
             const constancia = nuevaConstancia(salonId);
             const idempotencyKey = `booking-${bookingId}-pay-at-salon`;
             const descripcion = `Cita ${String(booking.service_name || '').trim() || 'Servicio'} marcada como pagada en el salón`;
@@ -1109,6 +1155,271 @@ function crearSalonBookingController(deps = {}) {
     }
   }
 
+  // ── D8 · D11 · Acciones sobre las citas propias del trabajador del salón ────
+  // Cancelar (solo si NO está cobrada): la estilista cancela su cita; el
+  // dueño/admin/recepción puede cancelar cualquiera por esta vía también.
+  async function cancelMySalonBooking(req, res) {
+    try {
+      const salonId = enteroPositivo(req.salonId ?? req.params.salonId);
+      const bookingId = String(req.params.bookingId ?? req.params.id ?? '').trim();
+      if (!salonId) return res.status(400).json({ success: false, error: 'salon_id inválido' });
+      if (!UUID_RE.test(bookingId)) return res.status(400).json({ success: false, error: 'Identificador de cita inválido' });
+
+      const result = await conSistema(async (client) => {
+        const bRes = await client.query(
+          `SELECT b.id, b.provider_id, b.estado, b.payment_mode, b.payment_status
+             FROM bookings b
+            WHERE b.id = $1 AND b.salon_id = $2`,
+          [bookingId, salonId]
+        );
+        const booking = bRes.rows[0];
+        if (!booking) {
+          return { status: 404, body: { success: false, code: 'BOOKING_NOT_FOUND', error: 'Cita no encontrada en este salón.' } };
+        }
+        if (!esAdminDeSalon(req) && String(booking.provider_id) !== String(req.user.id)) {
+          return { status: 403, body: { success: false, code: 'BOOKING_NOT_OWN', error: 'Solo puedes cancelar las citas asignadas a ti.' } };
+        }
+        const estado = String(booking.estado || '').toUpperCase();
+        if (estado === 'CANCELADA' || estado === 'CANCELLED') {
+          return { status: 200, body: { success: true, booking_id: bookingId, estado: 'CANCELADA', ya_cancelada: true } };
+        }
+        if (estado === 'NO_ASISTIO') {
+          return { status: 409, body: { success: false, code: 'BOOKING_NO_SHOW', error: 'La cita está marcada como no asistió.' } };
+        }
+        if (estado === 'COMPLETADA' || estado === 'COMPLETED') {
+          return { status: 409, body: { success: false, code: 'BOOKING_ALREADY_COMPLETED', error: 'La cita ya fue completada y no se puede cancelar.' } };
+        }
+        if (String(booking.payment_status || '') === 'paid') {
+          return {
+            status: 409,
+            body: {
+              success: false,
+              code: 'BOOKING_ALREADY_PAID',
+              error: 'La cita ya está cobrada. Pide a administración que la cancele y registre la devolución del efectivo.',
+            },
+          };
+        }
+        const upd = await client.query(
+          `UPDATE bookings
+              SET estado = 'CANCELADA', cancelado_por = 'PRESTADOR', cancelado_at = NOW(), updated_at = NOW()
+            WHERE id = $1 AND salon_id = $2
+              AND estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO', 'COMPLETADA', 'COMPLETED')
+            RETURNING id, estado, cancelado_at`,
+          [bookingId, salonId]
+        );
+        if (!upd.rows.length) {
+          return { status: 200, body: { success: true, booking_id: bookingId, estado: 'CANCELADA', ya_cancelada: true } };
+        }
+        return {
+          status: 200,
+          body: { success: true, booking_id: bookingId, estado: 'CANCELADA', cancelado_at: upd.rows[0].cancelado_at },
+        };
+      });
+
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR cancelMySalonBooking:', error.message);
+      return res.status(500).json({ success: false, error: 'No se pudo cancelar la cita.' });
+    }
+  }
+
+  // Marcar “no asistió”: libera el bloque de tiempo (NO_ASISTIO no bloquea) y
+  // avisa si la cita está pagada (requiere decisión de devolución en caja).
+  async function markSalonBookingNoShow(req, res) {
+    try {
+      const salonId = enteroPositivo(req.salonId ?? req.params.salonId);
+      const bookingId = String(req.params.bookingId ?? req.params.id ?? '').trim();
+      if (!salonId) return res.status(400).json({ success: false, error: 'salon_id inválido' });
+      if (!UUID_RE.test(bookingId)) return res.status(400).json({ success: false, error: 'Identificador de cita inválido' });
+
+      const result = await conSistema(async (client) => {
+        const bRes = await client.query(
+          `SELECT b.id, b.provider_id, b.estado, b.payment_status, b.scheduled_at,
+                  (b.scheduled_at <= NOW()) AS ya_empezo
+             FROM bookings b
+            WHERE b.id = $1 AND b.salon_id = $2`,
+          [bookingId, salonId]
+        );
+        const booking = bRes.rows[0];
+        if (!booking) {
+          return { status: 404, body: { success: false, code: 'BOOKING_NOT_FOUND', error: 'Cita no encontrada en este salón.' } };
+        }
+        if (!esAdminDeSalon(req) && String(booking.provider_id) !== String(req.user.id)) {
+          return { status: 403, body: { success: false, code: 'BOOKING_NOT_OWN', error: 'Solo puedes marcar como no asistió las citas asignadas a ti.' } };
+        }
+        const estado = String(booking.estado || '').toUpperCase();
+        const pagada = String(booking.payment_status || '') === 'paid';
+        if (estado === 'NO_ASISTIO') {
+          return {
+            status: 200,
+            body: { success: true, booking_id: bookingId, estado: 'NO_ASISTIO', ya_marcada: true, pagada, requiere_devolucion: pagada },
+          };
+        }
+        if (estado === 'CANCELADA' || estado === 'CANCELLED') {
+          return { status: 409, body: { success: false, code: 'BOOKING_CANCELLED', error: 'La cita está cancelada.' } };
+        }
+        if (estado === 'COMPLETADA' || estado === 'COMPLETED') {
+          return { status: 409, body: { success: false, code: 'BOOKING_ALREADY_COMPLETED', error: 'La cita ya está completada.' } };
+        }
+        if (!booking.ya_empezo) {
+          return {
+            status: 409,
+            body: { success: false, code: 'BOOKING_NOT_STARTED', error: 'Solo puedes marcarla como no asistió cuando ya pasó la hora de la cita.' },
+          };
+        }
+        const upd = await client.query(
+          `UPDATE bookings
+              SET estado = 'NO_ASISTIO', updated_at = NOW()
+            WHERE id = $1 AND salon_id = $2
+              AND estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO', 'COMPLETADA', 'COMPLETED')
+            RETURNING id, estado, payment_status`,
+          [bookingId, salonId]
+        );
+        const pagadaAhora = upd.rows[0] ? String(upd.rows[0].payment_status || '') === 'paid' : pagada;
+        return {
+          status: 200,
+          body: {
+            success: true,
+            booking_id: bookingId,
+            estado: 'NO_ASISTIO',
+            pagada: pagadaAhora,
+            requiere_devolucion: pagadaAhora,
+            puede_devolver: esAdminDeSalon(req),
+          },
+        };
+      });
+
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR markSalonBookingNoShow:', error.message);
+      return res.status(500).json({ success: false, error: 'No se pudo marcar la cita como no asistió.' });
+    }
+  }
+
+  // Devolución en caja (D11.3 · D12): SIEMPRE el 100% de lo cobrado en caja por
+  // esa cita. Registra GASTO/DEVOLUCION enlazado al booking (idempotente) y
+  // marca la cita como payment_status='refunded'. Solo dueño/admin/recepción.
+  async function refundSalonBooking(req, res) {
+    try {
+      const salonId = enteroPositivo(req.salonId ?? req.params.salonId);
+      const bookingId = String(req.params.bookingId ?? req.params.id ?? '').trim();
+      if (!salonId) return res.status(400).json({ success: false, error: 'salon_id inválido' });
+      if (!UUID_RE.test(bookingId)) return res.status(400).json({ success: false, error: 'Identificador de cita inválido' });
+
+      const result = await conSistema(async (client) => {
+        const bRes = await client.query(
+          `SELECT b.id, b.provider_id, b.payment_mode, b.payment_status, b.estado,
+                  s.name AS service_name
+             FROM bookings b
+             LEFT JOIN services s ON s.id = b.service_id
+            WHERE b.id = $1 AND b.salon_id = $2`,
+          [bookingId, salonId]
+        );
+        const booking = bRes.rows[0];
+        if (!booking) {
+          return { status: 404, body: { success: false, code: 'BOOKING_NOT_FOUND', error: 'Cita no encontrada en este salón.' } };
+        }
+        if (String(booking.payment_mode || '') !== 'AT_SALON') {
+          return { status: 409, body: { success: false, code: 'BOOKING_NOT_AT_SALON', error: 'Esta cita no se cobra en el salón.' } };
+        }
+        if (String(booking.payment_status || '') === 'refunded') {
+          return { status: 200, body: { success: true, booking_id: bookingId, payment_status: 'refunded', ya_devuelta: true } };
+        }
+        if (String(booking.payment_status || '') !== 'paid') {
+          return { status: 409, body: { success: false, code: 'BOOKING_NOT_PAID', error: 'Solo se puede devolver el dinero de una cita cobrada.' } };
+        }
+
+        const ingresoRes = await client.query(
+          `SELECT id, tenant_id, monto, metodo_pago, constancia_ref
+             FROM caja_movimientos
+            WHERE booking_id = $1 AND salon_id = $2
+              AND tipo = 'INGRESO' AND concepto = 'SERVICIO'
+            ORDER BY fecha_movimiento ASC
+            LIMIT 1`,
+          [bookingId, salonId]
+        );
+        const ingreso = ingresoRes.rows[0];
+        if (!ingreso) {
+          return {
+            status: 409,
+            body: {
+              success: false,
+              code: 'BOOKING_PAYMENT_WITHOUT_CAJA',
+              error: 'La cita figura pagada pero no tiene ingreso registrado en Caja; corrige la caja antes de devolver.',
+            },
+          };
+        }
+
+        const monto = Number(ingreso.monto);
+        const idempotencyKey = `booking-${bookingId}-refund`;
+        const descripcion = `Devolución total de la cita ${String(booking.service_name || '').trim() || 'Servicio'} (cobro en el salón)`;
+        const requestHash = crypto
+          .createHash('sha256')
+          .update(JSON.stringify({ booking_id: bookingId, salon_id: salonId, monto, tipo: 'DEVOLUCION' }))
+          .digest('hex');
+
+        try {
+          const mov = await client.query(
+            `INSERT INTO caja_movimientos
+               (tenant_id, salon_id, tipo, concepto, descripcion, monto, metodo_pago,
+                persona_id, booking_id, constancia_ref, registrado_por, fecha_movimiento,
+                idempotency_key, request_hash)
+             VALUES ($1, $2, 'GASTO', 'DEVOLUCION', $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11)
+             ON CONFLICT (tenant_id, salon_id, idempotency_key)
+               WHERE idempotency_key IS NOT NULL DO NOTHING
+             RETURNING id, tipo, concepto, monto, metodo_pago, constancia_ref, fecha_movimiento`,
+            [
+              ingreso.tenant_id, salonId, descripcion, monto, ingreso.metodo_pago || 'EFECTIVO',
+              booking.provider_id || null, bookingId, nuevaConstancia(salonId), req.user.id,
+              idempotencyKey, requestHash,
+            ]
+          );
+
+          const upd = await client.query(
+            `UPDATE bookings
+                SET payment_status = 'refunded',
+                    devuelto_en = COALESCE(devuelto_en, NOW()),
+                    devuelto_por = COALESCE(devuelto_por, $3),
+                    updated_at = NOW()
+              WHERE id = $1 AND salon_id = $2
+              RETURNING id, payment_status, devuelto_en`,
+            [bookingId, salonId, req.user.id]
+          );
+
+          const movimiento = mov.rows[0] ? { ...mov.rows[0], monto: Number(mov.rows[0].monto) } : null;
+          return {
+            status: 200,
+            body: {
+              success: true,
+              booking_id: bookingId,
+              payment_status: 'refunded',
+              monto,
+              devuelto_en: upd.rows[0] ? upd.rows[0].devuelto_en : null,
+              movimiento,
+            },
+          };
+        } catch (err) {
+          if (err && (err.code === '23514' || err.code === '42703')) {
+            return {
+              status: 500,
+              body: {
+                success: false,
+                code: 'REFUND_SCHEMA_PENDING',
+                error: 'Falta aplicar la migración de devoluciones en Caja (concepto DEVOLUCION).',
+              },
+            };
+          }
+          throw err;
+        }
+      });
+
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR refundSalonBooking:', error.message);
+      return res.status(500).json({ success: false, error: 'No se pudo registrar la devolución en caja.' });
+    }
+  }
+
   return {
     listSalonProfessionals,
     createSalonBooking,
@@ -1116,6 +1427,9 @@ function crearSalonBookingController(deps = {}) {
     createWalkInBooking,
     getServiceProfessionals,
     putProfessionalServices,
+    cancelMySalonBooking,
+    markSalonBookingNoShow,
+    refundSalonBooking,
   };
 }
 

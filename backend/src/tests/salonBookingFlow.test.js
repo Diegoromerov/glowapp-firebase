@@ -288,7 +288,7 @@ describe('PATCH /api/salon/:salonId/bookings/:bookingId/pay-at-salon', () => {
     const client = clienteFalso([
       [/FROM bookings b LEFT JOIN services s ON s\.id = b\.service_id WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [citaBase] }],
       [/SELECT bp\.tenant_id FROM salones s JOIN business_profiles bp/, { rows: [{ tenant_id: 'tenant-1' }] }],
-      [/UPDATE bookings SET payment_status = 'paid'/, { rows: [{ id: BOOKING_ID }] }],
+      [/UPDATE bookings SET payment_status = 'paid', estado = 'COMPLETADA'/, { rows: [{ id: BOOKING_ID, estado: 'COMPLETADA', payment_status: 'paid', completed_at: new Date() }] }],
       [/INSERT INTO caja_movimientos/, { rows: [{
         id: 'mov-1', tipo: 'INGRESO', concepto: 'SERVICIO', monto: '50000.00',
         metodo_pago: 'EFECTIVO', constancia_ref: 'CJ-17-20261216-AB12', fecha_movimiento: new Date(),
@@ -298,8 +298,13 @@ describe('PATCH /api/salon/:salonId/bookings/:bookingId/pay-at-salon', () => {
     await controlador(client).payBookingAtSalon(metodo(), res);
 
     expect(res.statusCode).toBe(200);
-    expect(res.body).toMatchObject({ success: true, booking_id: BOOKING_ID, payment_status: 'paid' });
+    expect(res.body).toMatchObject({ success: true, booking_id: BOOKING_ID, payment_status: 'paid', estado: 'COMPLETADA' });
     expect(res.body.movimiento).toMatchObject({ tipo: 'INGRESO', concepto: 'SERVICIO', monto: 50000, metodo_pago: 'EFECTIVO' });
+
+    const upd = client.llamadas.find((c) => c.sql.startsWith('UPDATE bookings'));
+    expect(upd).toBeTruthy();
+    expect(upd.sql).toContain("estado = 'COMPLETADA'");
+    expect(upd.sql).toContain('completed_at = COALESCE(completed_at, NOW())');
 
     const insert = client.llamadas.find((c) => c.sql.startsWith('INSERT INTO caja_movimientos'));
     expect(insert).toBeTruthy();

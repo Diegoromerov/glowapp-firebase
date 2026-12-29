@@ -110,6 +110,14 @@ const ROLES_CAJA_REGISTRO = [
   SUB_ROLES.RECEPCIONISTA,
 ];
 
+// D7: cobrar/completar citas en el salón también lo hace la trabajadora, pero
+// el controlador le limita la acción a sus propias citas (BOOKING_NOT_OWN).
+const ROLES_CAJA_REGISTRO_Y_TRABAJADORA = [
+  ...ROLES_CAJA_REGISTRO,
+  SUB_ROLES.EMPLEADO,
+  SUB_ROLES.PRESTADOR_INDEPENDIENTE,
+];
+
 router.get(
   '/:salonId/caja/resumen',
   authMiddleware,
@@ -148,7 +156,7 @@ router.get(
 router.patch(
   '/:salonId/bookings/:bookingId/pay-at-salon',
   authMiddleware,
-  requireSalonRole(...ROLES_CAJA_REGISTRO),
+  requireSalonRole(...ROLES_CAJA_REGISTRO_Y_TRABAJADORA),
   salonBookingController.payBookingAtSalon
 );
 
@@ -157,8 +165,31 @@ router.patch(
 router.post(
   '/:salonId/walk-in-bookings',
   authMiddleware,
-  requireSalonRole(...ROLES_CAJA_REGISTRO),
+  requireSalonRole(...ROLES_CAJA_REGISTRO_Y_TRABAJADORA),
   salonBookingController.createWalkInBooking
+);
+
+// D8 · D11: acciones de la trabajadora (y admin/recepción) sobre las citas.
+router.patch(
+  '/:salonId/bookings/:bookingId/cancel-mine',
+  authMiddleware,
+  requireSalonRole(...ROLES_CAJA_LECTURA),
+  salonBookingController.cancelMySalonBooking
+);
+
+router.patch(
+  '/:salonId/bookings/:bookingId/no-show',
+  authMiddleware,
+  requireSalonRole(...ROLES_CAJA_LECTURA),
+  salonBookingController.markSalonBookingNoShow
+);
+
+// D11.3 · D12: devolución en caja (100%) de una cita cobrada en el salón.
+router.post(
+  '/:salonId/bookings/:bookingId/refund',
+  authMiddleware,
+  requireSalonRole(...ROLES_CAJA_REGISTRO),
+  salonBookingController.refundSalonBooking
 );
 
 // Servicios que presta cada profesional del salón (configuración del salón).
