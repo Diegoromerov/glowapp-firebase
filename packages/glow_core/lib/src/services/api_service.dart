@@ -2872,7 +2872,9 @@ class ApiService {
   /// Dueño/admin: solicitudes de adelanto del salón.
   static Future<Map<String, dynamic>> fetchSalonAdvanceRequests(
       int salonId, {String? estado}) async {
-    final qs = (estado != null && estado.isNotEmpty) ? '?estado=$estado' : '';
+    final query = <String, String>{};
+    if (estado != null && estado.isNotEmpty) query['estado'] = estado;
+    final qs = query.isNotEmpty ? '?${Uri(queryParameters: query).query}' : '';
     final response = await get('/api/salon/$salonId/advance-requests$qs');
     return response is Map ? Map<String, dynamic>.from(response) : {'success': false};
   }
