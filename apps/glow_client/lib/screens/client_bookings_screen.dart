@@ -272,6 +272,67 @@ class _ClientBookingsScreenState extends State<ClientBookingsScreen>
 
   /// Muestra el código de confirmación del servicio. Lo ve solo el cliente y
   /// solo él puede usarlo: es el PIN que libera el pago.
+  /// Fase B · D13.4 — Cancelar TODOS los servicios de un itinerario (cliente).
+  Future<void> _confirmCancelItinerary(
+      Map<String, dynamic> booking, String providerName) async {
+    if (!await AuthGate.requerir(context, accion: 'cancelar un itinerario')) return;
+    if (!mounted) return;
+    final groupId = (booking['primary_booking_id'] ?? booking['id']).toString();
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text('¿Cancelar todo el itinerario?',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        content: const Text(
+            'Se cancelarán todos los servicios de esta reserva encadenada. Lo cobrado en el salón por cada servicio no realizado se devuelve en la caja del salón.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Volver'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.errorBg,
+              foregroundColor: AppTheme.error,
+              elevation: 0,
+            ),
+            child: const Text('Cancelar itinerario',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    setState(() => _isLoading = true);
+    try {
+      final res = await ApiService.cancelSalonItinerary(groupId);
+      if (!mounted) return;
+      final n = ((res['canceladas'] as List?) ?? const []).length;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(n > 0
+              ? 'Itinerario cancelado ($n citas).'
+              : 'No había citas pendientes por cancelar.'),
+          backgroundColor: AppTheme.primary,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        ),
+      );
+      _loadBookings();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudo cancelar el itinerario. ${mensajeHumano(e)}'),
+          backgroundColor: AppTheme.error,
+        ),
+      );
+    }
+  }
+
   Future<void> _verCodigo(Map<String, dynamic> booking) async {
     final messenger = ScaffoldMessenger.of(context);
     final nombre = (booking['provider_business_name'] != null &&
@@ -1240,6 +1301,35 @@ class _ClientBookingsScreenState extends State<ClientBookingsScreen>
                     ),
                   ),
                 ],
+              ),
+            ],
+            // Fase B · D13.4 — Cancelar todo un itinerario (solo si la cita hace
+            // parte de un grupo de servicios encadenados).
+            if (isUpcoming &&
+                (status.toLowerCase() == 'pending' ||
+                    status.toLowerCase() == 'pendiente_pago' ||
+                    status.toLowerCase() == 'confirmed' ||
+                    status.toLowerCase() == 'confirmada') &&
+                ((((booking['linked_booking_ids'] as List?) ?? const []).isNotEmpty) ||
+                    (booking['primary_booking_id'] != null &&
+                        booking['primary_booking_id'].toString() !=
+                            booking['id'].toString()))) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _confirmCancelItinerary(booking, providerName),
+                  icon: const Icon(Icons.event_busy_outlined, size: 16),
+                  label: const Text('Cancelar todo el itinerario',
+                      style: TextStyle(fontSize: 12)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.error,
+                    side: BorderSide(color: AppTheme.errorBg),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20)),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                ),
               ),
             ],
             // Calificacion en un toque: la estrella pulsada abre la hoja con esa
