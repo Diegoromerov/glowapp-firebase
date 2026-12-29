@@ -1416,6 +1416,81 @@ class ApiService {
         fallback: 'Error ${response.statusCode}'));
   }
 
+  /// Fase B · D13 — Disponibilidad de un itinerario multi-profesional para una
+  /// fecha: devuelve las horas de inicio posibles con el encadenado ya
+  /// calculado por el backend (`starts[].itinerary`).
+  static Future<Map<String, dynamic>> fetchItineraryAvailability({
+    required String salonId,
+    required String date,
+    required List<Map<String, dynamic>> items,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final qs = Uri(queryParameters: {
+      'date': date,
+      'items': json.encode(items),
+    }).query;
+    final response = await http
+        .get(
+          Uri.parse('$_baseUrl$_apiPath/salons/$salonId/itinerary-availability?$qs'),
+          headers: headers,
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Fase B · D13 — Crea la reserva con itinerario (una cita por servicio y
+  /// profesional, encadenadas el mismo día, con un solo PIN).
+  static Future<Map<String, dynamic>> createSalonItineraryBooking({
+    required String salonId,
+    required String scheduledAt,
+    required List<Map<String, dynamic>> items,
+    String? notes,
+  }) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .post(
+          Uri.parse('$_baseUrl$_apiPath/bookings/salon'),
+          headers: headers,
+          body: json.encode({
+            'salon_id': salonId,
+            'scheduled_at': scheduledAt,
+            'items': items,
+            if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+          }),
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
+  /// Fase B · D13 — Cliente: cancelar todo el itinerario (devuelve lo cobrado
+  /// de cada cita no realizada).
+  static Future<Map<String, dynamic>> cancelSalonItinerary(String bookingId) async {
+    await ensureBaseUrl();
+    final headers = await _getAuthHeaders();
+    final response = await http
+        .post(
+          Uri.parse('$_baseUrl$_apiPath/bookings/salon/itinerary-cancel'),
+          headers: headers,
+          body: json.encode({'booking_id': bookingId}),
+        )
+        .timeout(requestTimeout);
+    if (response.statusCode == 200) {
+      return Map<String, dynamic>.from(json.decode(response.body) as Map);
+    }
+    throw Exception(extractApiError(response.statusCode, response.body,
+        fallback: 'Error ${response.statusCode}'));
+  }
+
   /// Marca como pagada una cita de salón (cobro en el punto físico) y registra
   /// el ingreso en Caja. Solo propietario/administrador/recepción.
   static Future<Map<String, dynamic>> payBookingAtSalon({

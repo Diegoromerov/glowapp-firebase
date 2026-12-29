@@ -67,6 +67,15 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
   String? _errorProfesionales;
   String? _selectedProfessionalId;
 
+  // Fase B · D13 — Modo itinerario (2+ servicios): un profesional por servicio
+  // (o "Cualquiera disponible") y hora de inicio encadenada por el backend.
+  bool get _modoItinerario => _selectedServiceIds.length >= 2;
+  final Map<String, List<Map<String, dynamic>>> _prosPorServicio = {};
+  final Map<String, String?> _proAsignado = {};
+  List<Map<String, dynamic>> _itineraryStarts = [];
+  Map<String, dynamic>? _selectedItineraryStart;
+  String? _failureItinerario;
+
   // Fecha y hora
   DateTime? _selectedDate;
   DateTime _calendarMonth = DateTime.now();
@@ -232,6 +241,50 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
       _errorProfesionales = null;
     });
     try {
+      if (_modoItinerario) {
+        // Itinerario: profesionales permitidos POR SERVICIO (sin intersección).
+        final Map<String, List<Map<String, dynamic>>> porServicio = {};
+        Map<String, dynamic>? salon;
+        for (final id in _selectedServiceIds) {
+          final res = await ApiService.fetchSalonProfessionals(_salonId!, serviceId: id);
+          if (salon == null && res['salon'] is Map) {
+            salon = Map<String, dynamic>.from(res['salon'] as Map);
+          }
+          porServicio[id] = ((res['professionals'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+        if (!mounted) return;
+        setState(() {
+          if (salon != null) _salonInfo = salon;
+          _prosPorServicio
+            ..clear()
+            ..addAll(porServicio);
+          _proAsignado.removeWhere((k, _) => !_selectedServiceIds.contains(k));
+          for (final id in _selectedServiceIds) {
+            final actual = _proAsignado[id];
+            final lista = porServicio[id] ?? const <Map<String, dynamic>>[];
+            if (actual != null && !lista.any((p) => p['id']?.toString() == actual)) {
+              _proAsignado[id] = null;
+            }
+          }
+          _professionals = [];
+          _selectedProfessionalId = null;
+          _slots = [];
+          _selectedSlotTime = null;
+          _itineraryStarts = [];
+          _selectedItineraryStart = null;
+          _failureItinerario = null;
+          _isLoadingProfessionals = false;
+        });
+        return;
+      }
+      _prosPorServicio.clear();
+      _proAsignado.clear();
+      _itineraryStarts = [];
+      _selectedItineraryStart = null;
+      _failureItinerario = null;
       List<Map<String, dynamic>>? comunes;
       Map<String, dynamic>? salon;
       for (final id in _selectedServiceIds) {
@@ -274,6 +327,53 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
   }
 
   Future<void> _loadSlots() async {
+    if (_modoItinerario) {
+      // Itinerario: la clienta elige la HORA DE INICIO; el backend encadena.
+      if (_salonId == null || _selectedDate == null) return;
+      setState(() {
+        _isLoadingSlots = true;
+        _itineraryStarts = [];
+        _selectedItineraryStart = null;
+        _failureItinerario = null;
+        _errorSlots = null;
+      });
+      try {
+        final dateStr =
+            '${_selectedDate!.year}-${_selectedDate!.month.toString().padLeft(2, '0')}-${_selectedDate!.day.toString().padLeft(2, '0')}';
+        final items = _selectedServiceIds.map((id) {
+          final pro = _proAsignado[id];
+          return <String, dynamic>{
+            'service_id': id,
+            'professional_id': (pro == null || pro.isEmpty) ? null : int.tryParse(pro),
+          };
+        }).toList();
+        final res = await ApiService.fetchItineraryAvailability(
+          salonId: _salonId!,
+          date: dateStr,
+          items: items,
+        );
+        if (!mounted) return;
+        setState(() {
+          _itineraryStarts = ((res['starts'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          final fail = res['failure'];
+          _failureItinerario = fail is Map ? fail['error']?.toString() : null;
+          _slots = [];
+          _selectedSlotTime = null;
+          _isLoadingSlots = false;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _itineraryStarts = [];
+          _isLoadingSlots = false;
+          _errorSlots = mensajeHumano(e);
+        });
+      }
+      return;
+    }
     if (_selectedProfessionalId == null ||
         _selectedDate == null ||
         _selectedServiceIds.isEmpty) {
@@ -399,6 +499,9 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
       case 0:
         return _selectedServiceIds.isNotEmpty && _salonId != null;
       case 1:
+        if (_modoItinerario) {
+          return _selectedDate != null && _selectedItineraryStart != null;
+        }
         return _selectedProfessionalId != null &&
             _selectedDate != null &&
             _selectedSlotTime != null;
@@ -427,9 +530,11 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
       if (_currentStep == 0) {
         _aviso('Selecciona al menos un servicio.');
       } else if (_currentStep == 1) {
-        _aviso(_selectedProfessionalId == null
-            ? 'Selecciona un profesional.'
-            : 'Selecciona fecha y hora.');
+        _aviso(_modoItinerario
+            ? 'Selecciona la fecha y una hora de inicio para tu itinerario.'
+            : (_selectedProfessionalId == null
+                ? 'Selecciona un profesional.'
+                : 'Selecciona fecha y hora.'));
       } else if (_currentStep == 3) {
         _aviso(_shippingQuote == null
             ? 'Completa la entrega y cotiza el envío de los productos.'
@@ -443,6 +548,9 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
         _selectedProfessionalId = null;
         _slots = [];
         _selectedSlotTime = null;
+        _itineraryStarts = [];
+        _selectedItineraryStart = null;
+        _failureItinerario = null;
       });
       _loadProfessionals();
       _loadRecommendedProducts();
@@ -469,23 +577,37 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
 
   Future<void> _confirmar() async {
     if (_isSubmitting) return;
-    if (_selectedProfessionalId == null || _selectedSlotTime == null || _selectedDate == null) {
+    if (_modoItinerario) {
+      if (_selectedItineraryStart == null || _selectedDate == null) {
+        _aviso('Falta elegir fecha y hora de inicio del itinerario.');
+        return;
+      }
+    } else if (_selectedProfessionalId == null || _selectedSlotTime == null || _selectedDate == null) {
       _aviso('Falta elegir profesional, fecha y hora.');
       return;
     }
-    final timeParts = _selectedSlotTime!.split(':');
-    final hour = int.parse(timeParts[0]);
-    final minute = int.parse(timeParts[1]);
-    final localDate = [
-      _selectedDate!.year.toString().padLeft(4, '0'),
-      _selectedDate!.month.toString().padLeft(2, '0'),
-      _selectedDate!.day.toString().padLeft(2, '0'),
-    ].join('-');
-    final localTime =
-        '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
-    // Hora civil de Colombia con offset explícito (igual que el flujo de
-    // proveedores): el backend no debe interpretarla como UTC.
-    final scheduledAt = '${localDate}T${localTime}:00-05:00';
+    String scheduledAt;
+    if (_modoItinerario) {
+      scheduledAt = _selectedItineraryStart!['scheduled_at']?.toString() ?? '';
+      if (scheduledAt.isEmpty) {
+        _aviso('Selecciona una hora de inicio.');
+        return;
+      }
+    } else {
+      final timeParts = _selectedSlotTime!.split(':');
+      final hour = int.parse(timeParts[0]);
+      final minute = int.parse(timeParts[1]);
+      final localDate = [
+        _selectedDate!.year.toString().padLeft(4, '0'),
+        _selectedDate!.month.toString().padLeft(2, '0'),
+        _selectedDate!.day.toString().padLeft(2, '0'),
+      ].join('-');
+      final localTime =
+          '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+      // Hora civil de Colombia con offset explícito (igual que el flujo de
+      // proveedores): el backend no debe interpretarla como UTC.
+      scheduledAt = '${localDate}T${localTime}:00-05:00';
+    }
 
     final productsSnapshot = Map<String, int>.from(_selectedProductsQty);
     final nombreEntrega = _shippingNameController.text.trim();
@@ -494,13 +616,30 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
 
     setState(() => _isSubmitting = true);
     try {
-      final res = await ApiService.createSalonBooking(
-        professionalId: _selectedProfessionalId!,
-        salonId: _salonId!,
-        serviceIds: _selectedServiceIds.toList(),
-        scheduledAt: scheduledAt,
-        notes: _notesController.text,
-      );
+      final Map<String, dynamic> res;
+      if (_modoItinerario) {
+        final items = _selectedServiceIds.map((id) {
+          final pro = _proAsignado[id];
+          return <String, dynamic>{
+            'service_id': id,
+            'professional_id': (pro == null || pro.isEmpty) ? null : int.tryParse(pro),
+          };
+        }).toList();
+        res = await ApiService.createSalonItineraryBooking(
+          salonId: _salonId!,
+          scheduledAt: scheduledAt,
+          items: items,
+          notes: _notesController.text,
+        );
+      } else {
+        res = await ApiService.createSalonBooking(
+          professionalId: _selectedProfessionalId!,
+          salonId: _salonId!,
+          serviceIds: _selectedServiceIds.toList(),
+          scheduledAt: scheduledAt,
+          notes: _notesController.text,
+        );
+      }
       final bookingId = res['booking_id']?.toString() ?? '';
       final pin = res['pin_verificacion']?.toString() ?? '';
 
@@ -825,6 +964,9 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
                   _selectedProfessionalId = null;
                   _slots = [];
                   _selectedSlotTime = null;
+                  _itineraryStarts = [];
+                  _selectedItineraryStart = null;
+                  _failureItinerario = null;
                 });
               },
               child: AnimatedContainer(
@@ -911,6 +1053,242 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
 
   // Paso 2 — profesional + fecha/hora
   Widget _buildStepProfesionalYHorario() {
+    if (_modoItinerario) return _buildStepItinerario();
+    return _buildStepProfesionalIndividual();
+  }
+
+  /// Fase B · D13 — Itinerario: profesional por servicio + fecha + hora de
+  /// inicio + vista previa del encadenado calculado por el backend.
+  String _hhmmCol(dynamic iso) {
+    if (iso == null) return '';
+    final d = DateTime.tryParse(iso.toString());
+    if (d == null) return iso.toString();
+    final col = d.toUtc().subtract(const Duration(hours: 5));
+    return '${col.hour.toString().padLeft(2, '0')}:${col.minute.toString().padLeft(2, '0')}';
+  }
+
+  Widget _buildStepItinerario() {
+    if (_isLoadingProfessionals) {
+      return const Center(
+        child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()),
+      );
+    }
+    if (_errorProfesionales != null) {
+      return _card(child: Text(_errorProfesionales!, style: const TextStyle(color: Color(0xFFB42318))));
+    }
+    final seleccionados =
+        _servicios.where((s) => _selectedServiceIds.contains(s['id']?.toString())).toList();
+    final ahora = DateTime.now();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionTitle('¿Quién hace cada servicio?'),
+        const Text(
+          'Elige un profesional por servicio o deja "Cualquiera disponible": el sistema toma uno con cupo y encadena los horarios el mismo día.',
+          style: TextStyle(fontSize: 12, color: Color(0xFF8C7E74)),
+        ),
+        const SizedBox(height: 10),
+        ...seleccionados.map((s) {
+          final id = s['id']?.toString() ?? '';
+          final nombre = s['name']?.toString() ?? 'Servicio';
+          final lista = _prosPorServicio[id] ?? const <Map<String, dynamic>>[];
+          final actual = _proAsignado[id];
+          final valor = (actual != null && lista.any((p) => p['id']?.toString() == actual)) ? actual : '';
+          return _card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(nombre, style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: valor,
+                  isExpanded: true,
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: '',
+                      child: Text('Cualquiera disponible'),
+                    ),
+                    ...lista.map((p) => DropdownMenuItem<String>(
+                          value: p['id']?.toString() ?? '',
+                          child: Text(
+                            (p['nombre'] ?? 'Profesional').toString() +
+                                ((p['es_dueno'] == true) ? ' (dueño)' : ''),
+                          ),
+                        )),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _proAsignado[id] = (v == null || v.isEmpty) ? null : v;
+                    _itineraryStarts = [];
+                    _selectedItineraryStart = null;
+                    _failureItinerario = null;
+                  }),
+                  decoration: const InputDecoration(
+                    labelText: 'Profesional',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (lista.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Ningún profesional de este salón tiene configurado este servicio.',
+                      style: TextStyle(fontSize: 11.5, color: Color(0xFFB42318)),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }),
+        const SizedBox(height: 6),
+        _sectionTitle('Fecha y hora de inicio'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: List.generate(14, (i) {
+            final d = DateTime(ahora.year, ahora.month, ahora.day + 1 + i);
+            final sel = _selectedDate != null &&
+                _selectedDate!.year == d.year &&
+                _selectedDate!.month == d.month &&
+                _selectedDate!.day == d.day;
+            final etiqueta =
+                '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+            return GestureDetector(
+              onTap: () {
+                setState(() {
+                  _selectedDate = d;
+                  _selectedSlotTime = null;
+                  _selectedItineraryStart = null;
+                  _itineraryStarts = [];
+                  _failureItinerario = null;
+                });
+                _loadSlots();
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: sel ? const Color(0xFFC5A052) : const Color(0xFFF5EBE6).withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: sel ? const Color(0xFFC5A052) : const Color(0xFFC5A052).withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Text(
+                  etiqueta,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: sel ? Colors.white : Colors.black87,
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+        const SizedBox(height: 10),
+        if (_isLoadingSlots)
+          const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator())),
+        if (_errorSlots != null) ...[
+          Text(_errorSlots!, style: const TextStyle(color: Color(0xFFB42318), fontSize: 12.5)),
+          TextButton(onPressed: _loadSlots, child: const Text('Reintentar horarios')),
+        ],
+        if (!_isLoadingSlots &&
+            _errorSlots == null &&
+            _selectedDate != null &&
+            _itineraryStarts.isEmpty &&
+            _failureItinerario != null) ...[
+          _card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(_failureItinerario!, style: const TextStyle(color: Color(0xFFB42318), fontSize: 12.5)),
+                const SizedBox(height: 6),
+                const Text(
+                  'Puedes cambiar el profesional de algún servicio o elegir otro día.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF8C7E74)),
+                ),
+                TextButton(onPressed: _loadSlots, child: const Text('Reintentar')),
+              ],
+            ),
+          ),
+        ],
+        if (_itineraryStarts.isNotEmpty) ...[
+          const Text('Elige la hora de inicio:', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _itineraryStarts.map((start) {
+              final iso = start['scheduled_at']?.toString() ?? '';
+              final hora = _hhmmCol(iso);
+              final sel = _selectedItineraryStart != null &&
+                  _selectedItineraryStart!['scheduled_at']?.toString() == iso;
+              return GestureDetector(
+                onTap: () => setState(() => _selectedItineraryStart = start),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: sel ? const Color(0xFFC5A052) : const Color(0xFFF5EBE6).withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: sel ? const Color(0xFFC5A052) : const Color(0xFFC5A052).withValues(alpha: 0.3),
+                      width: sel ? 2 : 1,
+                    ),
+                  ),
+                  child: Text(
+                    hora,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: sel ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          if (_selectedItineraryStart != null) ...[
+            const SizedBox(height: 12),
+            _card(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Tu itinerario', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  ...(((_selectedItineraryStart!['itinerary'] as List?) ?? const [])
+                      .whereType<Map>()
+                      .map((p) => Map<String, dynamic>.from(p))
+                      .map((p) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SizedBox(
+                                  width: 96,
+                                  child: Text(
+                                    '${_hhmmCol(p['scheduled_at'])}–${_hhmmCol(p['ends_at'])}',
+                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    '${p['service_name']} · ${p['professional_name']}',
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ))),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildStepProfesionalIndividual() {
     if (_isLoadingProfessionals) {
       return const Center(
         child: Padding(
@@ -1662,7 +2040,9 @@ class _SalonBookingScreenState extends State<SalonBookingScreen> {
       (p) => p['id']?.toString() == _selectedProfessionalId,
       orElse: () => <String, dynamic>{},
     );
-    final nombreProfesional = profesional['nombre']?.toString() ?? 'Profesional';
+    final nombreProfesional = _modoItinerario
+        ? 'Un profesional por servicio (encadenado)'
+        : (profesional['nombre']?.toString() ?? 'Profesional');
     final nombreSalon = (_salonInfo?['name'] ?? widget.providerName).toString();
     final direccion = (_salonInfo?['address'] ?? '').toString();
     final ciudad = (_salonInfo?['city'] ?? '').toString();
