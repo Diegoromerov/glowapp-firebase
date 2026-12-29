@@ -204,6 +204,8 @@ const MIGRACIONES_BASE_NUEVA = [
   '241_salon_worker_advance_requests.sql',
   // Invitaciones a correos sin cuenta previa (user_id NULL + reclamo por correo).
   '242_saas_invitation_by_email.sql',
+  // Valor NO_ASISTIO en el enum estado_cita (flujo "no asistió").
+  '243_estado_cita_no_asistio.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -409,6 +411,8 @@ const MIGRACIONES_ARRANQUE = [
   '241_salon_worker_advance_requests.sql',
   // Invitaciones a correos sin cuenta previa (user_id NULL + reclamo por correo).
   '242_saas_invitation_by_email.sql',
+  // Valor NO_ASISTIO en el enum estado_cita (flujo "no asistió").
+  '243_estado_cita_no_asistio.sql',
 ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {
