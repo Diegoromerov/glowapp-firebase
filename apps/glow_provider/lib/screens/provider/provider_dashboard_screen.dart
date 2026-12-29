@@ -19,6 +19,7 @@ import 'package:glow_core/services/api_service.dart';
 import 'package:glow_core/services/auth_service.dart';
 import 'package:glow_core/services/active_salon_service.dart';
 import '../salon/mi_salon_screen.dart';
+import '../salon/mis_avisos_screen.dart';
 import 'package:glow_core/services/analytics_service.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import 'dart:convert';
@@ -79,6 +80,7 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
 
   // Fase 5 · D5: esfera "Salón" — salones donde la persona es trabajadora.
   List<Map<String, dynamic>> _mySalons = [];
+  int _unreadAvisos = 0;
 
   @override
   void initState() {
@@ -88,6 +90,7 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
     _fetchBookings();
     _fetchProfile();
     _cargarMisSalones();
+    _cargarAvisos();
     _initWebSocket();
     _initializeProviderGuide();
   }
@@ -100,6 +103,32 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
     } catch (_) {
       // Sin red o sin salones: la esfera no se muestra.
     }
+  }
+
+  Future<void> _cargarAvisos() async {
+    try {
+      final avisos = await ApiService.fetchMyNotifications();
+      String lastSeen = '';
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        lastSeen = prefs.getString(kAvisosLastSeenKey) ?? '';
+      } catch (_) {}
+      var unread = 0;
+      for (final a in avisos) {
+        final creado = (a['creado_en'] ?? '').toString();
+        if (creado.isNotEmpty && creado.compareTo(lastSeen) > 0) unread++;
+      }
+      if (!mounted) return;
+      setState(() => _unreadAvisos = unread);
+    } catch (_) {}
+  }
+
+  Future<void> _abrirAvisos() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const MisAvisosScreen()),
+    );
+    await _cargarAvisos();
   }
 
   Future<void> _abrirEsferaSalon() async {
@@ -4296,6 +4325,51 @@ class _ProviderDashboardScreenState extends State<ProviderDashboardScreen> {
                   ),
                   const SizedBox(width: 10),
                 ],
+                Center(
+                  child: InkWell(
+                    onTap: _abrirAvisos,
+                    borderRadius: BorderRadius.circular(20),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFFE8DFD8), width: 1),
+                          ),
+                          child: const Icon(Icons.notifications_none_rounded,
+                              size: 18, color: Color(0xFF1F1A15)),
+                        ),
+                        if (_unreadAvisos > 0)
+                          Positioned(
+                            right: -2,
+                            top: -2,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              constraints: const BoxConstraints(minWidth: 16),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFC5A052),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                _unreadAvisos > 9 ? '9+' : '$_unreadAvisos',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
                 Padding(
                   padding: const EdgeInsets.only(right: 16),
                   child: Center(

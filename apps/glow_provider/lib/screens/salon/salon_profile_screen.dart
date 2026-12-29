@@ -233,6 +233,14 @@ class _SalonProfileScreenState extends State<SalonProfileScreen> {
     final salonId = _salonId;
     if (salonId == null) return;
 
+    // D10.1: el horario de atención es obligatorio (al menos un día abierto).
+    final tieneHorario = _hours != null &&
+        _hours!.values.any((d) => d is Map && d['open'] == true);
+    if (!tieneHorario) {
+      setState(() => _error = 'El horario de atención es obligatorio: abre al menos un día.');
+      return;
+    }
+
     setState(() {
       _saving = true;
       _error = null;

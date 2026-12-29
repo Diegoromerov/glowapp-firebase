@@ -121,6 +121,55 @@ exports.getMySalons = async (req, res) => {
 };
 
 // ==========================================
+// 🔔 MIS AVISOS (avisos de salón en la app — Fase 5)
+// Últimos avisos del usuario (adelantos, horario, cancelaciones de cita),
+// deduplicados por evento (en notificaciones_log hay una fila por canal).
+// ==========================================
+const SALON_NOTIFICATION_EVENTS = [
+  'adelanto_solicitado', 'adelanto_aprobado', 'adelanto_rechazado',
+  'adelanto_retirado', 'horario_cambiado', 'cita_cancelada',
+];
+
+exports.getMyNotifications = async (req, res) => {
+  try {
+    const userId = req.user && req.user.id;
+    if (!userId) return res.status(401).json({ success: false, error: 'No autenticado.' });
+    const parsedLimit = parseInt(req.query && req.query.limit, 10);
+    const limit = Math.min(Math.max(Number.isFinite(parsedLimit) ? parsedLimit : 30, 1), 100);
+    const result = await tenantRouting.runAsSystem({ pool }, (client) => client.query(
+      `SELECT evento_tipo,
+              MAX(asunto) AS asunto,
+              MAX(cuerpo) AS cuerpo,
+              MAX(referencia_tipo) AS referencia_tipo,
+              MAX(referencia_id) AS referencia_id,
+              MIN(creado_en) AS creado_en
+         FROM notificaciones_log
+        WHERE usuario_id = $1
+          AND evento_tipo = ANY($2::text[])
+        GROUP BY evento_tipo, COALESCE(referencia_tipo, ''), COALESCE(referencia_id, 0),
+                 COALESCE(asunto, ''), COALESCE(cuerpo, '')
+        ORDER BY MIN(creado_en) DESC
+        LIMIT $3`,
+      [userId, SALON_NOTIFICATION_EVENTS, limit]
+    ));
+    res.json({
+      success: true,
+      notifications: result.rows.map((row) => ({
+        evento_tipo: row.evento_tipo,
+        asunto: row.asunto,
+        cuerpo: row.cuerpo,
+        referencia_tipo: row.referencia_tipo,
+        referencia_id: row.referencia_id != null ? Number(row.referencia_id) : null,
+        creado_en: row.creado_en,
+      })),
+    });
+  } catch (error) {
+    console.error('❌ ERROR GET MY NOTIFICATIONS:', error.message);
+    res.status(500).json({ success: false, error: 'Error al obtener tus avisos' });
+  }
+};
+
+// ==========================================
 // 🏢 CREAR SALÓN DE BELLEZA (SaaS Owner Onboarding)
 // ==========================================
 exports.createSalon = async (req, res) => {

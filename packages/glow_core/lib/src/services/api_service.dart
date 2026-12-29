@@ -2832,6 +2832,19 @@ class ApiService {
     return [];
   }
 
+  /// Avisos recientes del usuario para la bandeja en la app.
+  static Future<List<Map<String, dynamic>>> fetchMyNotifications() async {
+    try {
+      final response = await get('/api/salon/my-notifications');
+      if (response is Map && response['success'] == true && response['notifications'] is List) {
+        return List<Map<String, dynamic>>.from(response['notifications']);
+      }
+    } catch (_) {
+      // Sin red o sin avisos: la campana simplemente no muestra puntos.
+    }
+    return [];
+  }
+
   static Future<Map<String, dynamic>> fetchMySalonSchedule(int salonId) async {
     final response = await get('/api/salon/$salonId/me/schedule');
     return response is Map ? Map<String, dynamic>.from(response) : {'success': false};

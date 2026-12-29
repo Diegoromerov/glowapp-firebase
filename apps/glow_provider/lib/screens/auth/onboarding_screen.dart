@@ -47,7 +47,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   bool _salonLocationConfirmed = false;
   bool _salonLocationPublic = true;
   bool _isLocatingSalon = false;
-  Map<String, dynamic>? _salonBusinessHours;
+  // D10.1: horario comercial obligatorio. Se precarga lunes a sábado 8–18 h.
+  Map<String, dynamic>? _salonBusinessHours = {
+    for (final dia in ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'])
+      dia: {'open': true, 'start': '08:00', 'end': '18:00'},
+  };
 
   // Módulo Constructor de Dirección Estructurada (Colombia)
   bool _useManualAddress = false;
@@ -213,6 +217,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       });
       return;
     }
+    final horasSalon = _salonBusinessHours;
+    final tieneHorarioSalon = horasSalon != null &&
+        horasSalon.values.any((d) => d is Map && d['open'] == true);
+    if (!tieneHorarioSalon) {
+      setState(() {
+        _error = 'El horario comercial es obligatorio: abre al menos un día.';
+      });
+      return;
+    }
 
     setState(() {
       _isLoading = true;
@@ -263,8 +276,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         }
       }
 
-      // El horario comercial es opcional. Se guarda después del bootstrap para
-      // reutilizar el salon_id canónico y también cubrir reintentos del alta.
+      // El horario comercial es obligatorio (D10.1) y ya fue validado arriba.
+      // Se guarda después del bootstrap para reutilizar el salon_id canónico
+      // y también cubrir reintentos del alta.
       if (_salonBusinessHours != null) {
         final salonResult = await AuthService.getMySalon();
         final salon = salonResult?['salon'];
@@ -1138,9 +1152,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               ],
             ),
             child: SalonBusinessHoursEditor(
-              title: 'Horario comercial (opcional)',
+              title: 'Horario comercial (obligatorio)',
               description:
-                  'Indica cuándo abre el salón. Podrás ajustarlo después desde el perfil.',
+                  'Indica cuándo abre el salón. Abre al menos un día; podrás ajustarlo después desde el perfil.',
+              initialValue: _salonBusinessHours,
               onChanged: (value) => _salonBusinessHours = value,
             ),
           ),

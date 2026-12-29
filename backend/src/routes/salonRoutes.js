@@ -8,6 +8,7 @@ const {
   getSalonMembers,
   getMySalon,
   getMySalons,
+  getMyNotifications,
   updateMemberRole,
   removeMember,
 } = require('../controllers/salonController');
@@ -49,6 +50,7 @@ const {
 router.get('/my-salon', authMiddleware, getMySalon);
 // Fase 5 · D5: lista de salones de la persona para la esfera "Salón".
 router.get('/my-salons', authMiddleware, getMySalons);
+router.get('/my-notifications', authMiddleware, getMyNotifications);
 router.post('/create', authMiddleware, createSalon);
 router.get('/:salonId/profile', authMiddleware, requireSalonAdmin, getSalonProfile);
 router.patch('/:salonId/profile', authMiddleware, requireSalonAdmin, updateSalonProfile);

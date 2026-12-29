@@ -10,7 +10,7 @@ class SalonBusinessHoursEditor extends StatefulWidget {
     this.initialValue,
     required this.onChanged,
     this.title = 'Horario de atención',
-    this.description = 'Configura el horario general del salón. Es opcional.',
+    this.description = 'Configura el horario general del salón. Es obligatorio: abre al menos un día.',
   });
 
   final Map<String, dynamic>? initialValue;
