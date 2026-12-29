@@ -915,4 +915,4 @@ function crearSalonWorkersController(deps = {}) {
   };
 }
 
-module.exports = { ...crearSalonWorkersController(), crearSalonWorkersController, periodoActual, rangoTimestamps };
+module.exports = { ...crearSalonWorkersController(), crearSalonWorkersController, periodoActual, rangoTimestamps, nuevoVoucher };

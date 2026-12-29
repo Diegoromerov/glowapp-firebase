@@ -200,6 +200,8 @@ const MIGRACIONES_BASE_NUEVA = [
   '238_salon_booking_cash_rules.sql',
   '239_salon_horario_atencion_obligatorio.sql',
   '240_salon_worker_horarios.sql',
+  // Fase 3: solicitudes de adelanto con aprobación.
+  '241_salon_worker_advance_requests.sql',
 ];
 
 // ── Lista de ARRANQUE ───────────────────────────────────────────────────────
@@ -401,6 +403,8 @@ const MIGRACIONES_ARRANQUE = [
   '238_salon_booking_cash_rules.sql',
   '239_salon_horario_atencion_obligatorio.sql',
   '240_salon_worker_horarios.sql',
+  // Fase 3: solicitudes de adelanto con aprobación.
+  '241_salon_worker_advance_requests.sql',
 ];
 /// Lista que corresponde según el estado de la base.
 function migracionesPara(baseVacia) {

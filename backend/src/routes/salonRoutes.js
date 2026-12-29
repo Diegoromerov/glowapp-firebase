@@ -14,6 +14,7 @@ const { getSalonProfile, updateSalonProfile } = require('../controllers/salonPro
 const salonBookingController = require('../controllers/salonBookingController');
 const salonWorkersController = require('../controllers/salonWorkersController');
 const salonScheduleController = require('../controllers/salonScheduleController');
+const salonAdvanceRequestsController = require('../controllers/salonAdvanceRequestsController');
 const auraSalonController = require('../controllers/auraSalonController');
 const { authMiddleware } = require('../middleware/auth');
 const { requireSalonEntitlement } = require('../middleware/salonEntitlement');
@@ -434,4 +435,36 @@ router.put(
   authMiddleware,
   requireSalonRole(...ROLES_TRABAJADOR_VISTA),
   salonScheduleController.putMySchedule
+);
+
+// Fase 3 · D8.3 — Solicitudes de adelanto: la trabajadora pide, dueño/admin resuelve.
+router.get(
+  '/:salonId/me/advance-requests',
+  authMiddleware,
+  requireSalonRole(...ROLES_TRABAJADOR_VISTA),
+  salonAdvanceRequestsController.listMyAdvanceRequests
+);
+router.post(
+  '/:salonId/me/advance-requests',
+  authMiddleware,
+  requireSalonRole(...ROLES_TRABAJADOR_VISTA),
+  salonAdvanceRequestsController.createMyAdvanceRequest
+);
+router.patch(
+  '/:salonId/me/advance-requests/:requestId/withdraw',
+  authMiddleware,
+  requireSalonRole(...ROLES_TRABAJADOR_VISTA),
+  salonAdvanceRequestsController.withdrawMyAdvanceRequest
+);
+router.get(
+  '/:salonId/advance-requests',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonAdvanceRequestsController.listAdvanceRequests
+);
+router.patch(
+  '/:salonId/advance-requests/:requestId/resolve',
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  salonAdvanceRequestsController.resolveAdvanceRequest
 );
