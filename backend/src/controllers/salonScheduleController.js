@@ -14,6 +14,7 @@ const { pool, systemPool } = require('../config/db');
 const { runAsSystem } = require('../config/tenantRouting');
 const { normalizarHorarioSalon, validarContencionHorario } = require('../utils/salonSchedule');
 const { obtenerHorarioTrabajadora, guardarHorarioTrabajadora } = require('../services/salonWorkerScheduleService');
+const salonNotifications = require('../services/salonNotificationsService');
 
 function enteroPositivo(valor) {
   const texto = String(valor ?? '').trim();
@@ -28,7 +29,7 @@ function conSistema(fn) {
 
 async function cargarSalonConHorario(client, salonId) {
   const res = await client.query(
-    `SELECT s.id, s.horario_atencion, bp.tenant_id
+    `SELECT s.id, s.business_profile_id, s.horario_atencion, bp.tenant_id
        FROM salones s
        JOIN business_profiles bp ON bp.id = s.business_profile_id
       WHERE s.id = $1`,
@@ -91,6 +92,7 @@ exports.putMySchedule = async (req, res) => {
       });
     }
 
+    let notifSalon = null;
     const result = await conSistema(async (client) => {
       const salon = await cargarSalonConHorario(client, salonId);
       if (!salon) {
@@ -121,6 +123,7 @@ exports.putMySchedule = async (req, res) => {
         userId,
         horario: contencion.horario,
       });
+      notifSalon = salon;
       return {
         status: 200,
         body: {
@@ -132,6 +135,18 @@ exports.putMySchedule = async (req, res) => {
         },
       };
     });
+
+    // Fase 4 · D10.2: aviso de cambio de horario a ella y al dueño/admin.
+    if (result.status === 200 && result.body && result.body.success && notifSalon) {
+      try {
+        await salonNotifications.notificarHorarioCambiado({
+        salonId,
+        businessProfileId: notifSalon.business_profile_id,
+        workerId: userId,
+        horario: result.body.horario,
+      });
+      } catch (_) { /* aviso best-effort */ }
+    }
 
     return res.status(result.status).json(result.body);
   } catch (error) {

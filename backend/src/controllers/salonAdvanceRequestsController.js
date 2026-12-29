@@ -24,6 +24,7 @@
 const { pool, systemPool } = require('../config/db');
 const { runAsSystem } = require('../config/tenantRouting');
 const { periodoActual, rangoTimestamps, nuevoVoucher } = require('./salonWorkersController');
+const salonNotifications = require('../services/salonNotificationsService');
 
 const ROLES_ADMIN = new Set(['DUEÑO', 'ADMINISTRADOR']);
 const ESTADOS = new Set(['SOLICITADO', 'APROBADO', 'RECHAZADO', 'RETIRADO']);
@@ -165,11 +166,13 @@ async function createMyAdvanceRequest(req, res) {
       });
     }
 
+    let notifCtx = null;
     const result = await conSistema(async (client) => {
       const ctx = await contextoSalon(client, salonId);
       if (!ctx || !ctx.tenant_id) {
         return { status: 404, body: { success: false, code: 'SALON_NOT_FOUND', error: 'Salón no encontrado.' } };
       }
+      notifCtx = ctx;
       const membership = await membresiaDe(client, ctx.business_profile_id, workerId);
       if (!membership) {
         return {
@@ -261,6 +264,22 @@ async function createMyAdvanceRequest(req, res) {
       };
     });
 
+    // Fase 4 · D10.2: aviso al dueño/admin (best-effort, no bloquea la respuesta).
+    if (result.status === 201 && result.body && result.body.success && notifCtx) {
+      try {
+        await salonNotifications.notificarAdelanto({
+        evento: 'solicitado',
+        salonId,
+        businessProfileId: notifCtx.business_profile_id,
+        workerId,
+        monto,
+        motivo,
+        actorId: req.user.id,
+        requestId: result.body.request && result.body.request.id,
+      });
+      } catch (_) { /* aviso best-effort */ }
+    }
+
     return res.status(result.status).json(result.body);
   } catch (error) {
     console.error('❌ ERROR createMyAdvanceRequest:', error.message);
@@ -324,7 +343,9 @@ async function withdrawMyAdvanceRequest(req, res) {
     if (!salonId || !requestId) return res.status(400).json({ success: false, error: 'Identificadores inválidos.' });
     if (!workerId) return res.status(401).json({ success: false, error: 'Usuario no autenticado.' });
 
+    let notifCtx = null;
     const result = await conSistema(async (client) => {
+      notifCtx = await contextoSalon(client, salonId);
       const upd = await client.query(
         `UPDATE salon_worker_advance_requests
             SET estado = 'RETIRADO', resuelto_por = $4, resuelto_en = NOW()
@@ -355,6 +376,20 @@ async function withdrawMyAdvanceRequest(req, res) {
         },
       };
     });
+
+    if (result.status === 200 && result.body && result.body.success && notifCtx) {
+      try {
+        await salonNotifications.notificarAdelanto({
+        evento: 'retirado',
+        salonId,
+        businessProfileId: notifCtx.business_profile_id,
+        workerId,
+        monto: result.body.request && result.body.request.monto,
+        actorId: req.user.id,
+        requestId: result.body.request && result.body.request.id,
+      });
+      } catch (_) { /* aviso best-effort */ }
+    }
 
     return res.status(result.status).json(result.body);
   } catch (error) {
@@ -424,11 +459,14 @@ async function resolveAdvanceRequest(req, res) {
     }
     const nota = body.nota !== undefined && body.nota !== null ? String(body.nota).trim().slice(0, 500) : null;
 
+    let notifCtx = null;
+    let notifSolicitud = null;
     const result = await conSistema(async (client) => {
       const ctx = await contextoSalon(client, salonId);
       if (!ctx || !ctx.tenant_id) {
         return { status: 404, body: { success: false, code: 'SALON_NOT_FOUND', error: 'Salón no encontrado.' } };
       }
+      notifCtx = ctx;
       const reqRes = await client.query(
         `SELECT id, tenant_id, salon_id, worker_id, monto, motivo, estado, advance_id, creado_en
            FROM salon_worker_advance_requests
@@ -437,6 +475,7 @@ async function resolveAdvanceRequest(req, res) {
         [requestId, salonId]
       );
       const solicitud = reqRes.rows[0];
+      notifSolicitud = solicitud || null;
       if (!solicitud) {
         return { status: 404, body: { success: false, code: 'ADVANCE_REQUEST_NOT_FOUND', error: 'Solicitud no encontrada.' } };
       }
@@ -532,6 +571,24 @@ async function resolveAdvanceRequest(req, res) {
         },
       };
     });
+
+    // Fase 4 · D10.2: aviso de la decisión a la trabajadora y al dueño/admin.
+    if (result.status === 200 && result.body && result.body.success
+        && result.body.request && notifCtx && notifSolicitud) {
+      try {
+        await salonNotifications.notificarAdelanto({
+        evento: result.body.request.estado === 'APROBADO' ? 'aprobado' : 'rechazado',
+        salonId,
+        businessProfileId: notifCtx.business_profile_id,
+        workerId: notifSolicitud.worker_id,
+        monto: notifSolicitud.monto,
+        motivo: notifSolicitud.motivo,
+        nota,
+        actorId: req.user.id,
+        requestId: notifSolicitud.id,
+      });
+      } catch (_) { /* aviso best-effort */ }
+    }
 
     return res.status(result.status).json(result.body);
   } catch (error) {

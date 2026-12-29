@@ -5,6 +5,14 @@
 
 'use strict';
 
+// Fase 4: los avisos de cancelación se prueban en salonNotifications.test.js;
+// aquí se mockean para no tocar la BD real al cancelar.
+jest.mock('../services/salonNotificationsService', () => ({
+  notificarCancelacionCita: jest.fn(async () => []),
+  notificarAdelanto: jest.fn(async () => []),
+  notificarHorarioCambiado: jest.fn(async () => []),
+}));
+
 const { crearSalonBookingController } = require('../controllers/salonBookingController');
 
 const SALON_ID = 21;
@@ -137,7 +145,7 @@ describe('walk-in — la trabajadora solo registra citas en sitio para sí misma
 describe('cancel-mine', () => {
   test('la trabajadora cancela su cita NO cobrada (libera el tiempo)', async () => {
     const client = clienteFalso([
-      [/FROM bookings b WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [{ ...citaBase }] }],
+      [/FROM bookings b LEFT JOIN services s ON s\.id = b\.service_id LEFT JOIN usuarios uc ON uc\.id = b\.client_id.*WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [{ ...citaBase }] }],
       [/UPDATE bookings SET estado = 'CANCELADA'/, { rows: [{ id: BOOKING_ID, estado: 'CANCELADA', cancelado_at: new Date() }] }],
     ]);
     const res = resMock();
@@ -149,7 +157,7 @@ describe('cancel-mine', () => {
 
   test('no puede cancelar su cita ya cobrada (409 BOOKING_ALREADY_PAID)', async () => {
     const client = clienteFalso([
-      [/FROM bookings b WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [{ ...citaBase, payment_status: 'paid' }] }],
+      [/FROM bookings b LEFT JOIN services s ON s\.id = b\.service_id LEFT JOIN usuarios uc ON uc\.id = b\.client_id.*WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [{ ...citaBase, payment_status: 'paid' }] }],
     ]);
     const res = resMock();
     await controlador(client).cancelMySalonBooking(reqMock(), res);
@@ -161,7 +169,7 @@ describe('cancel-mine', () => {
 
   test('no puede cancelar la cita de otra persona (403 BOOKING_NOT_OWN)', async () => {
     const client = clienteFalso([
-      [/FROM bookings b WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [{ ...citaBase, provider_id: OTRA_ID }] }],
+      [/FROM bookings b LEFT JOIN services s ON s\.id = b\.service_id LEFT JOIN usuarios uc ON uc\.id = b\.client_id.*WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [{ ...citaBase, provider_id: OTRA_ID }] }],
     ]);
     const res = resMock();
     await controlador(client).cancelMySalonBooking(reqMock(), res);
@@ -172,7 +180,7 @@ describe('cancel-mine', () => {
 
   test('recepción puede cancelar una cita ajena no cobrada', async () => {
     const client = clienteFalso([
-      [/FROM bookings b WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [{ ...citaBase, provider_id: OTRA_ID }] }],
+      [/FROM bookings b LEFT JOIN services s ON s\.id = b\.service_id LEFT JOIN usuarios uc ON uc\.id = b\.client_id.*WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [{ ...citaBase, provider_id: OTRA_ID }] }],
       [/UPDATE bookings SET estado = 'CANCELADA'/, { rows: [{ id: BOOKING_ID, estado: 'CANCELADA', cancelado_at: new Date() }] }],
     ]);
     const res = resMock();
@@ -184,7 +192,7 @@ describe('cancel-mine', () => {
 
   test('cita ya cancelada → idempotente 200', async () => {
     const client = clienteFalso([
-      [/FROM bookings b WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [{ ...citaBase, estado: 'CANCELADA' }] }],
+      [/FROM bookings b LEFT JOIN services s ON s\.id = b\.service_id LEFT JOIN usuarios uc ON uc\.id = b\.client_id.*WHERE b\.id = \$1 AND b\.salon_id = \$2/, { rows: [{ ...citaBase, estado: 'CANCELADA' }] }],
     ]);
     const res = resMock();
     await controlador(client).cancelMySalonBooking(reqMock(), res);

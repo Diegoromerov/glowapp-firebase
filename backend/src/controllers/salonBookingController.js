@@ -34,6 +34,7 @@ const { diaScheduleDesdeHorario } = require('../utils/salonSchedule');
 const { discriminarIva } = require('../utils/iva');
 const { bookingOriginForAudience } = require('../utils/bookingOrigin');
 const { nuevaConstancia } = require('./cajaController');
+const salonNotifications = require('../services/salonNotificationsService');
 
 // Estados que no bloquean la agenda (D11.2): CANCELADA, CANCELLED y NO_ASISTIO.
 const NO_BLOQUEAN_SQL = `'CANCELADA', 'CANCELLED', 'NO_ASISTIO'`;
@@ -1179,10 +1180,17 @@ function crearSalonBookingController(deps = {}) {
       if (!salonId) return res.status(400).json({ success: false, error: 'salon_id inválido' });
       if (!UUID_RE.test(bookingId)) return res.status(400).json({ success: false, error: 'Identificador de cita inválido' });
 
+      let notifCita = null;
       const result = await conSistema(async (client) => {
         const bRes = await client.query(
-          `SELECT b.id, b.provider_id, b.estado, b.payment_mode, b.payment_status
+          `SELECT b.id, b.provider_id, b.estado, b.payment_mode, b.payment_status,
+                  b.client_id, b.scheduled_at, s.name AS service_name,
+                  uc.email AS client_email, uc.nombre AS client_nombre,
+                  sal.business_profile_id
              FROM bookings b
+             LEFT JOIN services s ON s.id = b.service_id
+             LEFT JOIN usuarios uc ON uc.id = b.client_id
+             JOIN salones sal ON sal.id = b.salon_id
             WHERE b.id = $1 AND b.salon_id = $2`,
           [bookingId, salonId]
         );
@@ -1224,11 +1232,31 @@ function crearSalonBookingController(deps = {}) {
         if (!upd.rows.length) {
           return { status: 200, body: { success: true, booking_id: bookingId, estado: 'CANCELADA', ya_cancelada: true } };
         }
+        notifCita = booking;
         return {
           status: 200,
           body: { success: true, booking_id: bookingId, estado: 'CANCELADA', cancelado_at: upd.rows[0].cancelado_at },
         };
       });
+
+      // Fase 4 · D10.2: aviso de cancelación a la clienta registrada, la
+      // prestadora y la administración del salón (best-effort).
+      if (result.status === 200 && result.body && result.body.success && !result.body.ya_cancelada && notifCita) {
+        try {
+          await salonNotifications.notificarCancelacionCita({
+          salonId,
+          businessProfileId: notifCita.business_profile_id,
+          providerId: notifCita.provider_id,
+          clientId: notifCita.client_id,
+          clientEmail: notifCita.client_email,
+          servicio: notifCita.service_name,
+          scheduledAt: notifCita.scheduled_at,
+          canceladaPor: esAdminDeSalon(req) ? 'administración del salón' : 'la profesional',
+          actorId: req.user.id,
+          bookingId,
+        });
+        } catch (_) { /* aviso best-effort */ }
+      }
 
       return res.status(result.status).json(result.body);
     } catch (error) {
