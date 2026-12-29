@@ -35,6 +35,7 @@ const { discriminarIva } = require('../utils/iva');
 const { bookingOriginForAudience } = require('../utils/bookingOrigin');
 const { nuevaConstancia } = require('./cajaController');
 const salonNotifications = require('../services/salonNotificationsService');
+const { normalizarItemsItinerario, encontrarHueco } = require('../utils/itineraryPlanner');
 
 // Estados que no bloquean la agenda (D11.2): CANCELADA, CANCELLED y NO_ASISTIO.
 const NO_BLOQUEAN_SQL = `'CANCELADA', 'CANCELLED', 'NO_ASISTIO'`;
@@ -186,6 +187,10 @@ function crearSalonBookingController(deps = {}) {
   // ── Cliente: crear reserva con pago en punto físico ────────────────────────
   async function createSalonBooking(req, res) {
     try {
+      // Fase A · D13: si el body trae `items` es un itinerario multi-profesional.
+      if (req.body && Array.isArray(req.body.items) && req.body.items.length > 0) {
+        return createSalonItineraryBooking(req, res);
+      }
       const clientId = req.user.id;
       const body = req.body || {};
 
@@ -1461,9 +1466,603 @@ function crearSalonBookingController(deps = {}) {
     }
   }
 
+  // ═══ Fase A · D13 — Itinerario multi-profesional (encadenado automático) ═══
+
+  async function cargarOcupados(client, { salonId, proIds, dayStart, dayEndExclusive }) {
+    const map = new Map();
+    if (!proIds || proIds.length === 0) return map;
+    const res = await client.query(
+      `SELECT b.provider_id, b.scheduled_at, COALESCE(s.duration_minutes, 60) AS duration_minutes
+         FROM bookings b
+         LEFT JOIN services s ON s.id = b.service_id
+        WHERE b.provider_id = ANY($1::int[])
+          AND b.salon_id = $2
+          AND b.estado::text NOT IN (${NO_BLOQUEAN_SQL})
+          AND b.scheduled_at >= $3
+          AND b.scheduled_at < $4`,
+      [proIds, salonId, dayStart, dayEndExclusive]
+    );
+    for (const row of res.rows || []) {
+      const inicio = new Date(row.scheduled_at).getTime();
+      const fin = inicio + Number(row.duration_minutes || 60) * 60000;
+      const pid = Number(row.provider_id);
+      if (!map.has(pid)) map.set(pid, []);
+      map.get(pid).push({ startMs: inicio, endMs: fin });
+    }
+    return map;
+  }
+
+  function ventanaProfesional(proId, datos) {
+    const { salon, workerSched, profSched, localDate, dayStartMs } = datos;
+    let base;
+    if (workerSched.has(proId)) {
+      base = diaScheduleDesdeHorario(workerSched.get(proId), localDate);
+    } else if (salon.horario_atencion) {
+      base = diaScheduleDesdeHorario(salon.horario_atencion, localDate);
+    } else {
+      const p = profSched.get(proId) || {};
+      base = getColombiaSchedule({
+        date: localDate,
+        weeklySchedule: p.weekly_schedule,
+        activeStartHour: p.active_start_hour,
+        activeEndHour: p.active_end_hour,
+      });
+    }
+    const inter = intersectColombiaSchedules(base, salon.horario_atencion, localDate);
+    if (!inter || !inter.isActive) return [];
+    const startMs = dayStartMs + Number(inter.startHour) * 3600000;
+    const endMs = dayStartMs + Number(inter.endHour) * 3600000;
+    return endMs > startMs ? [{ startMs, endMs }] : [];
+  }
+
+  async function cargarContextoItinerario(client, { salonId, itemsRaw, audience }) {
+    const norm = normalizarItemsItinerario(itemsRaw);
+    if (!norm.ok) {
+      return { error: { status: 400, body: { success: false, code: 'ITINERARY_INVALID', error: norm.error } } };
+    }
+    const items = norm.items;
+
+    const salonRes = await client.query(
+      `SELECT s.id, s.id_dueno, s.nombre_salon, s.direccion, s.ciudad, s.business_profile_id,
+              s.horario_atencion, s.location_enabled, s.location_public,
+              bp.provider_id AS bp_provider_id,
+              UPPER(COALESCE(NULLIF(bp.saas_plan, ''), NULLIF(s.plan_saas, ''), 'FREEMIUM')) AS plan_saas
+         FROM salones s
+         LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
+        WHERE s.id = $1`,
+      [salonId]
+    );
+    const salon = salonRes.rows[0];
+    if (!salon) {
+      return { error: { status: 404, body: { success: false, code: 'BOOKING_SALON_NOT_FOUND', error: 'La sede no existe.' } } };
+    }
+    if (audience === 'client' && !salonVisibleEnMarketplace(salon)) {
+      return { error: { status: 404, body: { success: false, code: 'SALON_NOT_PUBLIC', error: 'No encontramos el prestador seleccionado.' } } };
+    }
+
+    const svcIds = items.map((i) => i.serviceId);
+    const svcRes = await client.query(
+      `SELECT id, provider_id, business_profile_id, salon_id, name, price, duration_minutes, category
+         FROM services
+        WHERE id = ANY($1::uuid[])
+          AND is_active = true
+          AND (salon_id = $2 OR (salon_id IS NULL AND business_profile_id = $3))`,
+      [svcIds, salonId, salon.business_profile_id]
+    );
+    const services = svcRes.rows || [];
+    const faltantes = missingServiceIds(svcIds, services);
+    if (faltantes.length > 0) {
+      return {
+        error: {
+          status: 404,
+          body: { success: false, code: 'SERVICES_NOT_FOUND', error: 'Uno o más servicios no fueron encontrados', missing_service_ids: faltantes },
+        },
+      };
+    }
+    if (services.some((s) => s.business_profile_id && salon.business_profile_id
+      && String(s.business_profile_id) !== String(salon.business_profile_id))) {
+      return { error: { status: 400, body: { success: false, code: 'BOOKING_SCOPE_MISMATCH', error: 'El servicio no pertenece a la sede seleccionada.' } } };
+    }
+    const porId = new Map(services.map((s) => [String(s.id), s]));
+
+    const elegibles = await cargarProfesionalesElegibles(client, salonId);
+    const nombrePorId = new Map(elegibles.map((p) => [Number(p.id), p.nombre]));
+    const mapRes = await client.query(
+      `SELECT service_id, professional_id, activo
+         FROM salon_service_professionals
+        WHERE salon_id = $1 AND service_id = ANY($2::uuid[])`,
+      [salonId, svcIds]
+    );
+    const mapeados = new Map();
+    for (const row of mapRes.rows || []) {
+      if (row.activo === false) continue;
+      const k = String(row.service_id);
+      if (!mapeados.has(k)) mapeados.set(k, new Set());
+      mapeados.get(k).add(Number(row.professional_id));
+    }
+
+    const resueltos = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const svc = porId.get(String(it.serviceId));
+      const durationMinutes = Math.max(parseInt(svc.duration_minutes, 10) || 60, 5);
+      const setMapeo = mapeados.get(String(svc.id));
+      const permitidos = setMapeo && setMapeo.size > 0
+        ? [...setMapeo].filter((id) => nombrePorId.has(id))
+        : [...nombrePorId.keys()];
+      if (it.requestedProfessionalId != null) {
+        const pid = it.requestedProfessionalId;
+        if (!nombrePorId.has(pid)) {
+          return {
+            error: {
+              status: 403,
+              body: {
+                success: false, code: 'BOOKING_PROFESSIONAL_NOT_IN_SALON',
+                error: 'El profesional seleccionado no pertenece a este salón o no está habilitado.',
+                item_idx: i, service_id: String(svc.id), professional_id: pid,
+              },
+            },
+          };
+        }
+        if (setMapeo && setMapeo.size > 0 && !setMapeo.has(pid)) {
+          return {
+            error: {
+              status: 403,
+              body: {
+                success: false, code: 'BOOKING_SERVICE_NOT_FOR_PROFESSIONAL',
+                error: 'El profesional seleccionado no presta uno de los servicios elegidos.',
+                item_idx: i, service_id: String(svc.id), professional_id: pid,
+              },
+            },
+          };
+        }
+        resueltos.push({ index: i, service: svc, durationMinutes, requestedProfessionalId: pid, candidates: [pid] });
+      } else {
+        if (permitidos.length === 0) {
+          return {
+            error: {
+              status: 409,
+              body: {
+                success: false, code: 'ITINERARY_SLOT_UNAVAILABLE',
+                error: `Ningún profesional habilitado presta el servicio ${svc.name}.`,
+                item_idx: i, service_id: String(svc.id), service_name: svc.name,
+                professional_id: null, professional_name: null, reason: 'SIN_PROFESIONAL',
+              },
+            },
+          };
+        }
+        resueltos.push({
+          index: i, service: svc, durationMinutes,
+          requestedProfessionalId: null,
+          candidates: permitidos.slice().sort((a, b) => a - b),
+        });
+      }
+    }
+
+    const allProIds = [...new Set(resueltos.flatMap((r) => r.candidates))];
+    const workerRes = await client.query(
+      'SELECT user_id, weekly_schedule FROM salon_worker_horarios WHERE salon_id = $1 AND user_id = ANY($2::int[])',
+      [salonId, allProIds]
+    );
+    const workerSched = new Map((workerRes.rows || []).map((r) => [Number(r.user_id), r.weekly_schedule]));
+    const profRes = await client.query(
+      'SELECT id, weekly_schedule, active_start_hour, active_end_hour FROM perfiles_prestador WHERE id = ANY($1::int[])',
+      [allProIds]
+    );
+    const profSched = new Map((profRes.rows || []).map((r) => [Number(r.id), r]));
+
+    return { ok: true, salon, items: resueltos, profNames: nombrePorId, workerSched, profSched, allProIds };
+  }
+
+  function planearConContexto(ctx, { localDate, dayStartMs, desdeMs, ocupados, now = Date.now() }) {
+    let cursor = Number(desdeMs) || 0;
+    if (cursor <= now) cursor = now + 60000;
+    const plan = [];
+    const extra = new Map();
+    for (let i = 0; i < ctx.items.length; i++) {
+      const item = ctx.items[i];
+      let encontrado = null;
+      let motivo = 'SIN_AGENDA';
+      for (const pid of item.candidates) {
+        const windows = ventanaProfesional(pid, {
+          salon: ctx.salon, workerSched: ctx.workerSched, profSched: ctx.profSched, localDate, dayStartMs,
+        });
+        if (!windows.length) {
+          if (motivo !== 'SIN_HUECO') motivo = 'SIN_AGENDA';
+          continue;
+        }
+        const busy = [...(ocupados.get(pid) || []), ...(extra.get(pid) || [])];
+        const hueco = encontrarHueco({ durationMinutes: item.durationMinutes, windows, busy, desdeMs: cursor });
+        if (hueco) {
+          encontrado = { professionalId: pid, professionalName: ctx.profNames.get(pid) || 'Profesional', ...hueco };
+          break;
+        }
+        motivo = 'SIN_HUECO';
+      }
+      if (!encontrado) {
+        const esAuto = item.requestedProfessionalId == null;
+        const nombre = esAuto ? null : (ctx.profNames.get(item.requestedProfessionalId) || 'El profesional');
+        const mensaje = esAuto
+          ? (motivo === 'SIN_AGENDA'
+            ? `Ningún profesional de este salón tiene horario ese día para ${item.service.name}.`
+            : `Ningún profesional tiene un hueco a esa hora para ${item.service.name} (agenda ocupada o no alcanza antes del cierre del salón).`)
+          : (motivo === 'SIN_AGENDA'
+            ? `${nombre} no tiene horario disponible ese día para ${item.service.name}.`
+            : `No hay hueco para ${item.service.name} con ${nombre} a partir de esa hora (agenda ocupada o no alcanza antes del cierre del salón).`);
+        return {
+          ok: false,
+          error: {
+            status: 409,
+            body: {
+              success: false, code: 'ITINERARY_SLOT_UNAVAILABLE', error: mensaje,
+              item_idx: item.index, service_id: String(item.service.id), service_name: item.service.name,
+              professional_id: item.requestedProfessionalId, professional_name: nombre, reason: motivo,
+            },
+          },
+        };
+      }
+      if (!extra.has(encontrado.professionalId)) extra.set(encontrado.professionalId, []);
+      extra.get(encontrado.professionalId).push({ startMs: encontrado.startMs, endMs: encontrado.endMs });
+      plan.push({ item, ...encontrado });
+      cursor = encontrado.endMs;
+    }
+    return { ok: true, plan };
+  }
+
+  async function getItineraryAvailability(req, res) {
+    try {
+      const salonId = enteroPositivo(req.params.salonId);
+      if (!salonId) return res.status(400).json({ success: false, error: 'salon_id inválido' });
+      const date = String((req.query && req.query.date) || '').trim();
+      const range = date ? getColombiaDayRange(`${date}T12:00:00.000Z`) : null;
+      if (!range || range.localDate !== date) {
+        return res.status(400).json({ success: false, code: 'BOOKING_DATE_INVALID', error: 'date debe tener formato YYYY-MM-DD.' });
+      }
+      let rawItems = req.query.items;
+      if (typeof rawItems === 'string') {
+        try { rawItems = JSON.parse(rawItems); } catch (_) { rawItems = null; }
+      }
+      const localDate = range.localDate;
+      const dayStartMs = new Date(`${localDate}T00:00:00-05:00`).getTime();
+
+      const result = await conSistema(async (client) => {
+        const ctx = await cargarContextoItinerario(client, { salonId, itemsRaw: rawItems, audience: req.appAudience });
+        if (ctx.error) return ctx.error;
+        const ocupados = await cargarOcupados(client, {
+          salonId, proIds: ctx.allProIds, dayStart: range.start, dayEndExclusive: range.endExclusive,
+        });
+        const first = ctx.items[0];
+        const ventanasFirst = first.candidates.flatMap((pid) => ventanaProfesional(pid, {
+          salon: ctx.salon, workerSched: ctx.workerSched, profSched: ctx.profSched, localDate, dayStartMs,
+        }));
+        if (!ventanasFirst.length) {
+          return {
+            status: 200,
+            body: {
+              success: true, date: localDate, starts: [],
+              failure: {
+                success: false, code: 'ITINERARY_SLOT_UNAVAILABLE', reason: 'SIN_AGENDA',
+                error: `No hay horario disponible ese día para ${first.service.name}.`,
+                item_idx: 0, service_id: String(first.service.id), service_name: first.service.name,
+                professional_id: first.requestedProfessionalId,
+              },
+            },
+          };
+        }
+        const minStart = Math.min(...ventanasFirst.map((w) => w.startMs));
+        const maxEnd = Math.max(...ventanasFirst.map((w) => w.endMs));
+        const paso = 15 * 60000;
+        const ahora = Date.now();
+        let t = Math.max(minStart, ahora + 60000 - minStart > 0
+          ? minStart + Math.ceil((ahora + 60000 - minStart) / paso) * paso
+          : minStart);
+        const starts = [];
+        for (; t + first.durationMinutes * 60000 <= maxEnd && starts.length < 48; t += paso) {
+          const r = planearConContexto(ctx, { localDate, dayStartMs, desdeMs: t, ocupados, now: ahora });
+          if (r.ok) {
+            starts.push({
+              scheduled_at: new Date(r.plan[0].startMs).toISOString(),
+              ends_at: new Date(r.plan[r.plan.length - 1].endMs).toISOString(),
+              itinerary: r.plan.map((p) => ({
+                service_id: String(p.item.service.id),
+                service_name: p.item.service.name,
+                professional_id: p.professionalId,
+                professional_name: p.professionalName,
+                scheduled_at: new Date(p.startMs).toISOString(),
+                ends_at: new Date(p.endMs).toISOString(),
+                duration_minutes: p.item.durationMinutes,
+              })),
+            });
+          }
+        }
+        let failure = null;
+        if (starts.length === 0) {
+          const diag = planearConContexto(ctx, { localDate, dayStartMs, desdeMs: Math.max(minStart, ahora + 60000), ocupados, now: ahora });
+          failure = diag.ok ? null : diag.error.body;
+        }
+        return { status: 200, body: { success: true, date: localDate, starts, failure } };
+      });
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR getItineraryAvailability:', error.message);
+      return res.status(500).json({ success: false, error: 'No se pudo calcular la disponibilidad del itinerario.' });
+    }
+  }
+
+  async function createSalonItineraryBooking(req, res) {
+    try {
+      const clientId = req.user.id;
+      const body = req.body || {};
+      const salonId = enteroPositivo(body.salon_id ?? body.salonId);
+      if (!salonId) return res.status(400).json({ success: false, code: 'BOOKING_SALON_INVALID', error: 'salon_id inválido' });
+      if (!body.scheduled_at) {
+        return res.status(400).json({ success: false, code: 'BOOKING_FIELDS_MISSING', error: 'Falta scheduled_at (hora de inicio del primer servicio).' });
+      }
+      const newStart = new Date(body.scheduled_at);
+      if (Number.isNaN(newStart.getTime())) {
+        return res.status(400).json({ success: false, code: 'BOOKING_DATETIME_INVALID', error: 'Fecha de reserva inválida.' });
+      }
+      const bookingDay = getColombiaDayRange(newStart);
+      if (!bookingDay) {
+        return res.status(400).json({ success: false, code: 'BOOKING_DATETIME_INVALID', error: 'Fecha de reserva inválida.' });
+      }
+      if (newStart.getTime() <= Date.now()) {
+        return res.status(400).json({ success: false, code: 'BOOKING_DATETIME_PAST', error: 'Selecciona una fecha y hora futura.' });
+      }
+      const localDate = bookingDay.localDate;
+      const dayStartMs = new Date(`${localDate}T00:00:00-05:00`).getTime();
+
+      const result = await conSistema(async (client) => {
+        const ctx = await cargarContextoItinerario(client, { salonId, itemsRaw: body.items, audience: req.appAudience });
+        if (ctx.error) return ctx.error;
+        for (const pid of [...ctx.allProIds].sort((a, b) => a - b)) {
+          await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [pid, localDate]);
+        }
+        const ocupados = await cargarOcupados(client, {
+          salonId, proIds: ctx.allProIds, dayStart: bookingDay.start, dayEndExclusive: bookingDay.endExclusive,
+        });
+        const planRes = planearConContexto(ctx, {
+          localDate, dayStartMs, desdeMs: newStart.getTime(), ocupados, now: Date.now(),
+        });
+        if (!planRes.ok) return planRes.error;
+        const plan = planRes.plan;
+
+        // Idempotencia por doble toque (mismo inicio, mismo cliente, últimos 2 min).
+        const dupRes = await client.query(
+          `SELECT b.id
+             FROM bookings b
+            WHERE b.client_id = $1 AND b.salon_id = $2
+              AND b.scheduled_at = $3 AND b.payment_mode = 'AT_SALON'
+              AND b.estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO')
+              AND COALESCE(b.productos_adicionales->>'is_primary', 'true') = 'true'
+              AND b.productos_adicionales->>'group_id' IS NOT NULL
+              AND b.created_at > now() - interval '2 minutes'
+            LIMIT 1`,
+          [clientId, salonId, new Date(plan[0].startMs)]
+        );
+        if (dupRes.rows.length > 0) {
+          return { status: 200, body: { success: true, booking_id: dupRes.rows[0].id, idempotente: true } };
+        }
+
+        const fiscalId = Number(ctx.salon.bp_provider_id || ctx.salon.id_dueno || plan[0].professionalId);
+        const fiscalRes = await client.query('SELECT responsable_iva, tarifa_iva FROM usuarios WHERE id = $1', [fiscalId]);
+        const responsableIva = fiscalRes.rows.length > 0 && fiscalRes.rows[0].responsable_iva === true;
+        const tarifaIvaAplicada = responsableIva ? Number(fiscalRes.rows[0].tarifa_iva ?? 0.19) : 0;
+
+        const pin = crypto.randomInt(1000, 10000).toString();
+        const ids = plan.map(() => crypto.randomUUID());
+        const primaryId = ids[0];
+        const direccionSalon = [ctx.salon.direccion, ctx.salon.ciudad].filter(Boolean).join(', ') || null;
+        const origin = bookingOriginForAudience(req.appAudience);
+        const created = [];
+        let total = 0;
+        for (let i = 0; i < plan.length; i++) {
+          const paso = plan[i];
+          const id = ids[i];
+          const svc = paso.item.service;
+          const metadata = {
+            products: [],
+            booking_origin: origin,
+            payment_mode: 'AT_SALON',
+            group_id: primaryId,
+            linked_booking_ids: ids.filter((x) => x !== id),
+            is_primary: i === 0,
+            primary_booking_id: primaryId,
+            group_position: i,
+          };
+          const svcPrice = parseFloat(svc.price);
+          const svcIva = discriminarIva(svcPrice, tarifaIvaAplicada);
+          const ins = await client.query(
+            `INSERT INTO bookings
+               (id, client_id, provider_id, service_id, business_profile_id, salon_id, scheduled_at,
+                valor_bruto, tarifa_reserva, subtotal_base, iva_valor, tarifa_iva_aplicada,
+                service_address, notes, estado, payment_status, payment_mode, pin_verificacion,
+                productos_adicionales)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10, $11, $12, $13,
+                     'CONFIRMADA', 'pending_at_salon', 'AT_SALON', $14, $15::jsonb)
+             RETURNING id, scheduled_at, estado, payment_status, payment_mode, valor_bruto, pin_verificacion`,
+            [
+              id, clientId, paso.professionalId, svc.id,
+              svc.business_profile_id || ctx.salon.business_profile_id || null,
+              salonId, new Date(paso.startMs), svcPrice, svcIva.subtotalBase, svcIva.ivaValor,
+              tarifaIvaAplicada, direccionSalon, body.notes ? String(body.notes) : null, pin,
+              JSON.stringify(metadata),
+            ]
+          );
+          total += svcPrice;
+          created.push({
+            ...ins.rows[0],
+            service_id: String(svc.id),
+            service_name: svc.name,
+            professional_id: paso.professionalId,
+            professional_name: paso.professionalName,
+            ends_at: new Date(paso.endMs).toISOString(),
+            is_primary: i === 0,
+            group_position: i,
+          });
+        }
+        return {
+          status: 201,
+          body: {
+            success: true,
+            message: 'Reserva confirmada. El pago de cada servicio se realiza en el salón.',
+            booking_id: primaryId,
+            group_id: primaryId,
+            pin_verificacion: pin,
+            total,
+            bookings: created,
+          },
+          notify: {
+            providerIds: [...new Set(plan.map((p) => p.professionalId))],
+            ownerId: Number(ctx.salon.id_dueno),
+          },
+        };
+      });
+
+      if (result.status === 201 && result.notify) {
+        try {
+          const mensaje = '¡Tienes una nueva reserva en GlowApp! Alerta auditiva: GlowApp';
+          for (const pid of result.notify.providerIds || []) await notificar(pid, mensaje);
+          const ownerId = result.notify.ownerId;
+          if (ownerId && !(result.notify.providerIds || []).includes(ownerId)) await notificar(ownerId, mensaje);
+        } catch (notifyErr) {
+          console.error('⚠️ Error al notificar itinerario:', notifyErr.message);
+        }
+      }
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR createSalonItineraryBooking:', error.message);
+      return res.status(500).json({ success: false, error: 'No se pudo crear la reserva del itinerario.' });
+    }
+  }
+
+  /** Devolución 100% de una cita cobrada EN CITA (D12/D13.3), dentro de una tx. */
+  async function devolverCitaEnCaja(client, { booking, salonId, actorId }) {
+    if (String(booking.payment_mode || '') !== 'AT_SALON') return null;
+    if (String(booking.payment_status || '') === 'refunded') {
+      return { booking_id: booking.id, monto: null, payment_status: 'refunded', ya_devuelta: true };
+    }
+    if (String(booking.payment_status || '') !== 'paid') return null;
+    const ingresoRes = await client.query(
+      `SELECT id, tenant_id, monto, metodo_pago, constancia_ref
+         FROM caja_movimientos
+        WHERE booking_id = $1 AND salon_id = $2
+          AND tipo = 'INGRESO' AND concepto = 'SERVICIO'
+        ORDER BY fecha_movimiento ASC LIMIT 1`,
+      [booking.id, salonId]
+    );
+    const ingreso = ingresoRes.rows[0];
+    if (!ingreso) {
+      return { booking_id: booking.id, monto: 0, payment_status: 'paid', error: 'Sin ingreso en caja; corrige la caja antes de devolver.' };
+    }
+    const monto = Number(ingreso.monto);
+    const idempotencyKey = `booking-${booking.id}-refund`;
+    const descripcion = `Devolución total de la cita ${String(booking.service_name || '').trim() || 'Servicio'} (cobro en el salón)`;
+    const requestHash = crypto.createHash('sha256')
+      .update(JSON.stringify({ booking_id: booking.id, salon_id: salonId, monto, tipo: 'DEVOLUCION' }))
+      .digest('hex');
+    await client.query(
+      `INSERT INTO caja_movimientos
+         (tenant_id, salon_id, tipo, concepto, descripcion, monto, metodo_pago,
+          persona_id, booking_id, constancia_ref, registrado_por, fecha_movimiento,
+          idempotency_key, request_hash)
+       VALUES ($1, $2, 'GASTO', 'DEVOLUCION', $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11)
+       ON CONFLICT (tenant_id, salon_id, idempotency_key)
+         WHERE idempotency_key IS NOT NULL DO NOTHING`,
+      [
+        ingreso.tenant_id, salonId, descripcion, monto, ingreso.metodo_pago || 'EFECTIVO',
+        booking.provider_id || null, booking.id, nuevaConstancia(salonId), actorId,
+        idempotencyKey, requestHash,
+      ]
+    );
+    await client.query(
+      `UPDATE bookings
+          SET payment_status = 'refunded',
+              devuelto_en = COALESCE(devuelto_en, NOW()),
+              devuelto_por = COALESCE(devuelto_por, $3)
+        WHERE id = $1 AND salon_id = $2`,
+      [booking.id, salonId, actorId]
+    );
+    return { booking_id: booking.id, monto, payment_status: 'refunded' };
+  }
+
+  /** Cliente: cancelar todo el itinerario (D13.4). Devuelve lo cobrado de cada cita no realizada. */
+  async function cancelSalonItinerary(req, res) {
+    try {
+      const bookingId = String((req.body && (req.body.booking_id || req.body.bookingId)) || '').trim();
+      if (!UUID_RE.test(bookingId)) {
+        return res.status(400).json({ success: false, code: 'BOOKING_ID_INVALID', error: 'booking_id inválido.' });
+      }
+      const result = await conSistema(async (client) => {
+        const bRes = await client.query(
+          `SELECT b.id, b.salon_id, b.client_id, b.provider_id, b.estado, b.payment_mode,
+                  b.payment_status, b.productos_adicionales
+             FROM bookings b WHERE b.id = $1`,
+          [bookingId]
+        );
+        const base = bRes.rows[0];
+        if (!base) return { status: 404, body: { success: false, code: 'BOOKING_NOT_FOUND', error: 'Cita no encontrada.' } };
+        if (Number(base.client_id) !== Number(req.user.id)) {
+          return { status: 403, body: { success: false, code: 'BOOKING_NOT_OWN', error: 'Esta cita no te pertenece.' } };
+        }
+        const meta = base.productos_adicionales || {};
+        const ids = [...new Set([
+          base.id,
+          ...(Array.isArray(meta.linked_booking_ids) ? meta.linked_booking_ids : []),
+          ...(meta.primary_booking_id ? [meta.primary_booking_id] : []),
+          ...(meta.group_id ? [meta.group_id] : []),
+        ].map(String))];
+        if (ids.length > 20 || ids.some((id) => !UUID_RE.test(id))) {
+          return { status: 400, body: { success: false, code: 'ITINERARY_GROUP_INVALID', error: 'Grupo de reserva inválido.' } };
+        }
+        const groupRes = await client.query(
+          `SELECT b.id, b.salon_id, b.provider_id, b.estado, b.payment_mode, b.payment_status,
+                  s.name AS service_name
+             FROM bookings b LEFT JOIN services s ON s.id = b.service_id
+            WHERE b.id = ANY($1::uuid[]) AND b.client_id = $2
+            ORDER BY b.scheduled_at`,
+          [ids, req.user.id]
+        );
+        const terminal = new Set(['CANCELADA', 'CANCELLED', 'NO_ASISTIO', 'COMPLETADA', 'COMPLETED']);
+        const canceladas = [];
+        const yaTerminadas = [];
+        const devoluciones = [];
+        for (const b of groupRes.rows) {
+          const estado = String(b.estado || '').toUpperCase();
+          if (terminal.has(estado)) {
+            yaTerminadas.push({ booking_id: b.id, estado, service_name: b.service_name });
+            continue;
+          }
+          const upd = await client.query(
+            `UPDATE bookings
+                SET estado = 'CANCELADA', cancelado_por = 'CLIENTE', cancelado_at = NOW()
+              WHERE id = $1 AND estado::text NOT IN ('CANCELADA', 'CANCELLED', 'NO_ASISTIO', 'COMPLETADA', 'COMPLETED')
+              RETURNING id`,
+            [b.id]
+          );
+          if (!upd.rows.length) continue;
+          canceladas.push({ booking_id: b.id, service_name: b.service_name });
+          const dev = await devolverCitaEnCaja(client, { booking: b, salonId: b.salon_id, actorId: req.user.id });
+          if (dev) devoluciones.push({ ...dev, service_name: b.service_name });
+        }
+        return {
+          status: 200,
+          body: { success: true, booking_id: base.id, canceladas, ya_terminadas: yaTerminadas, devoluciones },
+        };
+      });
+      return res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error('❌ ERROR cancelSalonItinerary:', error.message);
+      return res.status(500).json({ success: false, error: 'No se pudo cancelar el itinerario.' });
+    }
+  }
+
   return {
     listSalonProfessionals,
     createSalonBooking,
+    createSalonItineraryBooking,
+    getItineraryAvailability,
+    cancelSalonItinerary,
     payBookingAtSalon,
     createWalkInBooking,
     getServiceProfessionals,

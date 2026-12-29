@@ -18,6 +18,9 @@ router.post('/bookings', authMiddleware, requireEmailVerified, bookingController
 router.get('/salons/:salonId/professionals', authMiddleware, salonBookingController.listSalonProfessionals);
 // Reserva de salón con pago en el punto físico (sin Wompi para el servicio).
 router.post('/bookings/salon', authMiddleware, requireEmailVerified, salonBookingController.createSalonBooking);
+// Fase A · D13: disponibilidad de itinerario multi-profesional y cancelación total.
+router.get('/salons/:salonId/itinerary-availability', authMiddleware, salonBookingController.getItineraryAvailability);
+router.post('/bookings/salon/itinerary-cancel', authMiddleware, requireEmailVerified, salonBookingController.cancelSalonItinerary);
 
 // 🔹 PANEL DE PRESTADOR: OBTENER CITAS
 router.get('/bookings/provider', authMiddleware, pilaCheck, bookingController.getProviderBookings);
