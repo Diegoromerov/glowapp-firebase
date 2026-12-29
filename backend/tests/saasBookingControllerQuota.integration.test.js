@@ -63,13 +63,25 @@ describeWithPostgres('SaaS booking quota through the controller on PostgreSQL/RL
       [profileId, providerId, verticalId]
     );
 
+    // Fase 2 (D10): los salones ya no pueden quedar sin horario_atencion; el
+    // fixture abre todos los días 08:00–18:00 para que la prueba de cuota no
+    // dependa del día de la semana en que corra (12:00 Bogotá siempre cae dentro).
+    const horarioTodosLosDias = JSON.stringify({
+      lunes: { open: true, start: '08:00', end: '18:00' },
+      martes: { open: true, start: '08:00', end: '18:00' },
+      miercoles: { open: true, start: '08:00', end: '18:00' },
+      jueves: { open: true, start: '08:00', end: '18:00' },
+      viernes: { open: true, start: '08:00', end: '18:00' },
+      sabado: { open: true, start: '08:00', end: '18:00' },
+      domingo: { open: true, start: '08:00', end: '18:00' },
+    });
     const salon = await adminPool.query(
       `INSERT INTO salones
          (id_dueno, nombre_salon, business_profile_id, plan_saas, tenant_id,
-          location_enabled, location_public)
-       VALUES ($1, 'Quota provider', $2, 'FREEMIUM', 1, true, true)
+          location_enabled, location_public, horario_atencion)
+       VALUES ($1, 'Quota provider', $2, 'FREEMIUM', 1, true, true, $3::jsonb)
        RETURNING id`,
-      [providerId, profileId]
+      [providerId, profileId, horarioTodosLosDias]
     );
     salonId = salon.rows[0].id;
 
