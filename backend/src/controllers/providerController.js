@@ -4,6 +4,7 @@ const { getPlansWithEntitlement, SAAS_CAPABILITIES } = require('../config/saasEn
 const { runAsSystem } = require('../config/tenantRouting');
 const { getColombiaDayRange, getColombiaDateParts, isValidColombiaDate, getColombiaSchedule, intersectColombiaSchedules, buildAvailabilitySlots } = require('../utils/bookingCalendar');
 const { evaluarElegibilidadReserva, salonVisibleEnMarketplace } = require('../utils/bookingEligibility');
+const { diaScheduleDesdeHorario } = require('../utils/salonSchedule');
 
 // GET /api/providers → LISTA DE PRESTADORES Y SALONES (Geolocalización con PostGIS y Entitlements)
 exports.getProviders = async (req, res) => {
@@ -735,21 +736,31 @@ exports.getProviderSlots = async (req, res) => {
       return { start, end };
     });
 
-    // 3. Obtener el horario configurado del prestador
+    // 3. Obtener el horario configurado del prestador (en salón: su horario
+    // por salón si existe; si no, el horario_atencion del salón — Fase 2).
     const hoursRes = await runAsSystem({ pool }, (client) => client.query(
-      `SELECT p.active_start_hour, p.active_end_hour, p.weekly_schedule, s.horario_atencion
+      `SELECT p.active_start_hour, p.active_end_hour, p.weekly_schedule, s.horario_atencion,
+              h.weekly_schedule AS horario_trabajadora
          FROM (SELECT $1::integer AS provider_id, $2::integer AS salon_id) requested
          LEFT JOIN perfiles_prestador p ON p.id = requested.provider_id
-         LEFT JOIN salones s ON s.id = requested.salon_id`, [providerId, targetSalonId]
+         LEFT JOIN salones s ON s.id = requested.salon_id
+         LEFT JOIN salon_worker_horarios h ON h.salon_id = requested.salon_id AND h.user_id = requested.provider_id`, [providerId, targetSalonId]
     ));
     
     const providerHours = hoursRes.rows[0] || {};
-    const providerSchedule = getColombiaSchedule({
-      date,
-      weeklySchedule: providerHours.weekly_schedule,
-      activeStartHour: providerHours.active_start_hour,
-      activeEndHour: providerHours.active_end_hour,
-    });
+    let providerSchedule;
+    if (providerHours.horario_trabajadora) {
+      providerSchedule = diaScheduleDesdeHorario(providerHours.horario_trabajadora, date);
+    } else if (providerHours.horario_atencion) {
+      providerSchedule = diaScheduleDesdeHorario(providerHours.horario_atencion, date);
+    } else {
+      providerSchedule = getColombiaSchedule({
+        date,
+        weeklySchedule: providerHours.weekly_schedule,
+        activeStartHour: providerHours.active_start_hour,
+        activeEndHour: providerHours.active_end_hour,
+      });
+    }
     const schedule = intersectColombiaSchedules(providerSchedule, providerHours.horario_atencion, date);
 
     if (!schedule?.isActive) {

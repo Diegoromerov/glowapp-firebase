@@ -13,6 +13,7 @@ const {
 const { getSalonProfile, updateSalonProfile } = require('../controllers/salonProfileController');
 const salonBookingController = require('../controllers/salonBookingController');
 const salonWorkersController = require('../controllers/salonWorkersController');
+const salonScheduleController = require('../controllers/salonScheduleController');
 const auraSalonController = require('../controllers/auraSalonController');
 const { authMiddleware } = require('../middleware/auth');
 const { requireSalonEntitlement } = require('../middleware/salonEntitlement');
@@ -418,4 +419,19 @@ router.get(
   authMiddleware,
   requireSalonRole(...ROLES_TRABAJADOR_VISTA),
   salonWorkersController.myEarnings
+);
+
+// Fase 2 · D9.2 · D10 — horario de la trabajadora en este salón (precargado
+// con el horario_atencion del salón; solo puede acotarse).
+router.get(
+  '/:salonId/me/schedule',
+  authMiddleware,
+  requireSalonRole(...ROLES_TRABAJADOR_VISTA),
+  salonScheduleController.getMySchedule
+);
+router.put(
+  '/:salonId/me/schedule',
+  authMiddleware,
+  requireSalonRole(...ROLES_TRABAJADOR_VISTA),
+  salonScheduleController.putMySchedule
 );

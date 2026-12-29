@@ -1,6 +1,7 @@
 const { pool } = require('../config/db');
 const tenantRouting = require('../config/tenantRouting');
 const salonNameService = require('../services/salonNameService');
+const { normalizarHorarioSalon } = require('../utils/salonSchedule');
 
 const PROFILE_FIELDS = Object.freeze({
   // business_profiles.name has VARCHAR(150); keep both representations valid.
@@ -12,30 +13,13 @@ const PROFILE_FIELDS = Object.freeze({
 });
 
 function validateSchedule(schedule) {
-  if (schedule === null) return null;
-  if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule)) {
-    throw new Error('El horario debe ser un objeto por días de la semana.');
+  // D10.1: el horario de atención del salón es obligatorio (no se puede
+  // guardar el perfil sin él ni dejarlo vacío). Validación única en utils.
+  const resultado = normalizarHorarioSalon(schedule, { requerirDiaAbierto: true });
+  if (!resultado.ok) {
+    throw new Error(resultado.error);
   }
-  const days = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
-  const normalized = {};
-  for (const day of days) {
-    const value = schedule[day];
-    if (value === undefined) continue;
-    if (!value || typeof value !== 'object' || typeof value.open !== 'boolean') {
-      throw new Error(`El horario de ${day} no es válido.`);
-    }
-    if (!value.open) {
-      normalized[day] = { open: false };
-      continue;
-    }
-    const validTime = (time) => typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
-    if (!validTime(value.start) || !validTime(value.end) || value.start >= value.end) {
-      throw new Error(`Indica una hora de apertura y cierre válidas para ${day}.`);
-    }
-    normalized[day] = { open: true, start: value.start, end: value.end };
-  }
-  if (!Object.keys(normalized).length) throw new Error('Agrega al menos un día al horario.');
-  return normalized;
+  return resultado.horario;
 }
 
 exports.getSalonProfile = async (req, res) => {

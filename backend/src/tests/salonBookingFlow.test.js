@@ -266,6 +266,63 @@ describe('POST /api/bookings/salon (pago en punto físico)', () => {
     // La cita primaria ya no carga el total del grupo: cada una es cobrable.
     expect(inserts.every((i) => Number(i.params[7]) > 0)).toBe(true);
   });
+
+  // ── Fase 2 · D9.2 · D10: horario por salón de la trabajadora ──────────────
+  function diaFuturoBogota() {
+    const objetivo = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const ymd = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(objetivo);
+    const dias = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+    return dias[new Date(`${ymd}T12:00:00.000Z`).getUTCDay()];
+  }
+  function horarioDeUnDia(dia, campos) {
+    return { [dia]: campos };
+  }
+
+  test('Fase 2: si la trabajadora tiene horario en este salón, la cita fuera de él se rechaza', async () => {
+    const dia = diaFuturoBogota();
+    const client = clienteFalso(reglasCreacion({
+      hours: {
+        active_start_hour: 6, active_end_hour: 22, weekly_schedule: null,
+        horario_atencion: horarioDeUnDia(dia, { open: true, start: '08:00', end: '18:00' }),
+        horario_trabajadora: horarioDeUnDia(dia, { open: true, start: '09:00', end: '12:00' }),
+      },
+    }));
+    const res = resMock();
+    await controlador(client).createSalonBooking(reqMock({ body: bodyBase() }), res); // 15:00
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('BOOKING_SLOT_INVALID');
+  });
+
+  test('Fase 2: sin horario propio en el salón manda el horario_atencion del salón (precargado)', async () => {
+    const dia = diaFuturoBogota();
+    const client = clienteFalso(reglasCreacion({
+      hours: {
+        active_start_hour: 6, active_end_hour: 22, weekly_schedule: null,
+        horario_atencion: horarioDeUnDia(dia, { open: true, start: '08:00', end: '18:00' }),
+      },
+    }));
+    const res = resMock();
+    await controlador(client).createSalonBooking(reqMock({ body: bodyBase() }), res); // 15:00
+    expect(res.statusCode).toBe(201);
+    expect(res.body.booking).toMatchObject({ estado: 'CONFIRMADA', payment_mode: 'AT_SALON' });
+  });
+
+  test('Fase 2: día cerrado del salón rechaza la cita aunque la profesional tuviera horario semanal global', async () => {
+    const dia = diaFuturoBogota();
+    const client = clienteFalso(reglasCreacion({
+      hours: {
+        active_start_hour: 6, active_end_hour: 22,
+        weekly_schedule: { [dia]: { activo: true, inicio: 8, fin: 20 } },
+        horario_atencion: { ...horarioDeUnDia(dia, { open: false }) },
+      },
+    }));
+    const res = resMock();
+    await controlador(client).createSalonBooking(reqMock({ body: bodyBase() }), res);
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('BOOKING_SLOT_INVALID');
+  });
 });
 
 describe('PATCH /api/salon/:salonId/bookings/:bookingId/pay-at-salon', () => {

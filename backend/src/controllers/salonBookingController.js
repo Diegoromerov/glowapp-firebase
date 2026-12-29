@@ -30,6 +30,7 @@ const {
   isWithinColombiaSchedule,
 } = require('../utils/bookingCalendar');
 const { evaluarElegibilidadReserva, salonVisibleEnMarketplace } = require('../utils/bookingEligibility');
+const { diaScheduleDesdeHorario } = require('../utils/salonSchedule');
 const { discriminarIva } = require('../utils/iva');
 const { bookingOriginForAudience } = require('../utils/bookingOrigin');
 const { nuevaConstancia } = require('./cajaController');
@@ -364,19 +365,32 @@ function crearSalonBookingController(deps = {}) {
         );
 
         const hoursRes = await client.query(
-          `SELECT p.active_start_hour, p.active_end_hour, p.weekly_schedule, s.horario_atencion
+          `SELECT p.active_start_hour, p.active_end_hour, p.weekly_schedule, s.horario_atencion,
+                  h.weekly_schedule AS horario_trabajadora
              FROM (SELECT CAST($1 AS integer) AS provider_id, CAST($2 AS integer) AS salon_id) requested
              LEFT JOIN perfiles_prestador p ON p.id = requested.provider_id
-             LEFT JOIN salones s ON s.id = requested.salon_id`,
+             LEFT JOIN salones s ON s.id = requested.salon_id
+             LEFT JOIN salon_worker_horarios h ON h.salon_id = requested.salon_id AND h.user_id = requested.provider_id`,
           [providerId, salonId]
         );
         const hours = hoursRes.rows[0] || {};
-        const providerSchedule = getColombiaSchedule({
-          date: bookingDay.localDate,
-          weeklySchedule: hours.weekly_schedule,
-          activeStartHour: hours.active_start_hour,
-          activeEndHour: hours.active_end_hour,
-        });
+        // Fase 2 · D9.2 · D10: en un salón manda el horario de la trabajadora
+        // EN ESE SALÓN; si no lo ha personalizado, manda el horario_atencion
+        // del salón (precargado). El weekly_schedule global es solo respaldo
+        // si el salón aún no tiene horario_atencion.
+        let providerSchedule;
+        if (hours.horario_trabajadora) {
+          providerSchedule = diaScheduleDesdeHorario(hours.horario_trabajadora, bookingDay.localDate);
+        } else if (hours.horario_atencion) {
+          providerSchedule = diaScheduleDesdeHorario(hours.horario_atencion, bookingDay.localDate);
+        } else {
+          providerSchedule = getColombiaSchedule({
+            date: bookingDay.localDate,
+            weeklySchedule: hours.weekly_schedule,
+            activeStartHour: hours.active_start_hour,
+            activeEndHour: hours.active_end_hour,
+          });
+        }
         const schedule = intersectColombiaSchedules(providerSchedule, hours.horario_atencion, bookingDay.localDate);
         if (!isWithinColombiaSchedule({
           scheduledAt: newStart,

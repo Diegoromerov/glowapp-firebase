@@ -3,6 +3,7 @@ const tenantRouting = require('../config/tenantRouting');
 const { hasEntitlement, PLAN_ENTITLEMENTS, SAAS_CAPABILITIES } = require('../config/saasEntitlements');
 const { ensureSalonOwnerIdentity } = require('../services/salonIdentity');
 const saasMembershipService = require('../services/saasMembershipService');
+const { resolverHorarioInicialSalon } = require('../utils/salonSchedule');
 const {
   listSalonMembers,
   getMemberRole,
@@ -90,10 +91,19 @@ exports.createSalon = async (req, res) => {
   console.log(`🏢 createSalon solicitado por Usuario ID ${req.user ? req.user.id : 'desconocido'}`);
   try {
     const ownerId = req.user.id;
-    const { nombre_salon, nit, direccion, telefono, ciudad, latitude, longitude, location_public } = req.body;
+    const { nombre_salon, nit, direccion, telefono, ciudad, latitude, longitude, location_public, horario_atencion } = req.body;
 
     if (!nombre_salon) {
       return res.status(400).json({ error: 'El nombre del salón es obligatorio.' });
+    }
+
+    // D10.1: si el horario viene en el body debe ser válido; si no viene se
+    // usa el del dueño (weekly_schedule) o el default L–S 08:00–18:00.
+    if (horario_atencion !== undefined && horario_atencion !== null) {
+      const val = resolverHorarioInicialSalon({ horario_atencion });
+      if (!val.ok) {
+        return res.status(400).json({ success: false, code: 'SCHEDULE_INVALID', error: val.error });
+      }
     }
 
     const lat = latitude !== undefined && latitude !== null ? parseFloat(latitude) : null;
@@ -106,7 +116,7 @@ exports.createSalon = async (req, res) => {
     const query = `
       INSERT INTO salones (
         nombre_salon, nit, direccion, telefono, ciudad, id_dueno, plan_saas,
-        latitude, longitude, ubicacion, location_enabled, location_public
+        latitude, longitude, ubicacion, location_enabled, location_public, horario_atencion
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, 'FREE_TRIAL',
@@ -114,9 +124,9 @@ exports.createSalon = async (req, res) => {
         CASE WHEN $7::numeric IS NOT NULL AND $8::numeric IS NOT NULL
              THEN ST_SetSRID(ST_MakePoint($8, $7), 4326)::geography
              ELSE NULL END,
-        $9, $10
+        $9, $10, $11::jsonb
       )
-      RETURNING id, nombre_salon, nit, direccion, ciudad, telefono, plan_saas, latitude, longitude, location_enabled, location_public`;
+      RETURNING id, nombre_salon, nit, direccion, ciudad, telefono, plan_saas, latitude, longitude, location_enabled, location_public, horario_atencion`;
 
     const provision = async (client) => {
       // The owner-seed trigger still validates the authenticated actor while
@@ -150,6 +160,22 @@ exports.createSalon = async (req, res) => {
           created: false,
         };
       }
+      // D10.1: horario inicial = body validado → weekly_schedule del dueño →
+      // default L–S 08:00–18:00 (nunca queda NULL).
+      const duenoPerfilRes = await client.query(
+        'SELECT weekly_schedule FROM perfiles_prestador WHERE id = $1',
+        [ownerId]
+      );
+      const horarioInicial = resolverHorarioInicialSalon({
+        horario_atencion,
+        weekly_schedule_dueno: (duenoPerfilRes.rows[0] || {}).weekly_schedule,
+      });
+      if (!horarioInicial.ok) {
+        const error = new Error(horarioInicial.error);
+        error.code = 'SCHEDULE_INVALID';
+        error.httpStatus = 400;
+        throw error;
+      }
       const salonRes = await client.query(query, [
         nombre_salon,
         nit || null,
@@ -160,7 +186,8 @@ exports.createSalon = async (req, res) => {
         hasValidCoords ? lat : null,
         hasValidCoords ? lon : null,
         locationEnabled,
-        isPublic
+        isPublic,
+        JSON.stringify(horarioInicial.horario)
       ]);
       const salon = salonRes.rows[0];
 
@@ -230,6 +257,9 @@ exports.createSalon = async (req, res) => {
       salon
     });
   } catch (error) {
+    if (error && error.httpStatus === 400) {
+      return res.status(400).json({ success: false, code: error.code || 'BAD_REQUEST', error: error.message });
+    }
     console.error('❌ ERROR CREATE SALON:', error.message);
     res.status(500).json({ error: 'Error al registrar el salón de belleza' });
   }

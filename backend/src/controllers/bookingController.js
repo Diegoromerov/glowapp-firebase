@@ -38,6 +38,7 @@ const usageMeteringService = require('../services/usageMeteringService');
 const { reserveDirectBookingQuota } = require('../services/saasDirectBookingQuota');
 const { getMonthPeriod } = require('../config/saasCatalog');
 const { getColombiaDayRange, getColombiaSchedule, intersectColombiaSchedules, isWithinColombiaSchedule } = require('../utils/bookingCalendar');
+const { diaScheduleDesdeHorario } = require('../utils/salonSchedule');
 const { getActiveBookingSalonId, canManageBooking } = require('../utils/bookingAccess');
 const { isSaasDirectBookingAudience, bookingOriginForAudience } = require('../utils/bookingOrigin');
 const { ACTIONS } = require('../services/authorizationService');
@@ -540,19 +541,30 @@ exports.createBooking = async (req, res) => {
       );
 
       const providerHours = await sequelize.query(
-        `SELECT p.active_start_hour, p.active_end_hour, p.weekly_schedule, s.horario_atencion
+        `SELECT p.active_start_hour, p.active_end_hour, p.weekly_schedule, s.horario_atencion,
+                h.weekly_schedule AS horario_trabajadora
            FROM (SELECT CAST(:providerId AS integer) AS provider_id, CAST(:salonId AS integer) AS salon_id) requested
            LEFT JOIN perfiles_prestador p ON p.id = requested.provider_id
-           LEFT JOIN salones s ON s.id = requested.salon_id`,
+           LEFT JOIN salones s ON s.id = requested.salon_id
+           LEFT JOIN salon_worker_horarios h ON h.salon_id = requested.salon_id AND h.user_id = requested.provider_id`,
         { replacements: { providerId: Number(provider_id), salonId }, type: sequelize.QueryTypes.SELECT, transaction: t }
       );
       const hours = providerHours[0] || {};
-      const providerSchedule = getColombiaSchedule({
-        date: bookingDay.localDate,
-        weeklySchedule: hours.weekly_schedule,
-        activeStartHour: hours.active_start_hour,
-        activeEndHour: hours.active_end_hour,
-      });
+      // Fase 2 · D9.2 · D10: en reservas con salón manda el horario por salón
+      // de la profesional (si existe) o el horario_atencion del salón.
+      let providerSchedule;
+      if (hours.horario_trabajadora) {
+        providerSchedule = diaScheduleDesdeHorario(hours.horario_trabajadora, bookingDay.localDate);
+      } else if (hours.horario_atencion) {
+        providerSchedule = diaScheduleDesdeHorario(hours.horario_atencion, bookingDay.localDate);
+      } else {
+        providerSchedule = getColombiaSchedule({
+          date: bookingDay.localDate,
+          weeklySchedule: hours.weekly_schedule,
+          activeStartHour: hours.active_start_hour,
+          activeEndHour: hours.active_end_hour,
+        });
+      }
       const schedule = intersectColombiaSchedules(providerSchedule, hours.horario_atencion, bookingDay.localDate);
       if (!isWithinColombiaSchedule({
         scheduledAt: newStart,
@@ -1724,19 +1736,28 @@ exports.rescheduleBooking = async (req, res) => {
       }
       const salonId = bookingGroup.find((row) => row.salon_id != null)?.salon_id ?? null;
       const providerHours = await sequelize.query(
-        `SELECT p.active_start_hour, p.active_end_hour, p.weekly_schedule, s.horario_atencion
+        `SELECT p.active_start_hour, p.active_end_hour, p.weekly_schedule, s.horario_atencion,
+                h.weekly_schedule AS horario_trabajadora
            FROM (SELECT CAST(:providerId AS integer) AS provider_id, CAST(:salonId AS integer) AS salon_id) requested
            LEFT JOIN perfiles_prestador p ON p.id = requested.provider_id
-           LEFT JOIN salones s ON s.id = requested.salon_id`,
+           LEFT JOIN salones s ON s.id = requested.salon_id
+           LEFT JOIN salon_worker_horarios h ON h.salon_id = requested.salon_id AND h.user_id = requested.provider_id`,
         { replacements: { providerId, salonId }, type: sequelize.QueryTypes.SELECT, transaction }
       );
       const hours = providerHours[0] || {};
-      const providerSchedule = getColombiaSchedule({
-        date: newBookingDay.localDate,
-        weeklySchedule: hours.weekly_schedule,
-        activeStartHour: hours.active_start_hour,
-        activeEndHour: hours.active_end_hour,
-      });
+      let providerSchedule;
+      if (hours.horario_trabajadora) {
+        providerSchedule = diaScheduleDesdeHorario(hours.horario_trabajadora, newBookingDay.localDate);
+      } else if (hours.horario_atencion) {
+        providerSchedule = diaScheduleDesdeHorario(hours.horario_atencion, newBookingDay.localDate);
+      } else {
+        providerSchedule = getColombiaSchedule({
+          date: newBookingDay.localDate,
+          weeklySchedule: hours.weekly_schedule,
+          activeStartHour: hours.active_start_hour,
+          activeEndHour: hours.active_end_hour,
+        });
+      }
       const schedule = intersectColombiaSchedules(providerSchedule, hours.horario_atencion, newBookingDay.localDate);
       if (!isWithinColombiaSchedule({
         scheduledAt: nuevaFecha,
