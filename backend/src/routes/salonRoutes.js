@@ -418,6 +418,11 @@ router.put(
   auraSalonController.putFaq
 );
 
+const TIPOS_OPERATIVOS_BI = new Set(['occupancy', 'inventory', 'gap', 'staff', 'cross_sell']);
+function esManagerBI(req) {
+  return String(req.salonMembership?.sub_rol || '').toUpperCase() === (SUB_ROLES.MANAGER || 'MANAGER');
+}
+
 // ============================================================
 // Business Intelligence — Insights & Reportes
 // ============================================================
@@ -432,7 +437,10 @@ router.post(
       const salonId = Number(req.params.salonId);
       const tenantId = req.user.tenant_id || 'default';
       const { periodo = 'semana' } = req.body;
-      const insights = await insightOrchestrator.generateInsights(salonId, tenantId, periodo);
+      let insights = await insightOrchestrator.generateInsights(salonId, tenantId, periodo);
+      if (esManagerBI(req)) {
+        insights = insights.filter(i => TIPOS_OPERATIVOS_BI.has(i.tipo));
+      }
       res.json({ success: true, insights, count: insights.length });
     } catch (e) {
       console.error('❌ generateInsights:', e.message);
@@ -452,7 +460,10 @@ router.get(
       const salonId = Number(req.params.salonId);
       const tenantId = req.user.tenant_id || 'default';
       const { limite = 20, severidad, estado = 'nuevo' } = req.query;
-      const insights = await insightOrchestrator.getActiveInsights(salonId, tenantId, { limite: Number(limite), severidad, estado });
+      let insights = await insightOrchestrator.getActiveInsights(salonId, tenantId, { limite: Number(limite), severidad, estado });
+      if (esManagerBI(req)) {
+        insights = insights.filter(i => TIPOS_OPERATIVOS_BI.has(i.tipo));
+      }
       res.json({ success: true, insights });
     } catch (e) {
       console.error('❌ getActiveInsights:', e.message);
@@ -473,10 +484,44 @@ router.get(
       const tenantId = req.user.tenant_id || 'default';
       const insight = await insightOrchestrator.getInsightDetail(insightId, tenantId);
       if (!insight) return res.status(404).json({ success: false, error: 'Insight no encontrado' });
+      if (esManagerBI(req) && !TIPOS_OPERATIVOS_BI.has(insight.tipo)) {
+        return res.status(403).json({ success: false, error: 'No tienes acceso a insights financieros' });
+      }
       res.json({ success: true, insight });
     } catch (e) {
       console.error('❌ getInsightDetail:', e.message);
       res.status(500).json({ success: false, error: 'No se pudo leer el insight' });
+    }
+  }
+);
+
+// Narrar insight con LLM (cache + fallback determinista)
+router.post(
+  '/:salonId/insights/:id/narrar',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const insightId = Number(req.params.id);
+      const tenantId = req.user.tenant_id || 'default';
+      const insight = await insightOrchestrator.getInsightDetail(insightId, tenantId);
+      if (!insight) return res.status(404).json({ success: false, error: 'Insight no encontrado' });
+      if (esManagerBI(req) && !TIPOS_OPERATIVOS_BI.has(insight.tipo)) {
+        return res.status(403).json({ success: false, error: 'No tienes acceso a insights financieros' });
+      }
+
+      const { narrarInsights } = require('../services/auraInsightNarrator');
+      const result = await narrarInsights([insight]);
+      res.json({
+        success: true,
+        resumen_ejecutivo: result.resumen_ejecutivo,
+        generado_con_ia: result.generado_con_ia,
+        narrativa: result.narrativas[0] || null,
+      });
+    } catch (e) {
+      console.error('❌ narrarInsight:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudo narrar el insight' });
     }
   }
 );
@@ -491,6 +536,14 @@ router.post(
     try {
       const insightId = Number(req.params.id);
       const userId = req.user.id;
+      const tenantId = req.user.tenant_id || 'default';
+      if (esManagerBI(req)) {
+        const insight = await insightOrchestrator.getInsightDetail(insightId, tenantId);
+        if (!insight) return res.status(404).json({ success: false, error: 'Insight no encontrado' });
+        if (!TIPOS_OPERATIVOS_BI.has(insight.tipo)) {
+          return res.status(403).json({ success: false, error: 'No tienes acceso a insights financieros' });
+        }
+      }
       const { accion, parametrosExtra = {} } = req.body;
       if (!['confirmar', 'descartar', 'programar'].includes(accion)) {
         return res.status(400).json({ success: false, error: 'Acción inválida' });
@@ -540,6 +593,78 @@ router.post(
   }
 );
 
+// KPIs dashboard BI con comparación real
+router.get(
+  '/:salonId/analytics/dashboard-kpis',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const salonId = Number(req.params.salonId);
+      const { periodo = 'hoy' } = req.query || {};
+      const salonAnalyticsService = require('../services/salonAnalyticsService');
+      const { runAsSystem } = require('../config/tenantRouting');
+      const { pool, systemPool } = require('../config/db');
+
+      const data = await runAsSystem({ pool, systemPool }, async (client) => {
+        const ctxRes = await client.query(
+          `SELECT s.id, s.business_profile_id, bp.tenant_id
+             FROM salones s
+             LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
+            WHERE s.id = $1`,
+          [salonId]
+        );
+        const ctx = ctxRes.rows[0];
+        if (!ctx) throw new Error('Salón no encontrado');
+        const rango = salonAnalyticsService.rangoDe(periodo);
+        return salonAnalyticsService.getDashboardKpis(client, salonId, ctx.tenant_id || 'default', rango);
+      });
+
+      res.json({ success: true, ...data });
+    } catch (e) {
+      console.error('❌ dashboard-kpis:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudieron calcular los KPIs' });
+    }
+  }
+);
+
+// Benchmarks internos anónimos del mercado
+router.get(
+  '/:salonId/analytics/market-benchmarks',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const salonId = Number(req.params.salonId);
+      const { periodo = 'mes' } = req.query || {};
+      const salonAnalyticsService = require('../services/salonAnalyticsService');
+      const { runAsSystem } = require('../config/tenantRouting');
+      const { pool, systemPool } = require('../config/db');
+
+      const data = await runAsSystem({ pool, systemPool }, async (client) => {
+        const ctxRes = await client.query(
+          `SELECT s.id, s.business_profile_id, bp.tenant_id
+             FROM salones s
+             LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
+            WHERE s.id = $1`,
+          [salonId]
+        );
+        const ctx = ctxRes.rows[0];
+        if (!ctx) throw new Error('Salón no encontrado');
+        const rango = salonAnalyticsService.rangoDe(periodo);
+        return salonAnalyticsService.getMarketBenchmarks(client, salonId, ctx.tenant_id || 'default', rango);
+      });
+
+      res.json({ success: true, ...data });
+    } catch (e) {
+      console.error('❌ market-benchmarks:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudieron calcular los benchmarks' });
+    }
+  }
+);
+
 // Generar reporte PDF
 router.post(
   '/:salonId/reports/generate',
@@ -571,7 +696,10 @@ router.get(
     try {
       const salonId = Number(req.params.salonId);
       const tenantId = req.user.tenant_id || 'default';
-      const result = await insightOrchestrator.getReports(salonId, tenantId);
+      let result = await insightOrchestrator.getReports(salonId, tenantId);
+      if (esManagerBI(req)) {
+        result = result.filter(r => r.tipo === 'semanal');
+      }
       res.json({ success: true, reports: result });
     } catch (e) {
       console.error('❌ getReports:', e.message);
@@ -592,6 +720,9 @@ router.get(
       const reportId = Number(req.params.reportId);
       const report = await insightOrchestrator.getReportDetail(salonId, reportId);
       if (!report) return res.status(404).json({ success: false, error: 'Reporte no encontrado' });
+      if (esManagerBI(req) && report.tipo !== 'semanal') {
+        return res.status(403).json({ success: false, error: 'No tienes acceso a reportes financieros' });
+      }
       res.json({ success: true, report });
     } catch (e) {
       console.error('❌ getReportDetail:', e.message);
@@ -612,6 +743,9 @@ router.get(
       const reportId = Number(req.params.reportId);
       const report = await insightOrchestrator.getReportDetail(salonId, reportId);
       if (!report) return res.status(404).json({ success: false, error: 'Reporte no encontrado' });
+      if (esManagerBI(req) && report.tipo !== 'semanal') {
+        return res.status(403).json({ success: false, error: 'No tienes acceso a reportes financieros' });
+      }
       const buffer = await insightOrchestrator.buildReportPdfBuffer(salonId, report);
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="reporte_${report.tipo}_${report.id}.pdf"`);

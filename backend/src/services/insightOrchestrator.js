@@ -55,6 +55,30 @@ async function generateInsights(salonId, tenantIdIgnorado, periodo = 'semana') {
       revenue, occupancy, staff, retention, inventory, cashflow, serviceProfitability, gaps, crossSell
     });
 
+    // 3b) Capa narrativa LLM opcional (con fallback silencioso si no hay API key o falla)
+    if (insights.length > 0 && process.env.GEMINI_API_KEY) {
+      try {
+        const { narrarInsights } = require('./auraInsightNarrator');
+        const nar = await narrarInsights(insights, { skipCache: true });
+        if (nar && Array.isArray(nar.narrativas)) {
+          nar.narrativas.forEach((n, idx) => {
+            if (insights[idx] && n.generado_con_ia) {
+              insights[idx].metadata = {
+                ...(insights[idx].metadata || {}),
+                narrativa_llm: {
+                  hallazgo_llm: n.hallazgo_llm,
+                  siguiente_accion: n.siguiente_accion,
+                  generado_con_ia: true,
+                },
+              };
+            }
+          });
+        }
+      } catch (_) {
+        // Fallback silencioso a texto heurístico
+      }
+    }
+
     // 4) Guardar en BD (upsert por tipo+período para evitar duplicados)
     const guardados = [];
     for (const insight of insights) {
@@ -91,6 +115,7 @@ async function generateInsights(salonId, tenantIdIgnorado, periodo = 'semana') {
           impacto_estimado_cop: insight.impactoEstimadoCop,
           confianza: insight.confianza,
           estado: 'nuevo',
+          metadata_json: insight.metadata,
         });
       }
     }
@@ -165,6 +190,95 @@ async function getInsightDetail(insightId, tenantIdIgnorado) {
  * @param {Object} parametrosExtra - overrides opcionales
  * @returns {Promise<Object>} Resultado de la acción
  */
+const VENTANA_DIAS_POR_TIPO = {
+  revenue: 7,
+  gap: 7,
+  occupancy: 7,
+  staff: 14,
+  cross_sell: 14,
+  retention: 30,
+  inventory: 30,
+  cashflow: 30,
+};
+
+function parseJsonSafe(v, fallback = {}) {
+  if (!v) return fallback;
+  if (typeof v === 'string') {
+    try { return JSON.parse(v); } catch (_) { return fallback; }
+  }
+  return v;
+}
+
+function construirBaseline(insight, params = {}) {
+  const meta = parseJsonSafe(insight.metadata_json, {});
+  const kpis = meta.kpisClave || {};
+  const periodo = meta.periodoAnalisis || {};
+  const desde = periodo.desde || null;
+  const hasta = periodo.hasta || null;
+
+  switch (insight.tipo) {
+    case 'revenue':
+      return {
+        tipo_metrica: 'margen_hora_top',
+        valor: Number(kpis.margen_hora_top) || 0,
+        desde,
+        hasta,
+        extra: { ocupacion_global: Number(kpis.ocupacion_global) || 0, servicio_id: params.servicio_id || null },
+      };
+    case 'gap':
+    case 'occupancy':
+      return {
+        tipo_metrica: 'horas_perdidas',
+        valor: Number(kpis.horas_perdidas) || 0,
+        desde,
+        hasta,
+        extra: { ingreso_perdido: Number(kpis.ingreso_perdido) || 0 },
+      };
+    case 'inventory':
+      return {
+        tipo_metrica: 'criticos_agotados',
+        valor: (Number(kpis.criticos) || 0) + (Number(kpis.agotados) || 0),
+        desde,
+        hasta,
+        extra: { criticos: Number(kpis.criticos) || 0, agotados: Number(kpis.agotados) || 0 },
+      };
+    case 'retention':
+      return {
+        tipo_metrica: 'mes_1_pct',
+        valor: Number(kpis.mes_1_pct) || 0,
+        desde,
+        hasta,
+        extra: { conversion_funnel: Number(kpis.conversion_funnel) || 0 },
+      };
+    case 'staff':
+      return {
+        tipo_metrica: 'top_retail',
+        valor: Number(kpis.top_retail) || 0,
+        desde,
+        hasta,
+        extra: { avg_retail: Number(kpis.avg_retail) || 0, profesional_id: params.profesional_id || null },
+      };
+    case 'cashflow':
+      return {
+        tipo_metrica: 'egresos_insumo',
+        valor: Number(kpis.egresos_insumo) || 0,
+        desde,
+        hasta,
+        extra: {},
+      };
+    case 'cross_sell':
+      return {
+        tipo_metrica: 'attach_top',
+        valor: Number(kpis.attach_top) || 0,
+        desde,
+        hasta,
+        extra: { attach_global: Number(kpis.attach_global) || 0, servicio: params.servicio || null },
+      };
+    default:
+      return { tipo_metrica: 'impacto_estimado', valor: Number(insight.impacto_estimado_cop) || 0, desde, hasta, extra: {} };
+  }
+}
+
 async function actOnInsight(insightId, userId, accion, parametrosExtra = {}) {
   return runAsSystem({ pool, systemPool }, async (client) => {
     // 1) Obtener insight y validar
@@ -178,23 +292,28 @@ async function actOnInsight(insightId, userId, accion, parametrosExtra = {}) {
       throw new Error(`Insight ya ${insight.estado}, no se puede confirmar`);
     }
 
-    // 2) Registrar acción en trazabilidad
+    const accionProp = parseJsonSafe(insight.accion_propuesta, {});
+    const params = { ...(accionProp.parametros || {}), ...parametrosExtra };
+    const ventanaDias = VENTANA_DIAS_POR_TIPO[insight.tipo] || 7;
+    const baseline = accion === 'confirmar' ? construirBaseline(insight, params) : null;
+
+    // 2) Registrar acción en trazabilidad (con baseline y ventana si confirmar)
     await client.query(
-      `INSERT INTO salon_insight_actions (insight_id, user_id, accion, parametros_extra)
-       VALUES ($1, $2, $3, $4)`,
-      [insightId, userId, accion, JSON.stringify(parametrosExtra)]
+      `INSERT INTO salon_insight_actions (insight_id, user_id, accion, parametros_extra, baseline_json, ventana_dias)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        insightId,
+        userId,
+        accion,
+        JSON.stringify(parametrosExtra),
+        baseline ? JSON.stringify(baseline) : null,
+        ventanaDias,
+      ]
     );
 
     // 3) Si confirmar → ejecutar acción propuesta
     let resultado = null;
     if (accion === 'confirmar') {
-      const accionProp = typeof insight.accion_propuesta === 'string'
-        ? JSON.parse(insight.accion_propuesta)
-        : insight.accion_propuesta;
-
-      // Merge con parametrosExtra
-      const params = { ...accionProp.parametros, ...parametrosExtra };
-
       resultado = await ejecutarAccionInsight(client, insight, params, userId);
 
       // Actualizar estado insight
@@ -347,41 +466,43 @@ async function crearTareaCapacitacion(client, salonId, params, userId) {
  * @param {number} diasAtras - ej. 7 o 30
  * @returns {Promise<number>} Cantidad de loops cerrados
  */
-async function closeLoop(diasAtras = 7) {
+async function closeLoop(diasAtras = 60) {
   return runAsSystem({ pool, systemPool }, async (client) => {
     const fechaCorte = new Date(Date.now() - diasAtras * 24 * 60 * 60 * 1000);
 
-    // Buscar insights ejecutados sin cerrar loop
+    // Buscar insights ejecutados cuya ventana ya se cumplió y siguen sin cerrar
     const res = await client.query(
-      `SELECT i.id, i.tipo, i.impacto_estimado_cop, i.metadata_json,
-              a.resultado_real_json, a.ejecutada_en
+      `SELECT i.id, i.salon_id, i.tenant_id, i.tipo, i.impacto_estimado_cop, i.metadata_json,
+              a.id AS action_id, a.baseline_json, a.ventana_dias, a.ejecutada_en
          FROM salon_insights i
          JOIN salon_insight_actions a ON a.insight_id = i.id
         WHERE i.estado = 'ejecutado'
           AND a.accion = 'confirmar'
+          AND a.cerrado_en IS NULL
           AND a.ejecutada_en >= $1
-          AND a.ejecutada_en <= $2
-          AND a.resultado_real_json IS NULL`,
-      [fechaCorte, new Date()]
+          AND a.ejecutada_en <= NOW() - (COALESCE(a.ventana_dias, 7) || ' days')::interval`,
+      [fechaCorte]
     );
 
     let cerrados = 0;
     for (const row of res.rows) {
-      // Calcular resultado real según tipo de insight
-      const resultadoReal = await calcularResultadoReal(client, row);
+      const resultadoReal = await medirResultado(client, row, row);
+      if (!resultadoReal || resultadoReal.sin_datos) {
+        continue;
+      }
 
-      // Actualizar action con resultado real
+      // Guardar resultado real y sellar cerrado_en
       await client.query(
         `UPDATE salon_insight_actions
-            SET resultado_real_json = $1
-          WHERE insight_id = $2 AND accion = 'confirmar' AND resultado_real_json IS NULL`,
-        [JSON.stringify(resultadoReal), row.id]
+            SET resultado_real_json = $1,
+                cerrado_en = NOW()
+          WHERE id = $2`,
+        [JSON.stringify(resultadoReal), row.action_id]
       );
 
-      // Actualizar confianza del insight (simple: si real >= 80% estimado -> +0.1, si <50% -> -0.1)
-      const ratio = resultadoReal.impacto_real_cop && row.impacto_estimado_cop
-        ? Math.abs(resultadoReal.impacto_real_cop / row.impacto_estimado_cop)
-        : 1;
+      // Actualizar confianza del insight: ratio >= 0.8 -> +0.1, < 0.5 -> -0.1, clamp [0.1, 0.95]
+      const est = Number(row.impacto_estimado_cop) || 0;
+      const ratio = est !== 0 ? (Number(resultadoReal.impacto_real_cop) || 0) / Math.abs(est) : 1;
       let deltaConfianza = 0;
       if (ratio >= 0.8) deltaConfianza = 0.1;
       else if (ratio < 0.5) deltaConfianza = -0.1;
@@ -389,7 +510,7 @@ async function closeLoop(diasAtras = 7) {
       if (deltaConfianza !== 0) {
         await client.query(
           `UPDATE salon_insights
-              SET confianza = GREATEST(0.1, LEAST(1, confianza + $1))
+              SET confianza = GREATEST(0.1, LEAST(0.95, confianza + $1))
             WHERE id = $2`,
           [deltaConfianza, row.id]
         );
@@ -402,18 +523,115 @@ async function closeLoop(diasAtras = 7) {
 }
 
 /**
- * Calcula el resultado real de un insight ejecutado
- * En producción, consultaría las métricas post-ejecución
+ * Mide el resultado real post-ejecución comparando la ventana post con baseline_json
  */
-async function calcularResultadoReal(client, insightRow) {
-  // Placeholder: en implementación real, consultaría métricas post-ejecución
-  // y compararía con baseline
+async function medirResultado(client, insightRow, accionRow = {}) {
+  const ejecutadaEn = accionRow.ejecutada_en ? new Date(accionRow.ejecutada_en) : new Date();
+  const ventanaDias = Number(accionRow.ventana_dias) || VENTANA_DIAS_POR_TIPO[insightRow.tipo] || 7;
+  const finVentanaMs = ejecutadaEn.getTime() + ventanaDias * 24 * 60 * 60 * 1000;
+
+  if (finVentanaMs > Date.now()) {
+    return { sin_datos: true, motivo: 'ventana en curso' };
+  }
+
+  const desdePost = new Date(ejecutadaEn.getTime() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+  const hastaPost = new Date(finVentanaMs - 5 * 3600 * 1000).toISOString().slice(0, 10);
+  const rangoPost = { desde: desdePost, hasta: hastaPost, etiqueta: 'Post-acción' };
+
+  const baseline = parseJsonSafe(accionRow.baseline_json, null) || construirBaseline(insightRow);
+  const metricaAntes = Number(baseline.valor) || 0;
+  const extra = baseline.extra || {};
+  const salonId = insightRow.salon_id;
+  const tenantId = insightRow.tenant_id || 'default';
+
+  let metricaDespues = 0;
+  let impactoRealCop = 0;
+
+  switch (insightRow.tipo) {
+    case 'revenue': {
+      const prof = await salonAnalyticsService.getServiceProfitability(client, salonId, tenantId, rangoPost);
+      const servicios = prof?.servicios || [];
+      const match = extra.servicio_id
+        ? servicios.find(s => String(s.servicio_id) === String(extra.servicio_id))
+        : servicios[0];
+      metricaDespues = Number(match?.margen_hora) || 0;
+      impactoRealCop = Math.round((metricaDespues - metricaAntes) * 2 * 22);
+      break;
+    }
+    case 'gap':
+    case 'occupancy': {
+      const gaps = await salonAnalyticsService.getGapAnalysis(client, salonId, tenantId, rangoPost);
+      metricaDespues = Number(gaps?.resumen?.horas_perdidas) || 0;
+      const horasRecuperadas = Math.max(0, metricaAntes - metricaDespues);
+      const tasaHora = metricaAntes > 0 && extra.ingreso_perdido ? extra.ingreso_perdido / metricaAntes : 30000;
+      impactoRealCop = Math.round(horasRecuperadas * tasaHora);
+      break;
+    }
+    case 'inventory': {
+      const inv = await salonAnalyticsService.getInventoryHealth(client, salonId, tenantId, rangoPost);
+      metricaDespues = (Number(inv?.resumen?.criticos) || 0) + (Number(inv?.resumen?.agotados) || 0);
+      const resueltos = Math.max(0, metricaAntes - metricaDespues);
+      impactoRealCop = resueltos > 0 ? Math.abs(Number(insightRow.impacto_estimado_cop) || 0) : 0;
+      break;
+    }
+    case 'retention': {
+      const ret = await salonAnalyticsService.getClientRetention(client, salonId, tenantId, rangoPost);
+      const cohorte = ret?.cohortes?.[0];
+      metricaDespues = Number(cohorte?.mes_1_pct) || 0;
+      const clientes = Number(cohorte?.total_clientes) || 0;
+      const deltaPctPts = Math.max(0, metricaDespues - metricaAntes);
+      impactoRealCop = Math.round(clientes * (deltaPctPts / 100) * 80000);
+      break;
+    }
+    case 'staff': {
+      const st = await salonAnalyticsService.getStaffPerformance(client, salonId, tenantId, rangoPost);
+      const pros = st?.profesionales || [];
+      const match = extra.profesional_id
+        ? pros.find(p => String(p.user_id) === String(extra.profesional_id))
+        : pros[0];
+      metricaDespues = Number(match?.ingresos_retail) || 0;
+      impactoRealCop = Math.round((metricaDespues - metricaAntes) * 3);
+      break;
+    }
+    case 'cashflow': {
+      const cf = await salonAnalyticsService.getCashFlow(client, salonId, tenantId, rangoPost);
+      const ins = (cf?.por_categoria || []).find(c => c.concepto === 'INSUMO' && c.tipo === 'GASTO');
+      metricaDespues = Number(ins?.total) || 0;
+      impactoRealCop = Math.round(Math.max(0, metricaAntes - metricaDespues));
+      break;
+    }
+    case 'cross_sell': {
+      const cs = await salonAnalyticsService.getCrossSellMetrics(client, salonId, tenantId, rangoPost);
+      const servs = cs?.por_servicio || [];
+      const match = extra.servicio
+        ? servs.find(s => s.servicio === extra.servicio)
+        : servs[0];
+      metricaDespues = Number(match?.attach_pct) || 0;
+      const citas = Number(match?.citas) || 0;
+      const uplift = Math.max(0, (Number(match?.ticket_promedio_con_retail) || 0) - (Number(match?.ticket_promedio_sin_retail) || 0));
+      impactoRealCop = Math.round(citas * ((metricaDespues - metricaAntes) / 100) * uplift);
+      break;
+    }
+    default:
+      return { sin_datos: true, motivo: 'tipo no soportado' };
+  }
+
+  const deltaPct = metricaAntes !== 0
+    ? Number((((metricaDespues - metricaAntes) / Math.abs(metricaAntes)) * 100).toFixed(1))
+    : null;
+
   return {
-    impacto_real_cop: Math.round(insightRow.impacto_estimado_cop * (0.7 + Math.random() * 0.6)), // 70-130% simulado
-    metricas_post: {},
-    observaciones: 'Calculado automáticamente (placeholder)',
+    impacto_real_cop: impactoRealCop,
+    metrica_antes: metricaAntes,
+    metrica_despues: metricaDespues,
+    delta_pct: deltaPct,
+    confianza_resultado: metricaAntes > 0 || metricaDespues > 0 ? 0.85 : 0.4,
     calculado_en: new Date().toISOString(),
   };
+}
+
+async function calcularResultadoReal(client, insightRow, accionRow) {
+  return medirResultado(client, insightRow, accionRow || insightRow);
 }
 
 /* ============================================================
@@ -499,9 +717,8 @@ async function getReportDetail(salonId, reportId) {
   });
 }
 
-/** Construye el PDF (pdfkit) de un reporte con KPIs, grafico de barras y hallazgos */
+/** Construye el PDF (pdfkit) completo de 9 secciones delegando en reportPdfService */
 async function buildReportPdfBuffer(salonId, report) {
-  if (!PDFDocument) throw new Error('pdfkit no disponible');
   return runAsSystem({ pool, systemPool }, async (client) => {
     const infoRes = await client.query(
       `SELECT s.nombre_salon, COALESCE(bp.tenant_id, 'default') AS tenant_id
@@ -512,85 +729,35 @@ async function buildReportPdfBuffer(salonId, report) {
     const info = infoRes.rows[0] || {};
     const tenantId = info.tenant_id || 'default';
     const rango = { desde: aYmd(report.periodo_inicio), hasta: aYmd(report.periodo_fin) };
-    const revenue = await salonAnalyticsService.getRevenueBreakdown(client, salonId, tenantId, rango);
-    const insRes = await client.query(
-      `SELECT tipo, severidad, hallazgo, impacto_estimado_cop
-         FROM salon_insights
-        WHERE salon_id = $1 AND estado IN ('nuevo','visto','ejecutado')
-        ORDER BY creado_en DESC LIMIT 8`,
-      [salonId]
-    );
 
-    const tot = (revenue && revenue.totales) || {};
-    const porDia = (revenue && revenue.porDia) || [];
-    const topServ = ((revenue && revenue.topServicios) || []).slice(0, 5);
-    const fmt = (n) => salonAnalyticsService.cop(n);
+    const [revenue, occupancy, staff, retention, inventory, cashflow, insRes] = await Promise.all([
+      salonAnalyticsService.getRevenueBreakdown(client, salonId, tenantId, rango),
+      salonAnalyticsService.getOccupancyHeatmap(client, salonId, tenantId, rango),
+      salonAnalyticsService.getStaffPerformance(client, salonId, tenantId, rango),
+      salonAnalyticsService.getClientRetention(client, salonId, tenantId, rango),
+      salonAnalyticsService.getInventoryHealth(client, salonId, tenantId, rango),
+      salonAnalyticsService.getCashFlow(client, salonId, tenantId, rango),
+      client.query(
+        `SELECT tipo, severidad, hallazgo, accion_propuesta, impacto_estimado_cop, estado, creado_en
+           FROM salon_insights
+          WHERE salon_id = $1 AND estado IN ('nuevo','visto','ejecutado')
+          ORDER BY creado_en DESC LIMIT 10`,
+        [salonId]
+      ),
+    ]);
 
-    return new Promise((resolve, reject) => {
-      const doc = new PDFDocument({ margin: 42, size: 'A4' });
-      const chunks = [];
-      doc.on('data', (c) => chunks.push(c));
-      doc.on('error', reject);
-      doc.on('end', () => resolve(Buffer.concat(chunks)));
-
-      doc.fontSize(20).font('Helvetica-Bold').text('Reporte de Inteligencia de Negocio');
-      doc.fontSize(10).font('Helvetica').fillColor('#555555')
-        .text(`${info.nombre_salon || 'Salon'}  -  ${String(report.tipo).toUpperCase()}  -  ${rango.desde} a ${rango.hasta}`);
-      doc.moveDown();
-      doc.fillColor('#000000');
-
-      // KPIs
-      doc.fontSize(13).font('Helvetica-Bold').text('Resumen del periodo');
-      doc.moveDown(0.3);
-      doc.fontSize(10).font('Helvetica');
-      doc.text(`Ingresos: ${fmt(tot.ingresos)}    Egresos: ${fmt(tot.egresos)}    Neto: ${fmt(tot.neto)}`);
-      doc.text(`Citas completadas: ${tot.citas || 0}    Ticket medio: ${fmt(tot.ticketMedio)}    Movimientos de caja: ${tot.movimientos || 0}`);
-      doc.moveDown();
-
-      // Grafico de barras: ingresos por dia
-      if (porDia.length) {
-        doc.fontSize(13).font('Helvetica-Bold').text('Ingresos por dia');
-        doc.moveDown(0.4);
-        const chartX = 42, chartW = 500, chartH = 120, baseY = doc.y + chartH + 14;
-        const maxVal = Math.max(...porDia.map(d => Number(d.ingresos) || 0), 1);
-        const barW = Math.max(6, Math.min(42, chartW / porDia.length - 6));
-        doc.lineWidth(0.5).strokeColor('#cccccc').moveTo(chartX, baseY).lineTo(chartX + chartW, baseY).stroke();
-        porDia.forEach((d, i) => {
-          const val = Number(d.ingresos) || 0;
-          const h = Math.max(1, Math.round((val / maxVal) * chartH));
-          const x = chartX + i * (chartW / porDia.length);
-          doc.fillColor('#7E2A6B').rect(x, baseY - h, barW, h).fill();
-          doc.fillColor('#666666').fontSize(6).text(String(d.fecha).slice(5, 10), x, baseY + 3, { width: barW + 6, align: 'center' });
-        });
-        doc.fillColor('#000000').fontSize(8).text(`Max: ${fmt(maxVal)}`, chartX + chartW - 90, baseY - chartH - 10);
-        doc.x = 42; doc.y = baseY + 22;
-        doc.moveDown();
-      }
-
-      // Top servicios
-      if (topServ.length) {
-        doc.fontSize(13).font('Helvetica-Bold').text('Top servicios');
-        doc.moveDown(0.3);
-        doc.fontSize(9).font('Helvetica');
-        topServ.forEach((s) => {
-          doc.text(`- ${s.servicio || '-'}  -  ${fmt(s.ingresos)} (${s.citas || 0} citas)`);
-        });
-        doc.moveDown();
-      }
-
-      // Insights
-      doc.fontSize(13).font('Helvetica-Bold').text('Hallazgos y oportunidades');
-      doc.moveDown(0.3);
-      doc.fontSize(9).font('Helvetica');
-      const ins = insRes.rows || [];
-      if (!ins.length) doc.text('Sin hallazgos registrados en este periodo.');
-      ins.forEach((i) => {
-        doc.fillColor('#000000').text(`[${String(i.severidad || '').toUpperCase()}] ${i.hallazgo}`, { width: 500 });
-        doc.fillColor('#3b7a3b').text(`Impacto estimado: ${fmt(i.impacto_estimado_cop)}/mes`);
-        doc.fillColor('#000000').moveDown(0.4);
-      });
-
-      doc.end();
+    const reportPdfService = require('./reportPdfService');
+    return reportPdfService.renderReportPdfBuffer({
+      salonNombre: info.nombre_salon || 'Salón',
+      report,
+      rango,
+      revenue,
+      occupancy,
+      staff,
+      retention,
+      inventory,
+      cashflow,
+      insights: insRes.rows || [],
     });
   });
 }
@@ -627,4 +794,8 @@ module.exports = {
   getReports,
   getReportDetail,
   buildReportPdfBuffer,
+  construirBaseline,
+  medirResultado,
+  calcularResultadoReal,
+  VENTANA_DIAS_POR_TIPO,
 };

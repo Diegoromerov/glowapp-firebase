@@ -35,6 +35,19 @@ function generarInsights(metricas) {
     if (topService && topService.margen_hora > 0 && avgOccupancy < 50) {
       // Verificar si el servicio top tiene baja ocupación en sus horas
       const serviceName = topService.nombre;
+      const topServ = serviceProfitability.servicios.slice(0, 5);
+      const revPorDia = revenue?.porDia?.length ? revenue.porDia.slice(-7) : null;
+      const graficoRegla1 = revPorDia
+        ? {
+            tipo: 'barGrouped',
+            xLabels: revPorDia.map(d => String(d.fecha).slice(5)),
+            series: [{ label: 'Ingresos (COP)', values: revPorDia.map(d => Number(d.ingresos) || 0) }],
+          }
+        : {
+            tipo: 'barGrouped',
+            xLabels: topServ.map(s => s.nombre),
+            series: [{ label: 'Margen/hora (COP)', values: topServ.map(s => Number(s.margen_hora) || 0) }],
+          };
       insights.push({
         tipo: 'revenue',
         severidad: 'oportunidad',
@@ -57,7 +70,8 @@ function generarInsights(metricas) {
         confianza: 0.75,
         metadata: {
           periodoAnalisis: { desde: serviceProfitability.periodo?.desde, hasta: serviceProfitability.periodo?.hasta },
-          kpisClave: { margen_hora_top: topService.margen_hora, ocupacion_global: avgOccupancy }
+          kpisClave: { margen_hora_top: topService.margen_hora, ocupacion_global: avgOccupancy },
+          grafico: graficoRegla1,
         }
       });
     }
@@ -70,6 +84,7 @@ function generarInsights(metricas) {
     const criticos = inventory.items.filter(i => i.estado === 'critico' || i.estado === 'agotado');
     if (criticos.length > 0) {
       const nombres = criticos.slice(0, 5).map(i => i.nombre).join(', ');
+      const topCrit = criticos.slice(0, 6);
       insights.push({
         tipo: 'inventory',
         severidad: criticos.some(i => i.estado === 'agotado') ? 'critica' : 'atencion',
@@ -93,7 +108,12 @@ function generarInsights(metricas) {
         confianza: 0.9,
         metadata: {
           periodoAnalisis: { desde: inventory.periodo?.desde, hasta: inventory.periodo?.hasta },
-          kpisClave: { criticos: inventory.resumen?.criticos, agotados: inventory.resumen?.agotados }
+          kpisClave: { criticos: inventory.resumen?.criticos, agotados: inventory.resumen?.agotados },
+          grafico: {
+            tipo: 'horizontalBar',
+            xLabels: topCrit.map(i => i.nombre),
+            series: [{ label: 'Stock actual', values: topCrit.map(i => Number(i.stock_actual) || 0) }],
+          },
         }
       });
     }
@@ -128,7 +148,20 @@ function generarInsights(metricas) {
         confianza: 0.8,
         metadata: {
           periodoAnalisis: { desde: retention.periodo?.desde, hasta: retention.periodo?.hasta },
-          kpisClave: { mes_1_pct: ultimaCohorte.mes_1_pct, conversion_funnel: retention.funnel?.conversion_pct }
+          kpisClave: { mes_1_pct: ultimaCohorte.mes_1_pct, conversion_funnel: retention.funnel?.conversion_pct },
+          grafico: {
+            tipo: 'cohort',
+            xLabels: ['Total', 'Mes 1', 'Mes 2', 'Mes 3'],
+            series: [{
+              label: 'Retención',
+              values: [
+                Number(ultimaCohorte.total_clientes) || 0,
+                Number(ultimaCohorte.mes_1_pct) || 0,
+                Number(ultimaCohorte.mes_2_pct) || 0,
+                Number(ultimaCohorte.mes_3_pct) || 0,
+              ],
+            }],
+          },
         }
       });
     }
@@ -138,6 +171,19 @@ function generarInsights(metricas) {
   // REGLA 4: Huecos >2h en agenda → Promo horas valle
   // ============================================================
   if (gaps?.resumen?.horas_perdidas > 10) {
+    const hasHeatmap = occupancy?.heatmap?.length === 168;
+    const diasGaps = gaps.por_dia?.slice(0, 7) || [];
+    const graficoGap = hasHeatmap
+      ? {
+          tipo: 'heatmap',
+          xLabels: Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`),
+          series: [{ label: 'Ocupación %', values: occupancy.heatmap.map(c => Number(c.ocupacion_pct) || 0) }],
+        }
+      : {
+          tipo: 'barGrouped',
+          xLabels: diasGaps.map(d => String(d.fecha).slice(5)),
+          series: [{ label: 'Horas libres', values: diasGaps.map(d => Number(d.horas_libres) || 0) }],
+        };
     insights.push({
       tipo: 'gap',
       severidad: 'oportunidad',
@@ -160,7 +206,8 @@ function generarInsights(metricas) {
       confianza: 0.7,
       metadata: {
         periodoAnalisis: { desde: gaps.periodo?.desde, hasta: gaps.periodo?.hasta },
-        kpisClave: { horas_perdidas: gaps.resumen.horas_perdidas, ingreso_perdido: gaps.resumen.ingreso_estimado_perdido_cop }
+        kpisClave: { horas_perdidas: gaps.resumen.horas_perdidas, ingreso_perdido: gaps.resumen.ingreso_estimado_perdido_cop },
+        grafico: graficoGap,
       }
     });
   }
@@ -172,6 +219,7 @@ function generarInsights(metricas) {
     const top = staff.profesionales[0];
     const avgRetail = staff.profesionales.reduce((s, p) => s + (p.ingresos_retail || 0), 0) / staff.profesionales.length;
     if (top.ingresos_retail > avgRetail * 2.5) {
+      const topPros = staff.profesionales.slice(0, 6);
       insights.push({
         tipo: 'staff',
         severidad: 'oportunidad',
@@ -196,7 +244,12 @@ function generarInsights(metricas) {
         confianza: 0.7,
         metadata: {
           periodoAnalisis: { desde: staff.periodo?.desde, hasta: staff.periodo?.hasta },
-          kpisClave: { top_retail: top.ingresos_retail, avg_retail: Math.round(avgRetail) }
+          kpisClave: { top_retail: top.ingresos_retail, avg_retail: Math.round(avgRetail) },
+          grafico: {
+            tipo: 'horizontalBar',
+            xLabels: topPros.map(p => p.nombre),
+            series: [{ label: 'Retail (COP)', values: topPros.map(p => Number(p.ingresos_retail) || 0) }],
+          },
         }
       });
     }
@@ -217,6 +270,7 @@ function generarInsights(metricas) {
   if (crossSell?.por_servicio?.length) {
     const topService = crossSell.por_servicio[0];
     if (topService && topService.attach_pct < crossSell.resumen?.attach_global_pct * 0.5) {
+      const topServ = crossSell.por_servicio.slice(0, 6);
       insights.push({
         tipo: 'cross_sell',
         severidad: 'atencion',
@@ -238,7 +292,12 @@ function generarInsights(metricas) {
         confianza: 0.65,
         metadata: {
           periodoAnalisis: { desde: crossSell.periodo?.desde, hasta: crossSell.periodo?.hasta },
-          kpisClave: { attach_top: topService.attach_pct, attach_global: crossSell.resumen.attach_global_pct }
+          kpisClave: { attach_top: topService.attach_pct, attach_global: crossSell.resumen.attach_global_pct },
+          grafico: {
+            tipo: 'barGrouped',
+            xLabels: topServ.map(s => s.servicio),
+            series: [{ label: 'Attach %', values: topServ.map(s => Number(s.attach_pct) || 0) }],
+          },
         }
       });
     }

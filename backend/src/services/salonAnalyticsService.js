@@ -1079,15 +1079,189 @@ async function getCrossSellMetrics(client, salonId, tenantId, rango) {
 /* ============================================================
  * 10. getMarketBenchmarks — Placeholder para comparativa sector
  * ============================================================ */
+function calcularPercentiles(valores) {
+  const sorted = valores.filter(v => Number.isFinite(v)).sort((a, b) => a - b);
+  if (!sorted.length) return { p25: 0, p50: 0, p75: 0 };
+  const pct = (p) => {
+    const idx = (sorted.length - 1) * p;
+    const lo = Math.floor(idx);
+    const hi = Math.ceil(idx);
+    if (lo === hi) return Math.round(sorted[lo]);
+    return Math.round(sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo));
+  };
+  return { p25: pct(0.25), p50: pct(0.5), p75: pct(0.75) };
+}
+
 async function getMarketBenchmarks(client, salonId, tenantId, rango) {
+  const { inicio, fin } = limites(rango);
+
+  // 1) Ciudad del salón actual
+  const salonRes = await client.query(
+    `SELECT COALESCE(NULLIF(TRIM(ciudad), ''), '') AS ciudad FROM salones WHERE id = $1`,
+    [salonId]
+  );
+  const ciudadRaw = (salonRes.rows[0] && salonRes.rows[0].ciudad) || '';
+  const ciudadNorm = ciudadRaw.toLowerCase();
+
+  // 2) Métricas agregadas por salón comparable (sin exponer IDs individuales en la respuesta)
+  const metricasRes = await client.query(
+    `SELECT
+       s.id AS ref_id,
+       COUNT(b.id)::int AS citas,
+       COALESCE(SUM(b.valor_bruto), 0)::numeric AS ingresos,
+       COALESCE(SUM(COALESCE(sv.duration_minutes, 60)), 0)::numeric AS minutos
+     FROM salones s
+     LEFT JOIN bookings b ON b.salon_id = s.id
+       AND b.scheduled_at >= $2 AND b.scheduled_at <= $3
+       AND b.estado::text = 'COMPLETADA'
+       AND COALESCE(b.productos_adicionales->>'is_primary', 'true') <> 'false'
+     LEFT JOIN services sv ON sv.id = b.service_id
+    WHERE ($1 = '' OR LOWER(TRIM(COALESCE(s.ciudad, ''))) = $1)
+    GROUP BY s.id`,
+    [ciudadNorm, inicio, fin]
+  );
+
+  const salonesGrupo = metricasRes.rows || [];
+  if (salonesGrupo.length < 5) {
+    return {
+      periodo: { desde: rango.desde, hasta: rango.hasta, etiqueta: rango.etiqueta },
+      disponible: false,
+      ciudad: ciudadRaw || 'General',
+      total_salones: salonesGrupo.length,
+      mensaje: 'Aún no hay suficientes salones comparables en tu ciudad',
+    };
+  }
+
+  const tickets = [];
+  const ingresosHora = [];
+  const citasArr = [];
+  for (const r of salonesGrupo) {
+    const citas = Number(r.citas) || 0;
+    const ing = Number(r.ingresos) || 0;
+    const horas = (Number(r.minutos) || 0) / 60;
+    citasArr.push(citas);
+    if (citas > 0) tickets.push(ing / citas);
+    if (horas > 0) ingresosHora.push(ing / horas);
+  }
+
+  // 3) Top 5 servicios por nombre en el grupo
+  const topSvcRes = await client.query(
+    `SELECT sv.name AS servicio, COUNT(*)::int AS citas
+       FROM bookings b
+       JOIN salones s ON s.id = b.salon_id
+       JOIN services sv ON sv.id = b.service_id
+      WHERE ($1 = '' OR LOWER(TRIM(COALESCE(s.ciudad, ''))) = $1)
+        AND b.scheduled_at >= $2 AND b.scheduled_at <= $3
+        AND b.estado::text = 'COMPLETADA'
+      GROUP BY sv.name
+      ORDER BY citas DESC
+      LIMIT 5`,
+    [ciudadNorm, inicio, fin]
+  );
+
   return {
     periodo: { desde: rango.desde, hasta: rango.hasta, etiqueta: rango.etiqueta },
-    disponible: false,
-    mensaje: 'Benchmarks de mercado requieren integración con datos externos (Google Places, redes sociales, cámara de comercio). No implementado en MVP.',
-    sugerencias: [
-      'Conectar API Google Places para densidad competidores 1km',
-      'Scraping Instagram/Google Reviews para precios referencia',
-      'Suscripción a reportes sectoriales (Acodres, Fenalco)',
+    disponible: true,
+    ciudad: ciudadRaw || 'General',
+    total_salones: salonesGrupo.length,
+    percentiles: {
+      ticket_medio: calcularPercentiles(tickets),
+      ingreso_hora: calcularPercentiles(ingresosHora),
+      citas_periodo: calcularPercentiles(citasArr),
+    },
+    servicios_top: (topSvcRes.rows || []).map(r => ({
+      servicio: r.servicio,
+      citas: Number(r.citas) || 0,
+    })),
+  };
+}
+
+/* ============================================================
+ * 11. getDashboardKpis — KPIs ejecutivos con comparación real
+ * ============================================================ */
+async function getDashboardKpis(client, salonId, tenantId, rango) {
+  const hoyRango = rango || rangoDe('hoy');
+  const ayerRango = rangoDe('ayer');
+  const semanaPasadaRango = rangoDe('semana_pasada');
+
+  const [hoy, ayer, semPasada] = await Promise.all([
+    getRevenueBreakdown(client, salonId, tenantId, hoyRango),
+    getRevenueBreakdown(client, salonId, tenantId, ayerRango),
+    getRevenueBreakdown(client, salonId, tenantId, semanaPasadaRango),
+  ]);
+
+  const { inicio: hoyIni, fin: hoyFin } = limites(hoyRango);
+  const { inicio: ayerIni, fin: ayerFin } = limites(ayerRango);
+
+  const [citasHoyRes, citasAyerRes] = await Promise.all([
+    client.query(
+      `SELECT COUNT(*)::int AS citas
+         FROM bookings b
+        WHERE b.salon_id = $1
+          AND b.scheduled_at >= $2 AND b.scheduled_at <= $3
+          AND b.estado::text = 'COMPLETADA'
+          AND COALESCE(b.productos_adicionales->>'is_primary', 'true') <> 'false'`,
+      [salonId, hoyIni, hoyFin]
+    ),
+    client.query(
+      `SELECT COUNT(*)::int AS citas
+         FROM bookings b
+        WHERE b.salon_id = $1
+          AND b.scheduled_at >= $2 AND b.scheduled_at <= $3
+          AND b.estado::text = 'COMPLETADA'
+          AND COALESCE(b.productos_adicionales->>'is_primary', 'true') <> 'false'`,
+      [salonId, ayerIni, ayerFin]
+    ),
+  ]);
+
+  const citasHoy = Number((citasHoyRes.rows[0] || {}).citas) || 0;
+  const citasAyer = Number((citasAyerRes.rows[0] || {}).citas) || 0;
+
+  function calcDelta(actual, anterior) {
+    if (!anterior || anterior <= 0) return { deltaPct: null, trend: null };
+    const pct = Number((((actual - anterior) / anterior) * 100).toFixed(1));
+    return { deltaPct: pct, trend: pct > 0 ? 'up' : (pct < 0 ? 'down' : 'flat') };
+  }
+
+  const ingDelta = calcDelta(hoy.totales.ingresos, ayer.totales.ingresos);
+  const citasDelta = calcDelta(citasHoy, citasAyer);
+  const ticketDelta = calcDelta(hoy.totales.ticketMedio, semPasada.totales.ticketMedio);
+
+  return {
+    periodo: hoy.periodo,
+    kpis: [
+      {
+        key: 'ingresos',
+        label: 'Ingresos Hoy',
+        value: hoy.totales.ingresos,
+        deltaPct: ingDelta.deltaPct,
+        deltaLabel: ingDelta.deltaPct !== null ? 'vs ayer' : null,
+        trend: ingDelta.trend,
+      },
+      {
+        key: 'citas',
+        label: 'Citas Hoy',
+        value: citasHoy,
+        deltaPct: citasDelta.deltaPct,
+        deltaLabel: citasDelta.deltaPct !== null ? 'vs ayer' : null,
+        trend: citasDelta.trend,
+      },
+      {
+        key: 'ticket',
+        label: 'Ticket Promedio',
+        value: hoy.totales.ticketMedio,
+        deltaPct: ticketDelta.deltaPct,
+        deltaLabel: ticketDelta.deltaPct !== null ? 'vs semana' : null,
+        trend: ticketDelta.trend,
+      },
+      {
+        key: 'neto',
+        label: 'Neto Caja',
+        value: hoy.totales.neto,
+        deltaPct: null,
+        deltaLabel: null,
+        trend: hoy.totales.neto > 0 ? 'up' : (hoy.totales.neto < 0 ? 'down' : null),
+      },
     ],
   };
 }
@@ -1150,6 +1324,7 @@ module.exports = {
   getGapAnalysis,
   getCrossSellMetrics,
   getMarketBenchmarks,
+  getDashboardKpis,
   // Run wrappers
   runGetRevenueBreakdown,
   runGetOccupancyHeatmap: (s, t, p) => runAnalyticsQuery(getOccupancyHeatmap, s, t, p),
@@ -1161,4 +1336,5 @@ module.exports = {
   runGetGapAnalysis: (s, t, p) => runAnalyticsQuery(getGapAnalysis, s, t, p),
   runGetCrossSellMetrics: (s, t, p) => runAnalyticsQuery(getCrossSellMetrics, s, t, p),
   runGetMarketBenchmarks: (s, t, p) => runAnalyticsQuery(getMarketBenchmarks, s, t, p),
+  runGetDashboardKpis: (s, t, p) => runAnalyticsQuery(getDashboardKpis, s, t, p || 'hoy'),
 };
