@@ -366,7 +366,7 @@ class ComparisonChart extends StatelessWidget {
                                 final val = idx < data.length ? data[idx] : 0.0;
                                 final color = _heatColor(val);
                                 return Container(
-                                  width: cellWidth,
+                                  width: cellWidth - 2,
                                   margin: const EdgeInsets.all(1),
                                   decoration: BoxDecoration(
                                     color: color,

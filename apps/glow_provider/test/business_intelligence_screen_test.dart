@@ -86,6 +86,8 @@ void main() {
 
     // Caso 1: onAccion retorna false -> NO hace pop
     debeRetornar = false;
+    await tester.ensureVisible(find.text('Descartar'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Descartar'));
     await tester.pumpAndSettle();
     expect(ultimaAccion, 'descartar');
@@ -93,6 +95,8 @@ void main() {
 
     // Caso 2: onAccion retorna true -> hace pop de InsightDetailPage
     debeRetornar = true;
+    await tester.ensureVisible(find.text('Bloquear 2h/día para Balayage'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Bloquear 2h/día para Balayage'));
     await tester.pumpAndSettle();
     expect(ultimaAccion, 'confirmar');
