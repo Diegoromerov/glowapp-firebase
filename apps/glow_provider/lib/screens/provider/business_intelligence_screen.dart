@@ -469,6 +469,8 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
       case 'citas': return Icons.event_seat;
       case 'ticket': return Icons.receipt_long;
       case 'neto': return Icons.account_balance_wallet;
+      case 'ocupacion': return Icons.chair;
+      case 'retorno': return Icons.repeat;
       default: return Icons.analytics_outlined;
     }
   }
@@ -494,7 +496,12 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
         final numVal = k['value'] is num
             ? (k['value'] as num).toDouble()
             : (double.tryParse(k['value']?.toString() ?? '') ?? 0);
-        final formattedValue = key == 'citas' ? '${numVal.round()}' : formatCOP(numVal);
+        final esPct = k['unit']?.toString() == '%';
+        final formattedValue = key == 'citas'
+            ? '${numVal.round()}'
+            : (esPct
+                ? '${numVal.truncateToDouble() == numVal ? numVal.round() : numVal.toStringAsFixed(1)}%'
+                : formatCOP(numVal));
 
         final rawDelta = k['deltaPct'];
         final deltaPct = rawDelta is num
@@ -531,7 +538,7 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
         mainAxisSpacing: Spacing.md,
         childAspectRatio: 1.1,
       ),
-      itemCount: 4,
+      itemCount: 6,
       itemBuilder: (ctx, i) => _KPISkeleton(t),
     );
   }
@@ -602,7 +609,7 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
                 const SizedBox(height: Spacing.md),
                 ReportTypeSelector(
                   selected: ReportType.semanal,
-                  onChanged: (type) => _generarReporte(type),
+                  onChanged: _seleccionarTipoReporte,
                   compact: true,
                 ),
               ],
@@ -614,12 +621,32 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
     );
   }
 
-  Future<void> _generarReporte(ReportType type) async {
+  Future<void> _seleccionarTipoReporte(ReportType type) async {
+    if (type == ReportType.personalizado) {
+      final req = await showReportGeneratorDialog(
+        context,
+        salonId: widget.salonId,
+        initialType: ReportType.personalizado,
+      );
+      if (req == null) return;
+      if (!mounted) return;
+      await _generarReporte(req.tipo, desde: req.desdeYmd, hasta: req.hastaYmd);
+      return;
+    }
+    await _generarReporte(type);
+  }
+
+  Future<void> _generarReporte(ReportType type, {String? desde, String? hasta}) async {
     try {
       setState(() => _cargando = true);
+      final body = <String, dynamic>{'tipo': type.apiValue};
+      if (desde != null && hasta != null) {
+        body['desde'] = desde;
+        body['hasta'] = hasta;
+      }
       final res = await ApiService.post(
         '/api/salon/${widget.salonId}/reports/generate',
-        {'tipo': type.apiValue},
+        body,
       );
       if (!mounted) return;
       final reportId = res['report']?['id'];
@@ -903,6 +930,29 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
     }
   }
 
+  String? _textoConfianza() {
+    final conf = widget.insight['confianza'];
+    if (conf == null) return null;
+    final c = conf is num ? conf.toDouble() : double.tryParse(conf.toString());
+    if (c == null) return null;
+    final pct = c <= 1 ? (c * 100).round() : c.round();
+
+    int? dias;
+    final meta = widget.insight['metadata_json'];
+    if (meta is Map && meta['periodoAnalisis'] is Map) {
+      final p = meta['periodoAnalisis'] as Map;
+      final desde = DateTime.tryParse(p['desde']?.toString() ?? '');
+      final hasta = DateTime.tryParse(p['hasta']?.toString() ?? '');
+      if (desde != null && hasta != null) {
+        final d = hasta.difference(desde).inDays + 1;
+        if (d > 0) dias = d;
+      }
+    }
+    return dias != null
+        ? 'Confianza $pct% · basado en $dias días de datos'
+        : 'Confianza $pct%';
+  }
+
   Color _colorSeveridad(Token t, String s) {
     switch (s) {
       case 'critica': return const Color(0xFF9E4B3D);
@@ -1032,6 +1082,24 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
                         height: 1.4,
                       ),
                     ),
+                    if (_textoConfianza() != null) ...[
+                      const SizedBox(height: Spacing.sm),
+                      Row(
+                        children: [
+                          Icon(Icons.verified_outlined, size: 14, color: t.textSecondary),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              _textoConfianza()!,
+                              style: TypographyTokens.bodySmall(t).copyWith(
+                                color: t.textSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: Spacing.md),
                     // Gráfico
                     _buildGraficoSeccion(t),

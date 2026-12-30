@@ -1184,10 +1184,13 @@ async function getDashboardKpis(client, salonId, tenantId, rango) {
   const ayerRango = rangoDe('ayer');
   const semanaPasadaRango = rangoDe('semana_pasada');
 
-  const [hoy, ayer, semPasada] = await Promise.all([
+  const [hoy, ayer, semPasada, ocupSemana, ocupSemPasada, retencion] = await Promise.all([
     getRevenueBreakdown(client, salonId, tenantId, hoyRango),
     getRevenueBreakdown(client, salonId, tenantId, ayerRango),
     getRevenueBreakdown(client, salonId, tenantId, semanaPasadaRango),
+    getOccupancyHeatmap(client, salonId, tenantId, rangoDe('semana'), 1).catch(() => null),
+    getOccupancyHeatmap(client, salonId, tenantId, semanaPasadaRango, 1).catch(() => null),
+    getClientRetention(client, salonId, tenantId, rangoDe('mes')).catch(() => null),
   ]);
 
   const { inicio: hoyIni, fin: hoyFin } = limites(hoyRango);
@@ -1227,6 +1230,11 @@ async function getDashboardKpis(client, salonId, tenantId, rango) {
   const citasDelta = calcDelta(citasHoy, citasAyer);
   const ticketDelta = calcDelta(hoy.totales.ticketMedio, semPasada.totales.ticketMedio);
 
+  const ocupacionPct = Number(ocupSemana?.resumen?.ocupacion_global_pct) || 0;
+  const ocupacionPrevPct = Number(ocupSemPasada?.resumen?.ocupacion_global_pct) || 0;
+  const ocupacionDelta = calcDelta(ocupacionPct, ocupacionPrevPct);
+  const retornoPct = Number(retencion?.funnel?.conversion_pct) || 0;
+
   return {
     periodo: hoy.periodo,
     kpis: [
@@ -1261,6 +1269,24 @@ async function getDashboardKpis(client, salonId, tenantId, rango) {
         deltaPct: null,
         deltaLabel: null,
         trend: hoy.totales.neto > 0 ? 'up' : (hoy.totales.neto < 0 ? 'down' : null),
+      },
+      {
+        key: 'ocupacion',
+        label: '% Sillas llenas',
+        value: ocupacionPct,
+        unit: '%',
+        deltaPct: ocupacionDelta.deltaPct,
+        deltaLabel: ocupacionDelta.deltaPct !== null ? 'vs sem. pasada' : null,
+        trend: ocupacionDelta.trend,
+      },
+      {
+        key: 'retorno',
+        label: '% Vuelven 30d',
+        value: retornoPct,
+        unit: '%',
+        deltaPct: null,
+        deltaLabel: null,
+        trend: retornoPct > 0 ? 'up' : null,
       },
     ],
   };

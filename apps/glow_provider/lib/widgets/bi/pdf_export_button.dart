@@ -316,8 +316,24 @@ class ReportTypeSelector extends StatelessWidget {
   }
 }
 
+/// Solicitud de reporte: tipo + rango de fechas opcional
+class ReportRequest {
+  final ReportType tipo;
+  final DateTime? desde;
+  final DateTime? hasta;
+
+  const ReportRequest({required this.tipo, this.desde, this.hasta});
+
+  String? get desdeYmd => desde == null
+      ? null
+      : '${desde!.year.toString().padLeft(4, '0')}-${desde!.month.toString().padLeft(2, '0')}-${desde!.day.toString().padLeft(2, '0')}';
+  String? get hastaYmd => hasta == null
+      ? null
+      : '${hasta!.year.toString().padLeft(4, '0')}-${hasta!.month.toString().padLeft(2, '0')}-${hasta!.day.toString().padLeft(2, '0')}';
+}
+
 /// Dialog para generar reporte personalizado
-Future<ReportType?> showReportGeneratorDialog(
+Future<ReportRequest?> showReportGeneratorDialog(
   BuildContext context, {
   required int salonId,
   ReportType initialType = ReportType.semanal,
@@ -327,7 +343,7 @@ Future<ReportType?> showReportGeneratorDialog(
   DateTime? desde;
   DateTime? hasta;
 
-  return showDialog<ReportType>(
+  return showDialog<ReportRequest>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setState) => AlertDialog(
@@ -410,7 +426,7 @@ Future<ReportType?> showReportGeneratorDialog(
                 );
                 return;
               }
-              Navigator.pop(ctx, selected);
+              Navigator.pop(ctx, ReportRequest(tipo: selected, desde: desde, hasta: hasta));
             },
             style: FilledButton.styleFrom(
               backgroundColor: t.brandPrimary,

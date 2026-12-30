@@ -41,7 +41,7 @@ describe('getDashboardKpis', () => {
     const client = clientePorRangos({});
     const res = await getDashboardKpis(client, SALON_ID, TENANT_ID, rangoDe('hoy'));
 
-    expect(res.kpis).toHaveLength(4);
+    expect(res.kpis).toHaveLength(6);
     expect(res.kpis.find(k => k.key === 'ingresos')).toEqual({
       key: 'ingresos',
       label: 'Ingresos Hoy',
@@ -70,6 +70,24 @@ describe('getDashboardKpis', () => {
       key: 'neto',
       label: 'Neto Caja',
       value: 0,
+      deltaPct: null,
+      deltaLabel: null,
+      trend: null,
+    });
+    expect(res.kpis.find(k => k.key === 'ocupacion')).toEqual({
+      key: 'ocupacion',
+      label: '% Sillas llenas',
+      value: 0,
+      unit: '%',
+      deltaPct: null,
+      deltaLabel: null,
+      trend: null,
+    });
+    expect(res.kpis.find(k => k.key === 'retorno')).toEqual({
+      key: 'retorno',
+      label: '% Vuelven 30d',
+      value: 0,
+      unit: '%',
       deltaPct: null,
       deltaLabel: null,
       trend: null,

@@ -28,6 +28,7 @@ void main() {
       'id': '3',
       'tipo': 'revenue',
       'severidad': 'oportunidad',
+      'confianza': 0.75,
       'hallazgo': '"Balayage Cenizo + Hidratación" deja \$27k/hora pero la ocupación global es 0%',
       'accion_propuesta': {
         'tipo': 'bloquear_agenda',
@@ -40,6 +41,7 @@ void main() {
       },
       'impacto_estimado_cop': '1173348',
       'metadata_json': {
+        'periodoAnalisis': {'desde': '2026-12-23', 'hasta': '2026-12-29'},
         'kpisClave': {'margen_hora_top': 26667, 'ocupacion_global': 0},
         'grafico': {
           'tipo': 'barGrouped',
@@ -83,6 +85,7 @@ void main() {
 
     expect(find.text('Detalle del insight'), findsOneWidget);
     expect(find.text('Evidencia Visual'), findsOneWidget);
+    expect(find.textContaining('Confianza 75%'), findsOneWidget);
 
     // Caso 1: onAccion retorna false -> NO hace pop
     debeRetornar = false;
