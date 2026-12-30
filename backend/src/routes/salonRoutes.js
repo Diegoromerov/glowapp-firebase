@@ -504,6 +504,42 @@ router.post(
   }
 );
 
+// KPIs dashboard BI — revenue breakdown (tarjetas KPI del Resumen Ejecutivo)
+router.post(
+  '/:salonId/analytics/revenue-breakdown',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const salonId = Number(req.params.salonId);
+      const { periodo = 'hoy' } = req.body || {};
+      const salonAnalyticsService = require('../services/salonAnalyticsService');
+      const { runAsSystem } = require('../config/tenantRouting');
+      const { pool, systemPool } = require('../config/db');
+
+      const data = await runAsSystem({ pool, systemPool }, async (client) => {
+        const ctxRes = await client.query(
+          `SELECT s.id, s.business_profile_id, bp.tenant_id
+             FROM salones s
+             LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
+            WHERE s.id = $1`,
+          [salonId]
+        );
+        const ctx = ctxRes.rows[0];
+        if (!ctx) throw new Error('Salón no encontrado');
+        const rango = salonAnalyticsService.rangoDe(periodo);
+        return salonAnalyticsService.getRevenueBreakdown(client, salonId, ctx.tenant_id || 'default', rango);
+      });
+
+      res.json({ success: true, ...data });
+    } catch (e) {
+      console.error('❌ revenue-breakdown:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudo calcular el resumen' });
+    }
+  }
+);
+
 // Generar reporte PDF
 router.post(
   '/:salonId/reports/generate',
