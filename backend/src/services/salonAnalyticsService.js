@@ -857,7 +857,7 @@ async function getServiceProfitability(client, salonId, tenantId, rango) {
       nombre: row.nombre,
       categoria,
       precio,
-      duracion_min,
+      duracion_min: duracion,
       costo_insumos_estimado: costoInsumos,
       comision_pct: comisionPct,
       margen_bruto: margenBruto,
