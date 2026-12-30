@@ -78,7 +78,17 @@ async function generateInsights(salonId, tenantIdIgnorado, periodo = 'semana') {
         ]
       );
       if (res.rows.length > 0) {
-        guardados.push({ ...insight, id: res.rows[0].id });
+        guardados.push({
+          id: res.rows[0].id,
+          tipo: insight.tipo,
+          severidad: insight.severidad,
+          hallazgo: insight.hallazgo,
+          evidencia_json: insight.evidencia,
+          accion_propuesta: insight.accionPropuesta,
+          impacto_estimado_cop: insight.impactoEstimadoCop,
+          confianza: insight.confianza,
+          estado: 'nuevo',
+        });
       }
     }
 

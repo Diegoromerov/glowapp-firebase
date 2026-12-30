@@ -676,7 +676,8 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
   }
 
   String _formatImpacto(dynamic v) {
-    final monto = (v as num?)?.toDouble() ?? 0;
+    // BIGINT de PostgreSQL llega como String por JSON; aceptar ambos.
+    final monto = v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0;
     if (monto >= 0) return '+${formatCOP(monto)}/mes';
     return '${formatCOP(monto)}/mes';
   }
@@ -1126,7 +1127,8 @@ class _DetalleInsightSheetState extends State<_DetalleInsightSheet> {
   }
 
   String _formatImpacto(dynamic v) {
-    final monto = (v as num?)?.toDouble() ?? 0;
+    // BIGINT de PostgreSQL llega como String por JSON; aceptar ambos.
+    final monto = v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0;
     if (monto >= 0) return '+${formatCOP(monto)}/mes';
     return '${formatCOP(monto)}/mes';
   }
