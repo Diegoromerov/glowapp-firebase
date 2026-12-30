@@ -2076,6 +2076,9 @@ if (process.env.NODE_ENV !== 'test') {
         iniciarWhatsappRemindersCron();
         const { iniciarSaasTrialExpirationCron } = require('./src/crons/saasTrialExpirationCron');
         iniciarSaasTrialExpirationCron();
+        // Insight Timers (Business Intelligence)
+        const { startInsightTimers } = require('./src/jobs/insightTimers');
+        startInsightTimers();
         // (WORKERS DESHABILITADOS)
     // Inicializar servidor WebSocket compartiendo puerto HTTP
     initWebSocketServer(server);
@@ -2116,6 +2119,10 @@ module.exports = app;
 const shutdown = async (signal) => {
   console.log(`\n${signal} recibido. Apagando servidor graciosamente...`);
   try {
+    // Detener timers de insights
+    const { stopInsightTimers } = require('./src/jobs/insightTimers');
+    stopInsightTimers();
+    
     if (server) {
       server.close(() => {
         console.log('Servidor HTTP cerrado.');

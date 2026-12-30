@@ -19,6 +19,7 @@ const salonWorkersController = require('../controllers/salonWorkersController');
 const salonScheduleController = require('../controllers/salonScheduleController');
 const salonAdvanceRequestsController = require('../controllers/salonAdvanceRequestsController');
 const auraSalonController = require('../controllers/auraSalonController');
+const insightOrchestrator = require('../services/insightOrchestrator');
 const { authMiddleware } = require('../middleware/auth');
 const { requireSalonEntitlement } = require('../middleware/salonEntitlement');
 const {
@@ -417,6 +418,132 @@ router.put(
   auraSalonController.putFaq
 );
 
+// ============================================================
+// Business Intelligence — Insights & Reportes
+// ============================================================
+// Generar insights bajo demanda
+router.post(
+  '/:salonId/insights/generate',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const salonId = Number(req.params.salonId);
+      const tenantId = req.user.tenant_id || 'default';
+      const { periodo = 'semana' } = req.body;
+      const insights = await insightOrchestrator.generateInsights(salonId, tenantId, periodo);
+      res.json({ success: true, insights, count: insights.length });
+    } catch (e) {
+      console.error('❌ generateInsights:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudieron generar insights' });
+    }
+  }
+);
+
+// Listar insights activos
+router.get(
+  '/:salonId/insights',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const salonId = Number(req.params.salonId);
+      const tenantId = req.user.tenant_id || 'default';
+      const { limite = 20, severidad, estado = 'nuevo' } = req.query;
+      const insights = await insightOrchestrator.getActiveInsights(salonId, tenantId, { limite: Number(limite), severidad, estado });
+      res.json({ success: true, insights });
+    } catch (e) {
+      console.error('❌ getActiveInsights:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudieron leer insights' });
+    }
+  }
+);
+
+// Detalle de insight
+router.get(
+  '/:salonId/insights/:id',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const insightId = Number(req.params.id);
+      const tenantId = req.user.tenant_id || 'default';
+      const insight = await insightOrchestrator.getInsightDetail(insightId, tenantId);
+      if (!insight) return res.status(404).json({ success: false, error: 'Insight no encontrado' });
+      res.json({ success: true, insight });
+    } catch (e) {
+      console.error('❌ getInsightDetail:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudo leer el insight' });
+    }
+  }
+);
+
+// Ejecutar/descartar/programar acción sobre insight
+router.post(
+  '/:salonId/insights/:id/act',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const insightId = Number(req.params.id);
+      const userId = req.user.id;
+      const { accion, parametrosExtra = {} } = req.body;
+      if (!['confirmar', 'descartar', 'programar'].includes(accion)) {
+        return res.status(400).json({ success: false, error: 'Acción inválida' });
+      }
+      const result = await insightOrchestrator.actOnInsight(insightId, userId, accion, parametrosExtra);
+      res.json({ success: true, ...result });
+    } catch (e) {
+      console.error('❌ actOnInsight:', e.message);
+      res.status(500).json({ success: false, error: e.message || 'No se pudo ejecutar la acción' });
+    }
+  }
+);
+
+// Generar reporte PDF
+router.post(
+  '/:salonId/reports/generate',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
+  async (req, res) => {
+    try {
+      const salonId = Number(req.params.salonId);
+      const tenantId = req.user.tenant_id || 'default';
+      const userId = req.user.id;
+      const { tipo = 'semanal', desde, hasta } = req.body;
+      const report = await insightOrchestrator.generateReport(salonId, tenantId, tipo, desde, hasta, userId);
+      res.json({ success: true, report });
+    } catch (e) {
+      console.error('❌ generateReport:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudo generar el reporte' });
+    }
+  }
+);
+
+// Listar reportes generados
+router.get(
+  '/:salonId/reports',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const salonId = Number(req.params.salonId);
+      const tenantId = req.user.tenant_id || 'default';
+      const result = await insightOrchestrator.getReports(salonId, tenantId);
+      res.json({ success: true, reports: result });
+    } catch (e) {
+      console.error('❌ getReports:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudieron listar reportes' });
+    }
+  }
+);
+
 router.get(
   '/:salonId/me/agenda',
   authMiddleware,
@@ -476,3 +603,99 @@ router.patch(
   requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR),
   salonAdvanceRequestsController.resolveAdvanceRequest
 );
+
+// ============================================================
+// Internal Job Endpoints (pg_cron)
+// Protegidos con CRON_SECRET header
+// ============================================================
+function requireCronSecret(req, res, next) {
+  const secret = req.headers['authorization']?.replace('Bearer ', '') || '';
+  const expected = process.env.CRON_SECRET || process.env.JWT_SECRET;
+  if (!expected || secret !== expected) {
+    return res.status(401).json({ error: 'Unauthorized: Invalid cron secret' });
+  }
+  next();
+}
+
+// POST /internal/jobs/insight-daily
+router.post(
+  '/internal/jobs/insight-daily',
+  requireCronSecret,
+  async (req, res) => {
+    try {
+      const { insightDailyJob } = require('../jobs/insightCron');
+      const result = await insightDailyJob();
+      res.json({ success: true, ...result });
+    } catch (e) {
+      console.error('[CRON DAILY] Error:', e);
+      res.status(500).json({ success: false, error: e.message });
+    }
+  }
+);
+
+// POST /internal/jobs/insight-weekly
+router.post(
+  '/internal/jobs/insight-weekly',
+  requireCronSecret,
+  async (req, res) => {
+    try {
+      const { insightWeeklyJob } = require('../jobs/insightCron');
+      const result = await insightWeeklyJob();
+      res.json({ success: true, ...result });
+    } catch (e) {
+      console.error('[CRON WEEKLY] Error:', e);
+      res.status(500).json({ success: false, error: e.message });
+    }
+  }
+);
+
+// POST /internal/jobs/insight-monthly
+router.post(
+  '/internal/jobs/insight-monthly',
+  requireCronSecret,
+  async (req, res) => {
+    try {
+      const { insightMonthlyJob } = require('../jobs/insightCron');
+      const result = await insightMonthlyJob();
+      res.json({ success: true, ...result });
+    } catch (e) {
+      console.error('[CRON MONTHLY] Error:', e);
+      res.status(500).json({ success: false, error: e.message });
+    }
+  }
+);
+
+// POST /internal/jobs/insight-loop
+router.post(
+  '/internal/jobs/insight-loop',
+  requireCronSecret,
+  async (req, res) => {
+    try {
+      const { loopClosureJob } = require('../jobs/insightCron');
+      const diasAtras = req.body?.diasAtras || 7;
+      const result = await loopClosureJob(diasAtras);
+      res.json({ success: true, ...result });
+    } catch (e) {
+      console.error('[CRON LOOP] Error:', e);
+      res.status(500).json({ success: false, error: e.message });
+    }
+  }
+);
+
+// POST /internal/jobs/insight-cleanup
+router.post(
+  '/internal/jobs/insight-cleanup',
+  requireCronSecret,
+  async (req, res) => {
+    try {
+      const { cleanupExpiredInsightsJob } = require('../jobs/insightCron');
+      const result = await cleanupExpiredInsightsJob();
+      res.json({ success: true, ...result });
+    } catch (e) {
+      console.error('[CRON CLEANUP] Error:', e);
+      res.status(500).json({ success: false, error: e.message });
+    }
+  }
+);
+
+module.exports = router;
