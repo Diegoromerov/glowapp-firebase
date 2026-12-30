@@ -53,11 +53,15 @@ class ActionButton extends StatelessWidget {
           Icon(icon, size: 18),
           const SizedBox(width: 8),
         ],
-        Text(
-          label,
-          style: TypographyTokens.body(t).copyWith(
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TypographyTokens.body(t).copyWith(
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
           ),
         ),
       ],

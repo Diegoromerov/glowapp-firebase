@@ -152,19 +152,20 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
     }
   }
 
-  Future<void> _ejecutarAccionInsight(int insightId, String accion, {Map<String, dynamic>? parametros}) async {
+  Future<bool> _ejecutarAccionInsight(int insightId, String accion, {Map<String, dynamic>? parametros}) async {
     try {
       final res = await ApiService.post(
         '/api/salon/${widget.salonId}/insights/$insightId/act',
         {'accion': accion, 'parametrosExtra': parametros ?? {}},
       );
-      if (!mounted) return;
+      if (!mounted) return false;
       _mostrarSnack(accion == 'confirmar' ? 'Acción ejecutada' : 'Insight descartado');
-      // Recargar insights
+      // Recargar insights (no pop aquí: el detalle es quien decide cerrar)
       _cargarDashboard();
-      Navigator.pop(context); // Cerrar bottom sheet
+      return true;
     } catch (e) {
-      _mostrarError('Error: ${mensajeHumano(e)}');
+      if (mounted) _mostrarError('Error: ${mensajeHumano(e)}');
+      return false;
     }
   }
 
@@ -784,7 +785,7 @@ class _ReporteListItem extends StatelessWidget {
 class InsightDetailPage extends StatefulWidget {
   final Map<String, dynamic> insight;
   final int salonId;
-  final Future<void> Function(int, String, {Map<String, dynamic>? parametros}) onAccion;
+  final Future<bool> Function(int, String, {Map<String, dynamic>? parametros}) onAccion;
 
   const InsightDetailPage({
     super.key,
@@ -817,6 +818,17 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
         _cargandoGrafico = false;
         _errorGrafico = e.toString();
       });
+    }
+  }
+
+  Future<void> _ejecutarAccionYVolver(String accion, {Map<String, dynamic>? parametros}) async {
+    final ok = await widget.onAccion(
+      _idInt(widget.insight['id']),
+      accion,
+      parametros: parametros,
+    );
+    if (ok && mounted) {
+      Navigator.pop(context);
     }
   }
 
@@ -957,8 +969,7 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
                     ActionButton(
                       label: labelBoton,
                       icon: _iconoAccion(tipoAccion),
-                      onPressed: () => widget.onAccion(
-                        _idInt(insight['id']),
+                      onPressed: () => _ejecutarAccionYVolver(
                         'confirmar',
                         parametros: accionProp['parametros'],
                       ),
@@ -970,7 +981,7 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
                     ActionButton(
                       label: 'Descartar',
                       icon: Icons.close,
-                      onPressed: () => widget.onAccion(_idInt(insight['id']), 'descartar'),
+                      onPressed: () => _ejecutarAccionYVolver('descartar'),
                       variant: ActionButtonVariant.outline,
                       color: t.textSecondary,
                     ),
