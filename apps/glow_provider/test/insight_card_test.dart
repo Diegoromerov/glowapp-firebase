@@ -10,8 +10,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.light(),
-        home: Scaffold(
+            home: Scaffold(
           body: InsightCard(
             id: '3',
             tipo: 'revenue',

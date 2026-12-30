@@ -5,8 +5,7 @@ import 'package:glow_provider/widgets/bi/comparison_chart.dart';
 
 void main() {
   Widget wrap(Widget child) => MaterialApp(
-        theme: AppTheme.light(),
-        home: Scaffold(body: SingleChildScrollView(child: child)),
+            home: Scaffold(body: SingleChildScrollView(child: child)),
       );
 
   testWidgets('ComparisonChart renderiza todos los tipos sin excepciones', (tester) async {

@@ -4,6 +4,8 @@
 import 'package:flutter/material.dart';
 import 'package:glow_core/core/theme/tokens.dart';
 
+import 'kpi_card.dart' show formatCOP;
+
 class MarketBenchmarkCard extends StatelessWidget {
   final Map<String, dynamic> benchmarks;
 

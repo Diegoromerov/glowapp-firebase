@@ -5,7 +5,6 @@ import 'package:glow_provider/screens/provider/business_intelligence_screen.dart
 
 Widget _wrapWithTheme(Widget child) {
   return MaterialApp(
-    theme: AppTheme.light(),
     home: child,
   );
 }
