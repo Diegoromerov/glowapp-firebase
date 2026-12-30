@@ -40,7 +40,6 @@ class ComparisonChart extends StatelessWidget {
   final double height;
   final bool showLegend;
   final bool animate;
-  final TooltipCallback? tooltipCallback;
 
   const ComparisonChart({
     super.key,
@@ -52,7 +51,6 @@ class ComparisonChart extends StatelessWidget {
     this.height = 240,
     this.showLegend = true,
     this.animate = true,
-    this.tooltipCallback,
   });
 
   @override
@@ -76,8 +74,8 @@ class ComparisonChart extends StatelessWidget {
   }
 
   // Colores fijos marca
-  static const Color _colorActual = Color(0xFF1F1A15);    // negro suave
-  static const Color _colorAnterior = Color(0xFF8C7E74);  // gris
+  static const Color colorActual = Color(0xFF1F1A15);    // negro suave
+  static const Color colorAnterior = Color(0xFF8C7E74);  // gris
   static const Color _colorObjetivo = Color(0xFFC5A052);  // dorado
   static const Color _colorPositivo = Color(0xFF2E7D32);  // verde
   static const Color _colorNegativo = Color(0xFF9E4B3D);  // rojo
@@ -178,7 +176,8 @@ class ComparisonChart extends StatelessWidget {
                 gridData: FlGridData(
                   show: true,
                   drawVerticalLine: false,
-                  horizontalLineColor: t.borderSubtle.withOpacity(0.3),
+                  getDrawingHorizontalLine: (value) =>
+                      FlLine(color: t.borderSubtle.withOpacity(0.3), strokeWidth: 1),
                 ),
                 borderData: FlBorderData(show: false),
                 groupsSpace: 12,
@@ -288,8 +287,10 @@ class ComparisonChart extends StatelessWidget {
                 ),
                 gridData: FlGridData(
                   show: true,
-                  horizontalLineColor: t.borderSubtle.withOpacity(0.3),
-                  verticalLineColor: t.borderSubtle.withOpacity(0.2),
+                  getDrawingHorizontalLine: (value) =>
+                      FlLine(color: t.borderSubtle.withOpacity(0.3), strokeWidth: 1),
+                  getDrawingVerticalLine: (value) =>
+                      FlLine(color: t.borderSubtle.withOpacity(0.2), strokeWidth: 1),
                 ),
                 borderData: FlBorderData(show: false),
                 lineBarsData: lineBarsData,
@@ -354,7 +355,7 @@ class ComparisonChart extends StatelessWidget {
                                 child: Center(
                                   child: Text(
                                     days[d],
-                                    style: TypographyTokens.bodyMedium(t).copyWith(
+                                    style: TypographyTokens.body(t).copyWith(
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
@@ -475,7 +476,8 @@ class ComparisonChart extends StatelessWidget {
           gridData: FlGridData(
             show: true,
             drawHorizontalLine: false,
-            verticalLineColor: t.borderSubtle.withOpacity(0.3),
+            getDrawingVerticalLine: (value) =>
+                FlLine(color: t.borderSubtle.withOpacity(0.3), strokeWidth: 1),
           ),
           borderData: FlBorderData(show: false),
           barGroups: List.generate(count, (i) {
@@ -527,7 +529,7 @@ class ComparisonChart extends StatelessWidget {
                       space: 4,
                       child: Text(
                         labels[value.toInt()],
-                        style: TypographyTokens.bodyMedium(t).copyWith(
+                        style: TypographyTokens.body(t).copyWith(
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -548,7 +550,11 @@ class ComparisonChart extends StatelessWidget {
               ),
             ),
           ),
-          gridData: FlGridData(show: true, horizontalLineColor: t.borderSubtle.withOpacity(0.3)),
+          gridData: FlGridData(
+            show: true,
+            getDrawingHorizontalLine: (value) =>
+                FlLine(color: t.borderSubtle.withOpacity(0.3), strokeWidth: 1),
+          ),
           borderData: FlBorderData(show: false),
           barGroups: [
             BarChartGroupData(x: 0, barRods: [
@@ -627,7 +633,7 @@ class ComparisonChart extends StatelessWidget {
                                 child: Center(
                                   child: Text(
                                     'Cohorte',
-                                    style: TypographyTokens.bodyMedium(t).copyWith(fontWeight: FontWeight.w500),
+                                    style: TypographyTokens.body(t).copyWith(fontWeight: FontWeight.w500),
                                   ),
                                 ),
                               ),
@@ -651,7 +657,7 @@ class ComparisonChart extends StatelessWidget {
                                     ),
                                     child: Text(
                                       '${pcts[i].toStringAsFixed(1)}%',
-                                      style: TypographyTokens.bodyMedium(t).copyWith(
+                                      style: TypographyTokens.body(t).copyWith(
                                         color: _cohortColor(pcts[i]),
                                         fontWeight: FontWeight.w600,
                                       ),

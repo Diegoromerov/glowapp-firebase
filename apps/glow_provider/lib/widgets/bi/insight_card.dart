@@ -133,7 +133,7 @@ class InsightCard extends StatelessWidget {
               const SizedBox(height: Spacing.md),
               Text(
                 hallazgo,
-                style: TypographyTokens.bodyMedium(t).copyWith(
+                style: TypographyTokens.body(t).copyWith(
                   color: t.textPrimary,
                   height: 1.4,
                 ),
@@ -160,7 +160,7 @@ class InsightCard extends StatelessWidget {
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    textStyle: TypographyTokens.bodyMedium(t).copyWith(
+                    textStyle: TypographyTokens.body(t).copyWith(
                       fontWeight: FontWeight.w600,
                       color: Colors.white,
                     ),
@@ -241,7 +241,7 @@ class InsightCardCompact extends StatelessWidget {
                   children: [
                     Text(
                       hallazgo,
-                      style: TypographyTokens.bodyMedium(t).copyWith(
+                      style: TypographyTokens.body(t).copyWith(
                         color: t.textPrimary,
                         height: 1.3,
                       ),

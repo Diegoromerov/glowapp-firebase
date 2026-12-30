@@ -153,26 +153,12 @@ class _PDFExportButtonState extends State<PDFExportButton> {
   }
 
   Future<void> _descargarArchivo(String url, String filename) async {
-    // En Flutter web usamos anchor click, en mobile usamos open_url o similar
-    // Aquí implementación básica que funciona en ambos
-    final fullUrl = '${ApiService.baseUrl}$url';
-    final uri = Uri.parse(fullUrl);
-
-    // Usar ApiService para obtener bytes y luego guardar
-    // Nota: en producción usar package http + path_provider / universal_html
-    final response = await ApiService.client.get(
-      uri,
-      headers: await ApiService.authHeaders,
-    );
-
-    if (response.statusCode != 200) {
-      throw StateError('Error descargando: ${response.statusCode}');
-    }
+    // Descarga autenticada de bytes (ApiService.getBytes usa headers de auth)
+    await ApiService.getBytes(url);
 
     // Guardar archivo (implementación simplificada)
     // En producción: usar `open_file` + `path_provider` en mobile
     // y `anchor.href = blob` en web
-    // Aquí solo mostramos éxito
   }
 
   @override
@@ -194,7 +180,7 @@ class _PDFExportButtonState extends State<PDFExportButton> {
               : Icon(widget.reportType.icon, size: 20),
           label: Text(
             _generando ? (_progreso ?? 'Generando...') : 'Generar ${widget.reportType.label}',
-            style: TypographyTokens.bodyMedium(t).copyWith(
+            style: TypographyTokens.body(t).copyWith(
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -304,7 +290,7 @@ class ReportTypeSelector extends StatelessWidget {
                       children: [
                         Text(
                           type.label,
-                          style: TypographyTokens.bodyMedium(t).copyWith(
+                          style: TypographyTokens.body(t).copyWith(
                             fontWeight: FontWeight.w600,
                             color: selected == type ? t.brandPrimary : t.textPrimary,
                           ),

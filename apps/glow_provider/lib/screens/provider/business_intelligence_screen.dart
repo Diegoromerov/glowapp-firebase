@@ -10,6 +10,7 @@ import 'package:glow_core/glow_core.dart' show ApiService, mensajeHumano;
 import 'package:glow_core/services/active_salon_service.dart';
 
 import '../../widgets/aura_bar.dart';
+import '../../widgets/glass_surface.dart';
 import '../../widgets/bi/kpi_card.dart';
 import '../../widgets/bi/insight_card.dart';
 import '../../widgets/bi/comparison_chart.dart';
@@ -675,9 +676,9 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
   }
 
   String _formatImpacto(dynamic v) {
-    final num = (v as num?)?.toDouble() ?? 0;
-    if (num >= 0) return '+${formatCOP(num)}/mes';
-    return '${formatCOP(num)}/mes';
+    final monto = (v as num?)?.toDouble() ?? 0;
+    if (monto >= 0) return '+${formatCOP(monto)}/mes';
+    return '${formatCOP(monto)}/mes';
   }
 
   IconData _iconoTipo(String tipo) {
@@ -760,7 +761,7 @@ class _ReporteListItem extends StatelessWidget {
         ),
         title: Text(
           tipo.toUpperCase(),
-          style: TypographyTokens.bodyMedium(t).copyWith(fontWeight: FontWeight.w600),
+          style: TypographyTokens.body(t).copyWith(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
           'Generado: $fecha',
@@ -804,7 +805,7 @@ class _ReporteListItem extends StatelessWidget {
 class _DetalleInsightSheet extends StatefulWidget {
   final Map<String, dynamic> insight;
   final int salonId;
-  final Function(int, String, {Map<String, dynamic>?}) onAccion;
+  final Future<void> Function(int, String, {Map<String, dynamic>? parametros}) onAccion;
   final VoidCallback onCerrar;
 
   const _DetalleInsightSheet({
@@ -1054,8 +1055,8 @@ class _DetalleInsightSheetState extends State<_DetalleInsightSheet> {
       case 'revenue':
         xLabels = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
         series = [
-          ChartSeries(label: 'Esta semana', values: [120, 150, 180, 200, 250, 300, 180], color: ComparisonChart._colorActual),
-          ChartSeries(label: 'Semana pasada', values: [100, 130, 160, 170, 220, 280, 150], color: ComparisonChart._colorAnterior),
+          ChartSeries(label: 'Esta semana', values: [120, 150, 180, 200, 250, 300, 180], color: ComparisonChart.colorActual),
+          ChartSeries(label: 'Semana pasada', values: [100, 130, 160, 170, 220, 280, 150], color: ComparisonChart.colorAnterior),
         ];
         break;
       case 'occupancy':
@@ -1125,9 +1126,9 @@ class _DetalleInsightSheetState extends State<_DetalleInsightSheet> {
   }
 
   String _formatImpacto(dynamic v) {
-    final num = (v as num?)?.toDouble() ?? 0;
-    if (num >= 0) return '+${formatCOP(num)}/mes';
-    return '${formatCOP(num)}/mes';
+    final monto = (v as num?)?.toDouble() ?? 0;
+    if (monto >= 0) return '+${formatCOP(monto)}/mes';
+    return '${formatCOP(monto)}/mes';
   }
 
   IconData _iconoAccion(String tipo) {

@@ -55,7 +55,7 @@ class ActionButton extends StatelessWidget {
         ],
         Text(
           label,
-          style: TypographyTokens.bodyMedium(t).copyWith(
+          style: TypographyTokens.body(t).copyWith(
             fontWeight: FontWeight.w600,
             fontSize: 13,
           ),

@@ -69,7 +69,7 @@ class _EvidenceCollapseState extends State<EvidenceCollapse> {
                   const SizedBox(width: Spacing.sm),
                   Text(
                     'Ver evidencia técnica',
-                    style: TypographyTokens.bodyMedium(t).copyWith(
+                    style: TypographyTokens.body(t).copyWith(
                       color: t.textSecondary,
                       fontWeight: FontWeight.w500,
                     ),
