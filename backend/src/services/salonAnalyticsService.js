@@ -98,13 +98,13 @@ async function getRevenueBreakdown(client, salonId, tenantId, rango) {
 
   // 3) Por día
   const porDiaRes = await client.query(
-    `SELECT DATE(fecha_movimiento AT TIME ZONE 'UTC-5') AS fecha,
+    `SELECT DATE(fecha_movimiento AT TIME ZONE 'America/Bogota') AS fecha,
             COALESCE(SUM(monto) FILTER (WHERE tipo = 'INGRESO'), 0)::numeric AS ingresos,
             COALESCE(SUM(monto) FILTER (WHERE tipo = 'GASTO'), 0)::numeric AS egresos,
             COUNT(*)::int AS movimientos
        FROM caja_movimientos
       WHERE salon_id = $1 AND fecha_movimiento >= $2 AND fecha_movimiento <= $3
-      GROUP BY DATE(fecha_movimiento AT TIME ZONE 'UTC-5')
+      GROUP BY DATE(fecha_movimiento AT TIME ZONE 'America/Bogota')
       ORDER BY fecha`,
     [salonId, inicio, fin]
   );
@@ -389,8 +389,8 @@ async function getOccupancyHeatmap(client, salonId, tenantId, rango) {
   // 3) Minutos reservados (citas no canceladas) en el periodo
   const reservadosRes = await client.query(
     `SELECT
-       EXTRACT(DOW FROM b.scheduled_at AT TIME ZONE 'UTC-5')::int AS dia_semana,
-       EXTRACT(HOUR FROM b.scheduled_at AT TIME ZONE 'UTC-5')::int AS hora,
+       EXTRACT(DOW FROM b.scheduled_at AT TIME ZONE 'America/Bogota')::int AS dia_semana,
+       EXTRACT(HOUR FROM b.scheduled_at AT TIME ZONE 'America/Bogota')::int AS hora,
        COALESCE(SUM(CASE WHEN b.estado::text NOT IN ('CANCELADA','CANCELLED','NO_ASISTIO')
          THEN COALESCE(s.duration_minutes, 60) ELSE 0 END), 0)::numeric AS min_reservados,
        COUNT(*) FILTER (WHERE b.estado::text NOT IN ('CANCELADA','CANCELLED','NO_ASISTIO'))::int AS citas
@@ -591,7 +591,7 @@ async function getClientRetention(client, salonId, tenantId, rango) {
     `WITH primera_cita AS (
        SELECT
          b.client_id,
-         MIN(DATE(b.scheduled_at AT TIME ZONE 'UTC-5')) AS primera_fecha
+         MIN(DATE(b.scheduled_at AT TIME ZONE 'America/Bogota')) AS primera_fecha
        FROM bookings b
       WHERE b.salon_id = $1
         AND b.estado::text = 'COMPLETADA'
@@ -601,7 +601,7 @@ async function getClientRetention(client, salonId, tenantId, rango) {
      citas_cliente AS (
        SELECT
          b.client_id,
-         DATE(b.scheduled_at AT TIME ZONE 'UTC-5') AS fecha_cita
+         DATE(b.scheduled_at AT TIME ZONE 'America/Bogota') AS fecha_cita
        FROM bookings b
       WHERE b.salon_id = $1
         AND b.estado::text = 'COMPLETADA'
@@ -1022,8 +1022,8 @@ async function getGapAnalysis(client, salonId, tenantId, rango) {
        b.id::text AS cita_id,
        b.provider_id,
        COALESCE(NULLIF(up.nombre, ''), up.email) AS profesional,
-       DATE(b.scheduled_at AT TIME ZONE 'UTC-5') AS fecha,
-       EXTRACT(HOUR FROM b.scheduled_at AT TIME ZONE 'UTC-5')::int AS hora_inicio,
+       DATE(b.scheduled_at AT TIME ZONE 'America/Bogota') AS fecha,
+       EXTRACT(HOUR FROM b.scheduled_at AT TIME ZONE 'America/Bogota')::int AS hora_inicio,
        COALESCE(s.duration_minutes, 60) AS duracion_min
      FROM bookings b
      LEFT JOIN services s ON s.id = b.service_id

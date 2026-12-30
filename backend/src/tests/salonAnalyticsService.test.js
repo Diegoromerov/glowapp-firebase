@@ -82,7 +82,7 @@ describe('getRevenueBreakdown', () => {
       [/^SELECT COUNT\(\*\)::int AS citas FROM bookings b[\s\S]*WHERE[\s\S]*salon_id[\s\S]*scheduled_at[\s\S]*COMPLETADA[\s\S]*is_primary/,
         { rows: [{ citas: '4' }]}],
       // 3) Por día - has GROUP BY DATE and ORDER BY fecha
-      [/FILTER[\s\S]*caja_movimientos[\s\S]*WHERE[\s\S]*salon_id[\s\S]*fecha_movimiento[\s\S]*GROUP BY DATE\(fecha_movimiento[\s\S]*AT TIME ZONE[\s\S]*'UTC-5'\)[\s\S]*ORDER BY fecha/,
+      [/FILTER[\s\S]*caja_movimientos[\s\S]*WHERE[\s\S]*salon_id[\s\S]*fecha_movimiento[\s\S]*GROUP BY DATE\(fecha_movimiento[\s\S]*AT TIME ZONE[\s\S]*'America\/Bogota'\)[\s\S]*ORDER BY fecha/,
         { rows: [
           { fecha: hoy, ingresos: '420000.00', egresos: '50000.00', movimientos: '4' },
         ]}],
@@ -173,7 +173,7 @@ describe('getRevenueBreakdown', () => {
     const client = clienteFalso([
       [/FROM caja_movimientos WHERE salon_id = \$\d+ AND fecha_movimiento >= \$\d+ AND fecha_movimiento <= \$\d+ GROUP BY tipo/, { rows: [] }],
       [/FROM bookings b WHERE b\.salon_id = \$\d+ AND b\.scheduled_at >= \$\d+ AND b\.scheduled_at <= \$\d+ AND b\.estado::text = 'COMPLETADA'/, { rows: [{ citas: '0' }]}],
-      [/FROM caja_movimientos WHERE salon_id = \$\d+ AND fecha_movimiento >= \$\d+ AND fecha_movimiento <= \$\d+ GROUP BY DATE\(fecha_movimiento AT TIME ZONE 'UTC-5'\)/, { rows: [] }],
+      [/FROM caja_movimientos WHERE salon_id = \$\d+ AND fecha_movimiento >= \$\d+ AND fecha_movimiento <= \$\d+ GROUP BY DATE\(fecha_movimiento AT TIME ZONE 'America\/Bogota'\)/, { rows: [] }],
       [/FROM caja_movimientos WHERE salon_id = \$\d+ AND fecha_movimiento >= \$\d+ AND fecha_movimiento <= \$\d+ GROUP BY tipo, concepto/, { rows: [] }],
       [/FROM bookings b LEFT JOIN services s ON s\.id = b\.service_id/, { rows: [] }],
       [/FROM caja_movimientos cm WHERE cm\.salon_id = \$\d+ AND cm\.fecha_movimiento >= \$\d+ AND cm\.fecha_movimiento <= \$\d+ AND cm\.tipo = 'INGRESO' AND cm\.concepto = 'PRODUCTO'/, { rows: [] }],
@@ -202,7 +202,7 @@ describe('getRevenueBreakdown', () => {
         { rows: [{ ingresos: '0', egresos: '50000.00', movimientos: '1' }]}],
       [/^SELECT COUNT\(\*\)::int AS citas FROM bookings b[\s\S]*WHERE[\s\S]*salon_id[\s\S]*scheduled_at[\s\S]*COMPLETADA[\s\S]*is_primary/,
         { rows: [{ citas: '0' }]}],
-      [/FILTER[\s\S]*caja_movimientos[\s\S]*WHERE[\s\S]*salon_id[\s\S]*fecha_movimiento[\s\S]*GROUP BY DATE\(fecha_movimiento[\s\S]*AT TIME ZONE[\s\S]*'UTC-5'\)[\s\S]*ORDER BY fecha/, { rows: [] }],
+      [/FILTER[\s\S]*caja_movimientos[\s\S]*WHERE[\s\S]*salon_id[\s\S]*fecha_movimiento[\s\S]*GROUP BY DATE\(fecha_movimiento[\s\S]*AT TIME ZONE[\s\S]*'America\/Bogota'\)[\s\S]*ORDER BY fecha/, { rows: [] }],
       [/caja_movimientos[\s\S]*WHERE[\s\S]*salon_id[\s\S]*fecha_movimiento[\s\S]*GROUP BY tipo, concepto[\s\S]*ORDER BY tipo, ingresos DESC/,
         { rows: [{ tipo: 'GASTO', concepto: 'INSUMO', ingresos: '50000.00', movimientos: '1' }]}],
       [/LEFT JOIN services s[\s\S]*GROUP BY s\.id, s\.name, s\.category[\s\S]*ORDER BY ingresos DESC LIMIT 10$/, { rows: [] }],
@@ -224,7 +224,7 @@ describe('getRevenueBreakdown', () => {
     const client = clienteFalso([
       [/FROM caja_movimientos WHERE salon_id = \$\d+ AND fecha_movimiento >= \$\d+ AND fecha_movimiento <= \$\d+ GROUP BY tipo/, { rows: [] }],
       [/FROM bookings b WHERE b\.salon_id = \$\d+ AND b\.scheduled_at >= \$\d+ AND b\.scheduled_at <= \$\d+ AND b\.estado::text = 'COMPLETADA'/, { rows: [{ citas: '0' }]}],
-      [/FROM caja_movimientos WHERE salon_id = \$\d+ AND fecha_movimiento >= \$\d+ AND fecha_movimiento <= \$\d+ GROUP BY DATE\(fecha_movimiento AT TIME ZONE 'UTC-5'\)/, { rows: [] }],
+      [/FROM caja_movimientos WHERE salon_id = \$\d+ AND fecha_movimiento >= \$\d+ AND fecha_movimiento <= \$\d+ GROUP BY DATE\(fecha_movimiento AT TIME ZONE 'America\/Bogota'\)/, { rows: [] }],
       [/FROM caja_movimientos WHERE salon_id = \$\d+ AND fecha_movimiento >= \$\d+ AND fecha_movimiento <= \$\d+ GROUP BY tipo, concepto/, { rows: [] }],
       [/FROM bookings b LEFT JOIN services s ON s\.id = b\.service_id/, { rows: [] }],
       [/FROM caja_movimientos cm WHERE cm\.salon_id = \$\d+ AND cm\.fecha_movimiento >= \$\d+ AND cm\.fecha_movimiento <= \$\d+ AND cm\.tipo = 'INGRESO' AND cm\.concepto = 'PRODUCTO'/, { rows: [] }],
@@ -269,7 +269,7 @@ describe('getRevenueBreakdown — tipos de datos y edge cases', () => {
         { rows: [{ ingresos: '420000.55', egresos: '0', movimientos: '3' }]}],
       [/^SELECT COUNT\(\*\)::int AS citas FROM bookings b[\s\S]*WHERE[\s\S]*salon_id[\s\S]*scheduled_at[\s\S]*COMPLETADA[\s\S]*is_primary/,
         { rows: [{ citas: '4' }]}],
-      [/FILTER[\s\S]*caja_movimientos[\s\S]*WHERE[\s\S]*salon_id[\s\S]*fecha_movimiento[\s\S]*GROUP BY DATE\(fecha_movimiento[\s\S]*AT TIME ZONE[\s\S]*'UTC-5'\)[\s\S]*ORDER BY fecha/, { rows: [] }],
+      [/FILTER[\s\S]*caja_movimientos[\s\S]*WHERE[\s\S]*salon_id[\s\S]*fecha_movimiento[\s\S]*GROUP BY DATE\(fecha_movimiento[\s\S]*AT TIME ZONE[\s\S]*'America\/Bogota'\)[\s\S]*ORDER BY fecha/, { rows: [] }],
       [/caja_movimientos[\s\S]*WHERE[\s\S]*salon_id[\s\S]*fecha_movimiento[\s\S]*GROUP BY tipo, concepto[\s\S]*ORDER BY tipo, ingresos DESC$/, { rows: [] }],
       [/LEFT JOIN services s[\s\S]*GROUP BY s\.id, s\.name, s\.category[\s\S]*ORDER BY ingresos DESC LIMIT 10$/, { rows: [] }],
       [/caja_movimientos cm[\s\S]*WHERE[\s\S]*salon_id[\s\S]*fecha_movimiento[\s\S]*tipo = 'INGRESO'[\s\S]*concepto = 'PRODUCTO'[\s\S]*GROUP BY cm\.id, cm\.descripcion[\s\S]*ORDER BY ingresos DESC LIMIT 10$/, { rows: [] }],
