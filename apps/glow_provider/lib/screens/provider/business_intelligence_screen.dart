@@ -1,7 +1,7 @@
 // apps/glow_provider/lib/screens/provider/business_intelligence_screen.dart
 // Pantalla principal "Inteligencia de Negocio" - 3 niveles:
 // 1. Dashboard Ejecutivo (KPIs + Top 3 insights)
-// 2. Detalle Insight (BottomSheet full-screen con gráfico + evidencia)
+// 2. Detalle Insight (pantalla completa con gráfico + evidencia)
 // 3. Historial / Reportes (lista + generar PDF)
 
 import 'package:flutter/material.dart';
@@ -35,8 +35,6 @@ class BusinessIntelligenceScreen extends StatefulWidget {
 class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen> {
   // Nivel actual: 0 = Dashboard, 1 = Detalle, 2 = Historial
   int _nivel = 0;
-  int? _insightSeleccionadoId;
-  Map<String, dynamic>? _insightDetalle;
 
   // Datos dashboard
   bool _cargando = true;
@@ -128,43 +126,25 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
     try {
       final res = await ApiService.get('/api/salon/${widget.salonId}/insights/$insightId');
       if (!mounted) return;
-      setState(() {
-        _insightDetalle = res['insight'];
-        _insightSeleccionadoId = insightId;
-        _nivel = 1;
-      });
-      _mostrarBottomSheetDetalle();
+      final insight = res['insight'];
+      if (insight == null) {
+        _mostrarError('No se encontró el insight');
+        return;
+      }
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => InsightDetailPage(
+            insight: Map<String, dynamic>.from(insight as Map),
+            salonId: widget.salonId,
+            onAccion: _ejecutarAccionInsight,
+          ),
+        ),
+      );
+      if (mounted) _cargarDashboard();
     } catch (e) {
       _mostrarError('Error cargando detalle: ${mensajeHumano(e)}');
     }
-  }
-
-  void _mostrarBottomSheetDetalle() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _DetalleInsightSheet(
-        insight: _insightDetalle!,
-        salonId: widget.salonId,
-        onAccion: _ejecutarAccionInsight,
-        onCerrar: () {
-          setState(() {
-            _nivel = 0;
-            _insightSeleccionadoId = null;
-            _insightDetalle = null;
-          });
-        },
-      ),
-    ).whenComplete(() {
-      if (_nivel == 1) {
-        setState(() {
-          _nivel = 0;
-          _insightSeleccionadoId = null;
-          _insightDetalle = null;
-        });
-      }
-    });
   }
 
   Future<void> _ejecutarAccionInsight(int insightId, String accion, {Map<String, dynamic>? parametros}) async {
@@ -270,10 +250,10 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
         foregroundColor: t.textPrimary,
         elevation: 0,
         titleSpacing: Spacing.lg,
-        leading: _nivel > 0
+        leading: _nivel == 2
             ? IconButton(
                 icon: const Icon(Icons.arrow_back),
-                onPressed: _nivel == 1 ? () => Navigator.pop(context) : _volverDashboard,
+                onPressed: _volverDashboard,
               )
             : null,
         title: Row(
@@ -281,7 +261,7 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
             Icon(Icons.psychology_outlined, size: 20, color: t.brandPrimary),
             const SizedBox(width: Spacing.sm),
             Text(
-              _nivel == 0 ? 'Inteligencia' : _nivel == 1 ? 'Detalle' : 'Historial',
+              _nivel == 2 ? 'Historial' : 'Inteligencia',
               style: TypographyTokens.h3(t).copyWith(fontSize: 17),
             ),
           ],
@@ -318,8 +298,6 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
     switch (_nivel) {
       case 0:
         return _buildDashboard();
-      case 1:
-        return _buildDetallePlaceholder(); // Se muestra via BottomSheet
       case 2:
         return _buildHistorial();
       default:
@@ -525,11 +503,6 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
       itemCount: 4,
       itemBuilder: (ctx, i) => _KPISkeleton(t),
     );
-  }
-
-  Widget _buildDetallePlaceholder() {
-    // Este nivel se maneja via BottomSheet
-    return const SizedBox.shrink();
   }
 
   Widget _buildHistorial() {
@@ -803,24 +776,23 @@ class _ReporteListItem extends StatelessWidget {
 // Bottom Sheet Detalle Insight
 // ============================================================
 
-class _DetalleInsightSheet extends StatefulWidget {
+class InsightDetailPage extends StatefulWidget {
   final Map<String, dynamic> insight;
   final int salonId;
   final Future<void> Function(int, String, {Map<String, dynamic>? parametros}) onAccion;
-  final VoidCallback onCerrar;
 
-  const _DetalleInsightSheet({
+  const InsightDetailPage({
+    super.key,
     required this.insight,
     required this.salonId,
     required this.onAccion,
-    required this.onCerrar,
   });
 
   @override
-  State<_DetalleInsightSheet> createState() => _DetalleInsightSheetState();
+  State<InsightDetailPage> createState() => _InsightDetailPageState();
 }
 
-class _DetalleInsightSheetState extends State<_DetalleInsightSheet> {
+class _InsightDetailPageState extends State<InsightDetailPage> {
   bool _cargandoGrafico = true;
   Map<String, dynamic>? _graficoData;
   String? _errorGrafico;
@@ -889,36 +861,26 @@ class _DetalleInsightSheetState extends State<_DetalleInsightSheet> {
     final labelBoton = accionProp['labelBoton'] ?? 'Confirmar';
     final tipoAccion = accionProp['tipo'] ?? 'confirmar';
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.85,
-      maxChildSize: 0.95,
-      minChildSize: 0.5,
-      expand: false,
-      builder: (ctx, scrollController) => Container(
-        decoration: BoxDecoration(
-          color: t.surfaceLevel0,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
+    return Scaffold(
+      backgroundColor: t.surfaceLevel0,
+      appBar: AppBar(
+        backgroundColor: t.surfaceLevel1.withOpacity(0.85),
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: t.textPrimary,
+        elevation: 0,
+        title: const Text('Detalle del insight'),
+      ),
+      body: SafeArea(
         child: Column(
           children: [
-            // Handle + Header
             Container(
               padding: const EdgeInsets.all(Spacing.md),
               decoration: BoxDecoration(
                 color: t.surfaceLevel1,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                 border: Border(bottom: BorderSide(color: t.borderSubtle)),
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: 40, height: 4,
-                    decoration: BoxDecoration(
-                      color: t.textSecondary.withOpacity(0.3),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const Spacer(),
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
@@ -970,7 +932,6 @@ class _DetalleInsightSheetState extends State<_DetalleInsightSheet> {
             // Contenido scrollable
             Expanded(
               child: SingleChildScrollView(
-                controller: scrollController,
                 padding: const EdgeInsets.all(Spacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
