@@ -196,7 +196,7 @@ async function actOnInsight(insightId, userId, accion, parametrosExtra = {}) {
 
       // Actualizar estado insight
       await client.query(
-        `UPDATE salon_insights SET estado = 'ejecutado', ejecutado_en = NOW() WHERE id = $1`,
+        `UPDATE salon_insights SET estado = 'ejecutado' WHERE id = $1`,
         [insightId]
       );
     } else if (accion === 'descartar') {
@@ -271,6 +271,16 @@ async function crearBloquesAgenda(client, salonId, params, userId) {
 
 async function crearPromocion(client, salonId, params, userId) {
   // params: { nombre, segmento, descuento_pct, validez_dias, canal, franjas[], servicios_elegibles }
+  // La tabla `promotions` no existe en todas las instalaciones → guard.
+  const reg = await client.query(`SELECT to_regclass('public.promotions') AS reg`);
+  if (!reg.rows[0] || !reg.rows[0].reg) {
+    return {
+      ejecutado: false,
+      accion: 'crear_promo',
+      mensaje: `Promoción "${params.nombre}" no registrada: tabla promotions no existe en esta BD`,
+      detalles: params,
+    };
+  }
   // Insertar en tabla promotions
   const res = await client.query(
     `INSERT INTO promotions (salon_id, nombre, descripcion, descuento_pct, fecha_inicio, fecha_fin, activa, creado_por)
