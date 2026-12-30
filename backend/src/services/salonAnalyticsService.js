@@ -244,41 +244,156 @@ async function getRevenueBreakdown(client, salonId, tenantId, rango) {
  *     top_huecos: [{dia_semana, hora_inicio, hora_fin, duracion_horas}]
  *   }
  */
-async function getOccupancyHeatmap(client, salonId, tenantId, rango, semanas = 8) {
+/* --- Helpers de capacidad: formatos reales de horario ---
+ *  - salon / salon_worker_horarios: { lunes: { open: true, start: '09:00', end: '18:00' } }
+ *  - perfiles_prestador.weekly_schedule: { lunes: { activo: true, inicio: 9, fin: 19 } }
+ */
+const NOMBRES_DIA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+
+function _horarioJson(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    try { return JSON.parse(raw); } catch (_) { return null; }
+  }
+  return typeof raw === 'object' ? raw : null;
+}
+
+function _minutosHHMM(v) {
+  if (typeof v !== 'string') return null;
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(v.trim());
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+/** Ventana diaria en formato salon/de trabajadora */
+function _ventanaSalon(horarioObj, dia) {
+  if (!horarioObj) return { activo: false };
+  const cfg = horarioObj[NOMBRES_DIA[dia]];
+  if (!cfg || cfg.open !== true) return { activo: false };
+  const inicio = _minutosHHMM(cfg.start);
+  const fin = _minutosHHMM(cfg.end);
+  if (inicio == null || fin == null || fin <= inicio) return { activo: false };
+  return { activo: true, inicio, fin };
+}
+
+/** Ventana diaria en formato perfiles_prestador (respaldo si el salon no tiene horario) */
+function _ventanaPrestador(perfil, dia) {
+  const obj = _horarioJson(perfil && perfil.weekly_schedule);
+  const cfg = obj ? obj[NOMBRES_DIA[dia]] : null;
+  if (cfg) {
+    if (cfg.activo === false) return { activo: false };
+    const iniH = Number(cfg.inicio != null ? cfg.inicio : (perfil.active_start_hour != null ? perfil.active_start_hour : 6));
+    const finH = Number(cfg.fin != null ? cfg.fin : (perfil.active_end_hour != null ? perfil.active_end_hour : 20));
+    if (!Number.isFinite(iniH) || !Number.isFinite(finH) || finH <= iniH) return { activo: false };
+    return { activo: true, inicio: iniH * 60, fin: finH * 60 };
+  }
+  const iniH = Number(perfil && perfil.active_start_hour != null ? perfil.active_start_hour : 6);
+  const finH = Number(perfil && perfil.active_end_hour != null ? perfil.active_end_hour : 20);
+  if (!Number.isFinite(iniH) || !Number.isFinite(finH) || finH <= iniH) return { activo: false };
+  return { activo: true, inicio: iniH * 60, fin: finH * 60 };
+}
+
+async function getOccupancyHeatmap(client, salonId, tenantId, rango) {
   const { inicio, fin } = limites(rango);
-  const fechaInicio = rangoDe('semana_pasada', new Date(inicio)).desde; // aprox 8 semanas atrás
 
-  // 1) Capacidad total: minutos disponibles según horarios de prestadores activos
-  const capacidadRes = await client.query(
-    `SELECT
-       COALESCE(SUM(
-         CASE
-           WHEN p.weekly_schedule IS NOT NULL AND p.weekly_schedule != '{}'::jsonb THEN
-             (
-               SELECT COALESCE(SUM((horario->>'end_hour')::int - (horario->>'start_hour')::int), 0)
-               FROM jsonb_array_elements(p.weekly_schedule) AS horario
-               WHERE (horario->>'day_of_week')::int BETWEEN 0 AND 6
-             )
-           ELSE 0
-         END
-       ), 0) AS minutos_disponibles_semana
-     FROM perfiles_prestador p
-     JOIN services s ON s.provider_id = p.id
-    WHERE p.is_active = true
-      AND s.salon_id = $1
-      AND s.is_active = true`,
-    [salonId]
+  // 1) Horario del salon, profesionales elegibles y horarios por trabajadora
+  const [salonRes, prosRes, workerRes] = await Promise.all([
+    client.query(
+      `SELECT id_dueno, business_profile_id, horario_atencion
+         FROM salones WHERE id = $1`,
+      [salonId]
+    ),
+    client.query(
+      `SELECT DISTINCT u.id, u.is_active AS usuario_activo, u.estado_operativo,
+              p.weekly_schedule, p.active_start_hour, p.active_end_hour, p.estatus_verificacion
+         FROM salones s
+         JOIN usuarios u ON (
+           u.id = s.id_dueno
+           OR EXISTS (
+             SELECT 1 FROM memberships m
+              WHERE m.business_profile_id = s.business_profile_id
+                AND m.user_id = u.id
+                AND m.status = 'ACTIVE'
+           )
+         )
+         LEFT JOIN perfiles_prestador p ON p.id = u.id
+        WHERE s.id = $1
+        ORDER BY u.id`,
+      [salonId]
+    ),
+    client.query(
+      `SELECT user_id, weekly_schedule FROM salon_worker_horarios WHERE salon_id = $1`,
+      [salonId]
+    ),
+  ]);
+
+  const salon = (salonRes.rows && salonRes.rows[0]) || {};
+  const horarioSalon = _horarioJson(salon.horario_atencion);
+  const workerSched = new Map(
+    (workerRes.rows || []).map(r => [Number(r.user_id), _horarioJson(r.weekly_schedule)])
   );
-  const minDisponiblesSemana = Number(capacidadRes.rows[0]?.minutos_disponibles_semana) || 0;
-  const minDisponiblesTotal = minDisponiblesSemana * semanas;
 
-  // 2) Minutos reservados (citas no canceladas) en el periodo
+  // Misma regla de elegibilidad que usa el motor de reservas (bookingEligibility)
+  const profesionales = (prosRes.rows || []).filter(p =>
+    p.usuario_activo === true &&
+    String(p.estado_operativo || '').toUpperCase() === 'HABILITADO' &&
+    (p.estatus_verificacion == null || String(p.estatus_verificacion).toUpperCase() === 'APROBADO')
+  );
+
+  // 2) Capacidad: minutos disponibles por dia de semana x hora (todos los profesionales)
+  const capDiaHora = Array.from({ length: 7 }, () => new Array(24).fill(0));
+  const capDia = new Array(7).fill(0);
+
+  for (const pro of profesionales) {
+    const uid = Number(pro.id);
+    for (let d = 0; d < 7; d++) {
+      let ventana;
+      if (workerSched.has(uid) && workerSched.get(uid)) {
+        ventana = _ventanaSalon(workerSched.get(uid), d);
+      } else if (horarioSalon) {
+        ventana = _ventanaSalon(horarioSalon, d);
+      } else {
+        ventana = _ventanaPrestador(pro, d);
+      }
+      if (horarioSalon && ventana.activo) {
+        const salonDia = _ventanaSalon(horarioSalon, d);
+        if (!salonDia.activo) {
+          ventana = { activo: false };
+        } else {
+          const ini = Math.max(ventana.inicio, salonDia.inicio);
+          const fim = Math.min(ventana.fin, salonDia.fin);
+          ventana = fim > ini ? { activo: true, inicio: ini, fin: fim } : { activo: false };
+        }
+      }
+      if (!ventana.activo || ventana.fin <= ventana.inicio) continue;
+      capDia[d] += ventana.fin - ventana.inicio;
+      for (let h = 0; h < 24; h++) {
+        const solape = Math.min(ventana.fin, (h + 1) * 60) - Math.max(ventana.inicio, h * 60);
+        if (solape > 0) capDiaHora[d][h] += solape;
+      }
+    }
+  }
+
+  // Ocurrencias de cada dia de semana dentro del rango (hoy=1 dia, semana=7 dias, etc.)
+  const ocurrencias = new Array(7).fill(0);
+  {
+    const d1 = new Date(`${rango.desde}T12:00:00Z`);
+    const d2 = new Date(`${rango.hasta}T12:00:00Z`);
+    for (let t = d1.getTime(); t <= d2.getTime(); t += 86400000) {
+      ocurrencias[new Date(t).getUTCDay()] += 1;
+    }
+  }
+  let totalCapacidad = 0;
+  for (let d = 0; d < 7; d++) totalCapacidad += capDia[d] * ocurrencias[d];
+
+  // 3) Minutos reservados (citas no canceladas) en el periodo
   const reservadosRes = await client.query(
     `SELECT
        EXTRACT(DOW FROM b.scheduled_at AT TIME ZONE 'UTC-5')::int AS dia_semana,
        EXTRACT(HOUR FROM b.scheduled_at AT TIME ZONE 'UTC-5')::int AS hora,
        COALESCE(SUM(CASE WHEN b.estado::text NOT IN ('CANCELADA','CANCELLED','NO_ASISTIO')
-         THEN COALESCE(s.duration_minutes, 60) ELSE 0 END), 0)::numeric AS min_reservados
+         THEN COALESCE(s.duration_minutes, 60) ELSE 0 END), 0)::numeric AS min_reservados,
+       COUNT(*) FILTER (WHERE b.estado::text NOT IN ('CANCELADA','CANCELLED','NO_ASISTIO'))::int AS citas
      FROM bookings b
      LEFT JOIN services s ON s.id = b.service_id
     WHERE b.salon_id = $1
@@ -288,34 +403,38 @@ async function getOccupancyHeatmap(client, salonId, tenantId, rango, semanas = 8
     [salonId, inicio, fin]
   );
 
-  // 3) Construir heatmap 7x24
+  // 4) Construir heatmap 7x24
   const heatmap = [];
   let totalMinReservados = 0;
   for (let d = 0; d < 7; d++) {
     for (let h = 0; h < 24; h++) {
-      const row = reservadosRes.rows.find(r => Number(r.dia_semana) === d && Number(r.hora) === h);
+      const row = (reservadosRes.rows || []).find(r => Number(r.dia_semana) === d && Number(r.hora) === h);
       const minRes = row ? Number(row.min_reservados) : 0;
       totalMinReservados += minRes;
-      const minDispHora = minDisponiblesSemana / (7 * 12) || 0; // aprox distribuido
-      const pct = minDispHora > 0 ? Number((minRes / minDispHora * 100).toFixed(1)) : 0;
+      const capacidad = capDiaHora[d][h] * ocurrencias[d];
+      const pct = capacidad > 0 ? Number((minRes / capacidad * 100).toFixed(1)) : 0;
       heatmap.push({
         dia_semana: d,
         hora: h,
         ocupacion_pct: pct,
-        citas: minRes > 0 ? 1 : 0, // simplificado
+        citas: row ? (Number(row.citas) || 0) : 0,
         minutos_reservados: minRes,
+        capacidad_minutos: capacidad,
       });
     }
   }
 
-  // 4) Top huecos (>2h consecutivos sin citas)
+  // 5) Top huecos (>=2h seguidas abiertas sin citas)
   const topHuecos = [];
   for (let d = 0; d < 7; d++) {
+    if (ocurrencias[d] === 0) continue;
     let huecoInicio = null;
     for (let h = 0; h <= 24; h++) {
-      const ocupado = h < 24 && heatmap.find(x => x.dia_semana === d && x.hora === h && x.minutos_reservados > 0);
-      if (!ocupado && huecoInicio === null) huecoInicio = h;
-      if ((ocupado || h === 24) && huecoInicio !== null) {
+      const abierto = h < 24 && capDiaHora[d][h] > 0;
+      const ocupado = h < 24 && heatmap.find(x => x.dia_semana === d && x.hora === h).minutos_reservados > 0;
+      const esHueco = abierto && !ocupado;
+      if (esHueco && huecoInicio === null) huecoInicio = h;
+      if (!esHueco && huecoInicio !== null) {
         const duracion = h - huecoInicio;
         if (duracion >= 2) {
           topHuecos.push({
@@ -334,9 +453,10 @@ async function getOccupancyHeatmap(client, salonId, tenantId, rango, semanas = 8
     periodo: { desde: rango.desde, hasta: rango.hasta, etiqueta: rango.etiqueta },
     heatmap,
     resumen: {
-      horas_totales: Math.round(minDisponiblesTotal / 60),
+      horas_totales: Math.round(totalCapacidad / 60),
       horas_ocupadas: Math.round(totalMinReservados / 60),
-      ocupacion_global_pct: minDisponiblesTotal > 0 ? Number((totalMinReservados / minDisponiblesTotal * 100).toFixed(1)) : 0,
+      ocupacion_global_pct: totalCapacidad > 0 ? Number((totalMinReservados / totalCapacidad * 100).toFixed(1)) : 0,
+      profesionales: profesionales.length,
     },
     top_huecos: topHuecos.sort((a, b) => b.duracion_horas - a.duracion_horas).slice(0, 10),
   };
