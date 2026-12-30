@@ -17,6 +17,7 @@ import '../../widgets/bi/comparison_chart.dart';
 import '../../widgets/bi/action_button.dart';
 import '../../widgets/bi/evidence_collapse.dart';
 import '../../widgets/bi/pdf_export_button.dart';
+import '../../widgets/bi/market_benchmark_card.dart';
 import '../../widgets/bi/file_download.dart';
 
 
@@ -45,7 +46,8 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
   // Datos dashboard
   bool _cargando = true;
   String? _error;
-  Map<String, dynamic>? _kpis;
+  List<Map<String, dynamic>>? _kpis;
+  Map<String, dynamic>? _benchmarks;
   List<dynamic> _insights = [];
   List<dynamic> _reportes = [];
 
@@ -82,8 +84,9 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
         _cargando = false;
       });
 
-      // Cargar KPIs desde el primer insight o endpoint dedicado
+      // Cargar KPIs reales con deltas y benchmarks de mercado
       _cargarKPIs();
+      _cargarBenchmarks();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -93,15 +96,30 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
     }
   }
 
+  Future<void> _cargarBenchmarks() async {
+    try {
+      final res = await ApiService.get(
+        '/api/salon/${widget.salonId}/analytics/market-benchmarks',
+      );
+      if (mounted && res is Map) {
+        setState(() => _benchmarks = Map<String, dynamic>.from(res));
+      }
+    } catch (_) {
+      // Benchmarks opcionales
+    }
+  }
+
   Future<void> _cargarKPIs() async {
     try {
-      // Usar endpoint de analytics para KPIs rápidos
-      final res = await ApiService.post(
-        '/api/salon/${widget.salonId}/analytics/revenue-breakdown',
-        {'periodo': 'hoy'},
+      final res = await ApiService.get(
+        '/api/salon/${widget.salonId}/analytics/dashboard-kpis',
       );
-      if (mounted && res['totales'] != null) {
-        setState(() => _kpis = res['totales']);
+      if (mounted && res['kpis'] is List) {
+        setState(() {
+          _kpis = (res['kpis'] as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+        });
       }
     } catch (_) {
       // KPIs opcionales
@@ -155,17 +173,19 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
 
   Future<bool> _ejecutarAccionInsight(int insightId, String accion, {Map<String, dynamic>? parametros}) async {
     try {
-      final res = await ApiService.post(
+      await ApiService.post(
         '/api/salon/${widget.salonId}/insights/$insightId/act',
         {'accion': accion, 'parametrosExtra': parametros ?? {}},
       );
       if (!mounted) return false;
       _mostrarSnack(accion == 'confirmar' ? 'Acción ejecutada' : 'Insight descartado');
-      // Recargar insights (no pop aquí: el detalle es quien decide cerrar)
+      // Recargar insights
       _cargarDashboard();
       return true;
     } catch (e) {
-      if (mounted) _mostrarError('Error: ${mensajeHumano(e)}');
+      if (mounted) {
+        _mostrarError('Error: ${mensajeHumano(e)}');
+      }
       return false;
     }
   }
@@ -355,6 +375,13 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
                   : _buildKPIsSkeleton(t),
             ),
           ),
+          if (_benchmarks != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Spacing.lg, Spacing.md, Spacing.lg, 0),
+                child: MarketBenchmarkCard(benchmarks: _benchmarks!),
+              ),
+            ),
           const SliverToBoxAdapter(child: SizedBox(height: Spacing.xl)),
           // Insights Accionables
           SliverToBoxAdapter(
@@ -436,42 +463,20 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
     );
   }
 
+  IconData _iconoKpi(String key) {
+    switch (key) {
+      case 'ingresos': return Icons.attach_money;
+      case 'citas': return Icons.event_seat;
+      case 'ticket': return Icons.receipt_long;
+      case 'neto': return Icons.account_balance_wallet;
+      default: return Icons.analytics_outlined;
+    }
+  }
+
   Widget _buildKPIsGrid(Token t) {
     if (_kpis == null) return _buildKPIsSkeleton(t);
-
-    final kpis = [
-      {
-        'label': 'Ingresos Hoy',
-        'value': formatCOP(_kpis!['ingresos'] ?? 0),
-        'delta': _kpis!['ingresos'] != null ? '+12%' : null,
-        'deltaLabel': 'vs ayer',
-        'icon': Icons.attach_money,
-        'trendColor': Colors.green,
-      },
-      {
-        'label': 'Sillas Llenas',
-        'value': '${(_kpis!['movimientos'] ?? 0)} citas',
-        'delta': '+8%',
-        'deltaLabel': 'vs ayer',
-        'icon': Icons.event_seat,
-        'trendColor': Colors.green,
-      },
-      {
-        'label': 'Ticket Promedio',
-        'value': formatCOP(_kpis!['ticketMedio'] ?? 0),
-        'delta': '+5%',
-        'deltaLabel': 'vs semana',
-        'icon': Icons.receipt_long,
-        'trendColor': Colors.green,
-      },
-      {
-        'label': 'Neto Caja',
-        'value': formatCOP(_kpis!['neto'] ?? 0),
-        'delta': null,
-        'icon': Icons.account_balance_wallet,
-        'trendColor': (_kpis!['neto'] ?? 0) >= 0 ? Colors.green : Colors.red,
-      },
-    ];
+    final items = _kpis!;
+    if (items.isEmpty) return _buildKPIsSkeleton(t);
 
     return GridView.builder(
       shrinkWrap: true,
@@ -482,16 +487,35 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
         mainAxisSpacing: Spacing.md,
         childAspectRatio: 1.1,
       ),
-      itemCount: kpis.length,
+      itemCount: items.length,
       itemBuilder: (ctx, i) {
-        final k = kpis[i];
+        final k = items[i];
+        final key = k['key']?.toString() ?? '';
+        final numVal = k['value'] is num
+            ? (k['value'] as num).toDouble()
+            : (double.tryParse(k['value']?.toString() ?? '') ?? 0);
+        final formattedValue = key == 'citas' ? '${numVal.round()}' : formatCOP(numVal);
+
+        final rawDelta = k['deltaPct'];
+        final deltaPct = rawDelta is num
+            ? rawDelta.toDouble()
+            : double.tryParse(rawDelta?.toString() ?? '');
+        final deltaStr = deltaPct == null
+            ? null
+            : '${deltaPct > 0 ? '+' : ''}${deltaPct.toStringAsFixed(deltaPct.truncateToDouble() == deltaPct ? 0 : 1)}%';
+
+        final trend = k['trend']?.toString();
+        final trendColor = trend == 'up'
+            ? Colors.green
+            : (trend == 'down' ? Colors.red : null);
+
         return KPICard(
-          label: k['label'] as String,
-          value: k['value'] as String,
-          delta: k['delta'] as String?,
-          deltaLabel: k['deltaLabel'] as String?,
-          icon: k['icon'] as IconData,
-          trendColor: k['trendColor'] as Color?,
+          label: k['label']?.toString() ?? key,
+          value: formattedValue,
+          delta: deltaStr,
+          deltaLabel: k['deltaLabel']?.toString(),
+          icon: _iconoKpi(key),
+          trendColor: trendColor,
         );
       },
     );
@@ -812,26 +836,13 @@ class InsightDetailPage extends StatefulWidget {
 }
 
 class _InsightDetailPageState extends State<InsightDetailPage> {
-  bool _cargandoGrafico = true;
+  bool _cargandoGrafico = false;
   Map<String, dynamic>? _graficoData;
   String? _errorGrafico;
 
   @override
   void initState() {
     super.initState();
-    _cargarGrafico();
-  }
-
-  Future<void> _cargarGrafico() async {
-    try {
-      // El detalle ya trae metadata con kpisClave, pero podríamos pedir gráfico específico
-      setState(() => _cargandoGrafico = false);
-    } catch (e) {
-      setState(() {
-        _cargandoGrafico = false;
-        _errorGrafico = e.toString();
-      });
-    }
   }
 
   Future<void> _ejecutarAccionYVolver(String accion, {Map<String, dynamic>? parametros}) async {
@@ -842,6 +853,53 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
     );
     if (ok && mounted) {
       Navigator.pop(context);
+    }
+  }
+
+  Future<void> _preguntarAAura() async {
+    final hallazgo = widget.insight['hallazgo']?.toString() ?? '';
+    final pregunta = 'Sobre este insight: $hallazgo. ¿Qué debería hacer?';
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+    try {
+      final res = await ApiService.post(
+        '/api/salon/${widget.salonId}/aura/ask',
+        {'question': pregunta},
+      );
+      if (!mounted) return;
+      Navigator.pop(context); // cerrar loader
+      final respuesta = res['answer']?.toString() ??
+          res['respuesta']?.toString() ??
+          res['message']?.toString() ??
+          'Aura no pudo generar una respuesta en este momento.';
+      showModalBottomSheet<void>(
+        context: context,
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.all(Spacing.lg),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Aura IA', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                const SizedBox(height: Spacing.sm),
+                Text(respuesta),
+                const SizedBox(height: Spacing.md),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.pop(context); // cerrar loader
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No pudimos consultar a Aura: ${mensajeHumano(e)}')),
+      );
     }
   }
 
@@ -998,6 +1056,15 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
                       variant: ActionButtonVariant.outline,
                       color: t.textSecondary,
                     ),
+                    const SizedBox(height: Spacing.md),
+                    // Pregúntale a Aura con contexto del insight
+                    ActionButton(
+                      label: 'Pregúntale a Aura sobre este insight',
+                      icon: Icons.auto_awesome,
+                      onPressed: _preguntarAAura,
+                      variant: ActionButtonVariant.ghost,
+                      color: t.brandPrimary,
+                    ),
                     const SizedBox(height: Spacing.xl),
                     // Evidencia colapsable
                     EvidenceCollapse(
@@ -1021,10 +1088,27 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
     );
   }
 
+  ComparisonChartType _parseChartType(String? raw, String fallbackTipo) {
+    switch (raw) {
+      case 'barGrouped': return ComparisonChartType.barGrouped;
+      case 'line': return ComparisonChartType.line;
+      case 'heatmap': return ComparisonChartType.heatmap;
+      case 'horizontalBar': return ComparisonChartType.horizontalBar;
+      case 'waterfall': return ComparisonChartType.waterfall;
+      case 'cohort': return ComparisonChartType.cohort;
+      default: return _chartTipo(fallbackTipo);
+    }
+  }
+
   Widget _buildGraficoSeccion(Token t) {
-    // Datos mock para el gráfico - en producción vendrían del endpoint
-    final tipo = widget.insight['tipo'] ?? 'revenue';
-    final kpis = widget.insight['metadata_json']?['kpisClave'] ?? {};
+    final tipo = widget.insight['tipo']?.toString() ?? 'revenue';
+    final metadata = widget.insight['metadata_json'];
+    final kpis = (metadata is Map && metadata['kpisClave'] is Map)
+        ? Map<String, dynamic>.from(metadata['kpisClave'] as Map)
+        : <String, dynamic>{};
+    final graficoRaw = (metadata is Map && metadata['grafico'] is Map)
+        ? Map<String, dynamic>.from(metadata['grafico'] as Map)
+        : null;
 
     if (_cargandoGrafico) {
       return Container(
@@ -1038,53 +1122,57 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
       );
     }
 
-    // Generar datos de ejemplo basados en kpis
-    List<ChartSeries> series = [];
-    List<String> xLabels = [];
-
-    switch (tipo) {
-      case 'revenue':
-        xLabels = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-        series = [
-          ChartSeries(label: 'Esta semana', values: [120, 150, 180, 200, 250, 300, 180], color: ComparisonChart.colorActual),
-          ChartSeries(label: 'Semana pasada', values: [100, 130, 160, 170, 220, 280, 150], color: ComparisonChart.colorAnterior),
-        ];
-        break;
-      case 'occupancy':
-        // Heatmap data
-        xLabels = List.generate(24, (h) => '${h.toString().padLeft(2, '0')}:00');
-        final heatData = List.generate(7 * 24, (i) => (i % 7 == 3 || i % 7 == 4) ? (20 + (i % 30)).toDouble() : (5 + (i % 15)).toDouble());
-        series = [ChartSeries(label: 'Ocupación %', values: heatData, color: t.brandPrimary)];
-        break;
-      default:
-        xLabels = ['Actual', 'Anterior', 'Objetivo'];
-        series = [
-          ChartSeries(label: 'Valor', values: [100, 80, 120], color: t.brandPrimary),
-        ];
+    final xLabels = (graficoRaw?['xLabels'] as List?)?.map((e) => e.toString()).toList() ?? <String>[];
+    final rawSeries = (graficoRaw?['series'] as List?) ?? <dynamic>[];
+    final palette = [
+      ComparisonChart.colorActual,
+      ComparisonChart.colorAnterior,
+      t.brandPrimary,
+    ];
+    final series = <ChartSeries>[];
+    for (int i = 0; i < rawSeries.length; i++) {
+      final s = rawSeries[i];
+      if (s is Map) {
+        final values = (s['values'] as List?)
+                ?.map((v) => v is num ? v.toDouble() : (double.tryParse(v?.toString() ?? '') ?? 0.0))
+                .toList() ??
+            <double>[];
+        if (values.isNotEmpty) {
+          series.add(ChartSeries(
+            label: s['label']?.toString() ?? 'Serie ${i + 1}',
+            values: values,
+            color: palette[i % palette.length],
+          ));
+        }
+      }
     }
+
+    final hasChart = xLabels.isNotEmpty && series.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Evidencia Visual', style: TypographyTokens.h3(t)),
-        const SizedBox(height: Spacing.md),
-        Container(
-          padding: const EdgeInsets.all(Spacing.md),
-          decoration: BoxDecoration(
-            color: t.surfaceLevel1,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: t.borderSubtle),
+        if (hasChart) ...[
+          Text('Evidencia Visual', style: TypographyTokens.h3(t)),
+          const SizedBox(height: Spacing.md),
+          Container(
+            padding: const EdgeInsets.all(Spacing.md),
+            decoration: BoxDecoration(
+              color: t.surfaceLevel1,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: t.borderSubtle),
+            ),
+            child: ComparisonChart(
+              type: _parseChartType(graficoRaw?['tipo']?.toString(), tipo),
+              xLabels: xLabels,
+              yLabel: _yLabelTipo(tipo),
+              series: series,
+              height: 240,
+              showLegend: true,
+            ),
           ),
-          child: ComparisonChart(
-            type: _chartTipo(tipo),
-            xLabels: xLabels,
-            yLabel: _yLabelTipo(tipo),
-            series: series,
-            height: 240,
-            showLegend: true,
-          ),
-        ),
-        const SizedBox(height: Spacing.md),
+          const SizedBox(height: Spacing.md),
+        ],
         if (kpis.isNotEmpty)
           Wrap(
             spacing: 12,
