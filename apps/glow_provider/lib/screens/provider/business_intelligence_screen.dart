@@ -18,6 +18,11 @@ import '../../widgets/bi/action_button.dart';
 import '../../widgets/bi/evidence_collapse.dart';
 import '../../widgets/bi/pdf_export_button.dart';
 
+
+/// Normaliza un id que puede venir como int o String (PostgreSQL BIGSERIAL
+/// llega como String por JSON) para evitar TypeError en runtime.
+int _idInt(dynamic v) => v is int ? v : int.parse(v.toString());
+
 class BusinessIntelligenceScreen extends StatefulWidget {
   final int salonId;
   final bool cargarDatos;
@@ -411,9 +416,9 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
                           impactoEstimado: _formatImpacto(insight['impacto_estimado_cop']),
                           labelBoton: insight['accion_propuesta']?['labelBoton'] ?? 'Ver detalle',
                           icono: _iconoTipo(insight['tipo']),
-                          onTap: () => _abrirDetalleInsight(insight['id']),
+                          onTap: () => _abrirDetalleInsight(_idInt(insight['id'])),
                           onAccion: () => _ejecutarAccionInsight(
-                            insight['id'],
+                            _idInt(insight['id']),
                             'confirmar',
                             parametros: insight['accion_propuesta']?['parametros'],
                           ),
@@ -554,7 +559,7 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
                     final r = _reportes[i];
                     return _ReporteListItem(
                       reporte: r,
-                      onDescargar: () => _descargarReporte(r['id']),
+                      onDescargar: () => _descargarReporte(_idInt(r['id'])),
                     );
                   },
                   childCount: _reportes.length,
@@ -594,7 +599,7 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
       final reportId = res['report']?['id'];
       if (reportId != null) {
         // Polling descarga
-        _pollDescarga(reportId);
+        _pollDescarga(_idInt(reportId));
       }
       _mostrarSnack('Generando reporte ${type.label}...');
     } catch (e) {
@@ -953,7 +958,7 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
                       label: labelBoton,
                       icon: _iconoAccion(tipoAccion),
                       onPressed: () => widget.onAccion(
-                        insight['id'],
+                        _idInt(insight['id']),
                         'confirmar',
                         parametros: accionProp['parametros'],
                       ),
@@ -965,7 +970,7 @@ class _InsightDetailPageState extends State<InsightDetailPage> {
                     ActionButton(
                       label: 'Descartar',
                       icon: Icons.close,
-                      onPressed: () => widget.onAccion(insight['id'], 'descartar'),
+                      onPressed: () => widget.onAccion(_idInt(insight['id']), 'descartar'),
                       variant: ActionButtonVariant.outline,
                       color: t.textSecondary,
                     ),
