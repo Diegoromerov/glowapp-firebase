@@ -17,6 +17,7 @@ import '../../widgets/bi/comparison_chart.dart';
 import '../../widgets/bi/action_button.dart';
 import '../../widgets/bi/evidence_collapse.dart';
 import '../../widgets/bi/pdf_export_button.dart';
+import '../../widgets/bi/file_download.dart';
 
 
 /// Normaliza un id que puede venir como int o String (PostgreSQL BIGSERIAL
@@ -618,8 +619,11 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
         final res = await ApiService.get('/api/salon/${widget.salonId}/reports/$reportId');
         final report = res['report'];
         if (report?['estado'] == 'generado' && report['pdf_path'] != null) {
-          // Descargar
-          _descargarArchivo(report['pdf_path'], 'reporte_${reportId}.pdf');
+          // Descargar el PDF real del endpoint autenticado
+          await _descargarArchivo(
+            '/api/salon/${widget.salonId}/reports/$reportId/download',
+            'reporte_${reportId}.pdf',
+          );
           return;
         }
         if (report?['estado'] == 'error') throw StateError(report['error_mensaje'] ?? 'Error');
@@ -631,18 +635,27 @@ class _BusinessIntelligenceScreenState extends State<BusinessIntelligenceScreen>
   Future<void> _descargarReporte(int reportId) async {
     try {
       final res = await ApiService.get('/api/salon/${widget.salonId}/reports/$reportId');
-      final pdfPath = res['report']?['pdf_path'];
-      if (pdfPath != null) {
-        await _descargarArchivo(pdfPath, 'reporte_$reportId.pdf');
+      if (res['report'] == null) {
+        _mostrarError('Reporte no encontrado');
+        return;
       }
+      await _descargarArchivo(
+        '/api/salon/${widget.salonId}/reports/$reportId/download',
+        'reporte_$reportId.pdf',
+      );
     } catch (e) {
       _mostrarError('Error descargando: ${mensajeHumano(e)}');
     }
   }
 
   Future<void> _descargarArchivo(String url, String filename) async {
-    // Implementación simplificada - en producción usar path_provider + open_file
-    _mostrarSnack('Descarga iniciada (implementar path_provider)');
+    try {
+      final bytes = await ApiService.getBytes(url);
+      await triggerFileDownload(bytes, filename);
+      if (mounted) _mostrarSnack('Reporte descargado');
+    } catch (e) {
+      if (mounted) _mostrarError('Error descargando: ${mensajeHumano(e)}');
+    }
   }
 
   // Helpers

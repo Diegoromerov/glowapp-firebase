@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:glow_core/core/theme/tokens.dart';
 import 'package:glow_core/glow_core.dart' show ApiService, mensajeHumano;
 
+import 'file_download.dart';
+
 /// Tipo de reporte disponible
 enum ReportType {
   diario('diario', 'Diario', Icons.today, 'Reporte de hoy'),
@@ -153,12 +155,9 @@ class _PDFExportButtonState extends State<PDFExportButton> {
   }
 
   Future<void> _descargarArchivo(String url, String filename) async {
-    // Descarga autenticada de bytes (ApiService.getBytes usa headers de auth)
-    await ApiService.getBytes(url);
-
-    // Guardar archivo (implementación simplificada)
-    // En producción: usar `open_file` + `path_provider` en mobile
-    // y `anchor.href = blob` en web
+    // Descarga autenticada de bytes y dispara la descarga/guardado real
+    final bytes = await ApiService.getBytes(url);
+    await triggerFileDownload(bytes, filename);
   }
 
   @override
