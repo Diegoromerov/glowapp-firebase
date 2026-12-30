@@ -575,7 +575,7 @@ async function getClientRetention(client, salonId, tenantId, rango) {
       recurrentes,
       conversion_pct: nuevos > 0 ? Number((segunda / nuevos * 100).toFixed(1)) : 0,
     },
-    segmentos: { vip, activos, en_riesgo, perdidos, total: totalClientes },
+    segmentos: { vip, activos, en_riesgo: enRiesgo, perdidos, total: totalClientes },
     top_clientes: segmentosData.slice(0, 10).map(c => ({ nombre: c.nombre, citas_total: c.citas, ultima_visita: c.ultima ? c.ultima.toISOString().slice(0,10) : null, ltv_estimado: c.ltv_estimado })),
   };
 }
@@ -664,7 +664,7 @@ async function getInventoryHealth(client, salonId, tenantId, rango) {
       sobrestock,
       valor_inventario_cop: valorInventario,
     },
-    pedidos_sugeridos,
+    pedidos_sugeridos: pedidosSugeridos,
   };
 }
 
