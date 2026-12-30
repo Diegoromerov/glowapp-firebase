@@ -580,6 +580,49 @@ router.get(
   }
 );
 
+// Detalle de un reporte (polling del front hasta estado=generado)
+router.get(
+  '/:salonId/reports/:reportId',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const salonId = Number(req.params.salonId);
+      const reportId = Number(req.params.reportId);
+      const report = await insightOrchestrator.getReportDetail(salonId, reportId);
+      if (!report) return res.status(404).json({ success: false, error: 'Reporte no encontrado' });
+      res.json({ success: true, report });
+    } catch (e) {
+      console.error('❌ getReportDetail:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudo leer el reporte' });
+    }
+  }
+);
+
+// Descargar el PDF del reporte
+router.get(
+  '/:salonId/reports/:reportId/download',
+  requireFlag('aura_business'),
+  authMiddleware,
+  requireSalonRole(SUB_ROLES.DUENO, SUB_ROLES.ADMINISTRADOR, SUB_ROLES.MANAGER),
+  async (req, res) => {
+    try {
+      const salonId = Number(req.params.salonId);
+      const reportId = Number(req.params.reportId);
+      const report = await insightOrchestrator.getReportDetail(salonId, reportId);
+      if (!report) return res.status(404).json({ success: false, error: 'Reporte no encontrado' });
+      const buffer = await insightOrchestrator.buildReportPdfBuffer(salonId, report);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="reporte_${report.tipo}_${report.id}.pdf"`);
+      res.send(buffer);
+    } catch (e) {
+      console.error('❌ downloadReport:', e.message);
+      res.status(500).json({ success: false, error: 'No se pudo generar el PDF' });
+    }
+  }
+);
+
 router.get(
   '/:salonId/me/agenda',
   authMiddleware,

@@ -8,6 +8,9 @@ const { runAsSystem } = require('../config/tenantRouting');
 const salonAnalyticsService = require('./salonAnalyticsService');
 const auraInsightEngine = require('./auraInsightEngine');
 
+let PDFDocument = null;
+try { PDFDocument = require('pdfkit'); } catch (e) { PDFDocument = null; }
+
 /**
  * Genera insights frescos para un salón y los guarda en BD
  * @param {number} salonId
@@ -417,6 +420,20 @@ async function calcularResultadoReal(client, insightRow) {
  * Generación de reportes PDF
  * ============================================================ */
 
+const MAPA_TIPO_REPORTE = { diario: 'hoy', semanal: 'semana', mensual: 'mes', personalizado: 'semana' };
+
+function aYmd(v) {
+  if (!v) return null;
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  return String(v).slice(0, 10);
+}
+
+function resolverRangoReporte(tipo, desde, hasta) {
+  if (desde && hasta) return { desde: aYmd(desde), hasta: aYmd(hasta) };
+  const r = salonAnalyticsService.rangoDe(MAPA_TIPO_REPORTE[tipo] || 'semana');
+  return { desde: r.desde, hasta: r.hasta };
+}
+
 async function generateReport(salonId, tenantIdIgnorado, tipo, desde, hasta, userId) {
   return runAsSystem({ pool, systemPool }, async (client) => {
     const tRes = await client.query(
@@ -424,40 +441,157 @@ async function generateReport(salonId, tenantIdIgnorado, tipo, desde, hasta, use
       [salonId]
     );
     const tenantId = (tRes.rows[0] && tRes.rows[0].tenant_id) || 'default';
+    const rango = resolverRangoReporte(tipo, desde, hasta);
 
-    // 1) Obtener métricas completas
+    // 1) Obtener metricas completas del periodo
     const metricas = await Promise.all([
-      salonAnalyticsService.runGetRevenueBreakdown(salonId, tenantId, tipo),
-      salonAnalyticsService.runGetOccupancyHeatmap(salonId, tenantId, tipo),
-      salonAnalyticsService.runGetStaffPerformance(salonId, tenantId, tipo),
-      salonAnalyticsService.runGetClientRetention(salonId, tenantId, tipo),
-      salonAnalyticsService.runGetInventoryHealth(salonId, tenantId, tipo),
-      salonAnalyticsService.runGetCashFlow(salonId, tenantId, tipo),
-      salonAnalyticsService.runGetServiceProfitability(salonId, tenantId, tipo),
-      salonAnalyticsService.runGetGapAnalysis(salonId, tenantId, tipo),
-      salonAnalyticsService.runGetCrossSellMetrics(salonId, tenantId, tipo),
+      salonAnalyticsService.getRevenueBreakdown(client, salonId, tenantId, rango),
+      salonAnalyticsService.getOccupancyHeatmap(client, salonId, tenantId, rango),
+      salonAnalyticsService.getStaffPerformance(client, salonId, tenantId, rango),
+      salonAnalyticsService.getClientRetention(client, salonId, tenantId, rango),
+      salonAnalyticsService.getInventoryHealth(client, salonId, tenantId, rango),
+      salonAnalyticsService.getCashFlow(client, salonId, tenantId, rango),
+      salonAnalyticsService.getServiceProfitability(client, salonId, tenantId, rango),
+      salonAnalyticsService.getGapAnalysis(client, salonId, tenantId, rango),
+      salonAnalyticsService.getCrossSellMetrics(client, salonId, tenantId, rango),
     ]);
 
-    // 2) Obtener insights del período
-    const insights = await getActiveInsights(salonId, tenantId, { limite: 50, estado: 'ejecutado' });
+    // 2) Insights activos del salon
+    const insRes = await client.query(
+      `SELECT tipo, severidad, hallazgo, impacto_estimado_cop
+         FROM salon_insights
+        WHERE salon_id = $1 AND estado IN ('nuevo','visto','ejecutado')
+        ORDER BY creado_en DESC LIMIT 10`,
+      [salonId]
+    );
 
-    // 3) Generar PDF (placeholder - implementación real usaría puppeteer/pdfkit)
-    const pdfPath = `/tmp/report_${salonId}_${tipo}_${Date.now()}.pdf`;
-
-    // 4) Guardar registro
+    // 3) Guardar registro (el PDF se genera al descargar)
+    const pdfPath = `reports/salon_${salonId}/report_${tipo}_${Date.now()}.pdf`;
     const res = await client.query(
       `INSERT INTO salon_reports (tenant_id, salon_id, tipo, periodo_inicio, periodo_fin, pdf_path, generado_por, estado)
        VALUES ($1, $2, $3, $4, $5, $6, $7, 'generado')
        RETURNING id`,
-      [tenantId, salonId, tipo, desde, hasta, pdfPath, userId]
+      [tenantId, salonId, tipo, rango.desde, rango.hasta, pdfPath, userId]
     );
 
     return {
+      id: res.rows[0].id,
       reportId: res.rows[0].id,
       pdfPath,
+      rango,
       metricas,
-      insights,
+      insights: insRes.rows,
     };
+  });
+}
+
+/** Detalle de un reporte (para polling del front) */
+async function getReportDetail(salonId, reportId) {
+  return runAsSystem({ pool, systemPool }, async (client) => {
+    const res = await client.query(
+      `SELECT id, salon_id, tipo, periodo_inicio, periodo_fin, pdf_path,
+              generado_en, generado_por, estado, error_mensaje
+         FROM salon_reports
+        WHERE id = $1 AND salon_id = $2`,
+      [reportId, salonId]
+    );
+    return res.rows[0] || null;
+  });
+}
+
+/** Construye el PDF (pdfkit) de un reporte con KPIs, grafico de barras y hallazgos */
+async function buildReportPdfBuffer(salonId, report) {
+  if (!PDFDocument) throw new Error('pdfkit no disponible');
+  return runAsSystem({ pool, systemPool }, async (client) => {
+    const infoRes = await client.query(
+      `SELECT s.nombre_salon, COALESCE(bp.tenant_id, 'default') AS tenant_id
+         FROM salones s LEFT JOIN business_profiles bp ON bp.id = s.business_profile_id
+        WHERE s.id = $1`,
+      [salonId]
+    );
+    const info = infoRes.rows[0] || {};
+    const tenantId = info.tenant_id || 'default';
+    const rango = { desde: aYmd(report.periodo_inicio), hasta: aYmd(report.periodo_fin) };
+    const revenue = await salonAnalyticsService.getRevenueBreakdown(client, salonId, tenantId, rango);
+    const insRes = await client.query(
+      `SELECT tipo, severidad, hallazgo, impacto_estimado_cop
+         FROM salon_insights
+        WHERE salon_id = $1 AND estado IN ('nuevo','visto','ejecutado')
+        ORDER BY creado_en DESC LIMIT 8`,
+      [salonId]
+    );
+
+    const tot = (revenue && revenue.totales) || {};
+    const porDia = (revenue && revenue.porDia) || [];
+    const topServ = ((revenue && revenue.topServicios) || []).slice(0, 5);
+    const fmt = (n) => salonAnalyticsService.cop(n);
+
+    return new Promise((resolve, reject) => {
+      const doc = new PDFDocument({ margin: 42, size: 'A4' });
+      const chunks = [];
+      doc.on('data', (c) => chunks.push(c));
+      doc.on('error', reject);
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+
+      doc.fontSize(20).font('Helvetica-Bold').text('Reporte de Inteligencia de Negocio');
+      doc.fontSize(10).font('Helvetica').fillColor('#555555')
+        .text(`${info.nombre_salon || 'Salon'}  -  ${String(report.tipo).toUpperCase()}  -  ${rango.desde} a ${rango.hasta}`);
+      doc.moveDown();
+      doc.fillColor('#000000');
+
+      // KPIs
+      doc.fontSize(13).font('Helvetica-Bold').text('Resumen del periodo');
+      doc.moveDown(0.3);
+      doc.fontSize(10).font('Helvetica');
+      doc.text(`Ingresos: ${fmt(tot.ingresos)}    Egresos: ${fmt(tot.egresos)}    Neto: ${fmt(tot.neto)}`);
+      doc.text(`Citas completadas: ${tot.citas || 0}    Ticket medio: ${fmt(tot.ticketMedio)}    Movimientos de caja: ${tot.movimientos || 0}`);
+      doc.moveDown();
+
+      // Grafico de barras: ingresos por dia
+      if (porDia.length) {
+        doc.fontSize(13).font('Helvetica-Bold').text('Ingresos por dia');
+        doc.moveDown(0.4);
+        const chartX = 42, chartW = 500, chartH = 120, baseY = doc.y + chartH + 14;
+        const maxVal = Math.max(...porDia.map(d => Number(d.ingresos) || 0), 1);
+        const barW = Math.max(6, Math.min(42, chartW / porDia.length - 6));
+        doc.lineWidth(0.5).strokeColor('#cccccc').moveTo(chartX, baseY).lineTo(chartX + chartW, baseY).stroke();
+        porDia.forEach((d, i) => {
+          const val = Number(d.ingresos) || 0;
+          const h = Math.max(1, Math.round((val / maxVal) * chartH));
+          const x = chartX + i * (chartW / porDia.length);
+          doc.fillColor('#7E2A6B').rect(x, baseY - h, barW, h).fill();
+          doc.fillColor('#666666').fontSize(6).text(String(d.fecha).slice(5, 10), x, baseY + 3, { width: barW + 6, align: 'center' });
+        });
+        doc.fillColor('#000000').fontSize(8).text(`Max: ${fmt(maxVal)}`, chartX + chartW - 90, baseY - chartH - 10);
+        doc.x = 42; doc.y = baseY + 22;
+        doc.moveDown();
+      }
+
+      // Top servicios
+      if (topServ.length) {
+        doc.fontSize(13).font('Helvetica-Bold').text('Top servicios');
+        doc.moveDown(0.3);
+        doc.fontSize(9).font('Helvetica');
+        topServ.forEach((s) => {
+          doc.text(`- ${s.servicio || '-'}  -  ${fmt(s.ingresos)} (${s.citas || 0} citas)`);
+        });
+        doc.moveDown();
+      }
+
+      // Insights
+      doc.fontSize(13).font('Helvetica-Bold').text('Hallazgos y oportunidades');
+      doc.moveDown(0.3);
+      doc.fontSize(9).font('Helvetica');
+      const ins = insRes.rows || [];
+      if (!ins.length) doc.text('Sin hallazgos registrados en este periodo.');
+      ins.forEach((i) => {
+        doc.fillColor('#000000').text(`[${String(i.severidad || '').toUpperCase()}] ${i.hallazgo}`, { width: 500 });
+        doc.fillColor('#3b7a3b').text(`Impacto estimado: ${fmt(i.impacto_estimado_cop)}/mes`);
+        doc.fillColor('#000000').moveDown(0.4);
+      });
+
+      doc.end();
+    });
   });
 }
 
@@ -491,4 +625,6 @@ module.exports = {
   closeLoop,
   generateReport,
   getReports,
+  getReportDetail,
+  buildReportPdfBuffer,
 };
